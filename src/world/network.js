@@ -312,7 +312,7 @@ export class RoadNetwork {
       for (let i = 0; i < n; i++) if (bridge[i]) h[i] = Math.max(h[i], deck * 0.6);
       const drive = world.islandById(m.island).def.drive;
       const hws = motorwayWidths(n, ROAD_SAMPLE_STEP, !!startJ, !!endJ);
-      const road = this._add({ id: m.id, island: m.island, closed: false, points, heights: h, bridge, drive, style: null, motorway: true, hws });
+      const road = this._add({ id: m.id, name: m.name, island: m.island, closed: false, points, heights: h, bridge, drive, style: null, motorway: true, hws });
       if (startJ) this.junctions.push({ road, end: 0, other: startJ.road, at: startJ.at });
       if (endJ) this.junctions.push({ road, end: n - 1, other: endJ.road, at: endJ.at });
     }

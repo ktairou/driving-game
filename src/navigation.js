@@ -424,7 +424,8 @@ export class AutoDriver {
 
     // Speed: slower in towns, and slow enough for every bend coming up
     // (each bend's safe speed, plus room to brake down to it).
-    let target = inTown(v.x, v.z, 15) ? 11 : 24;
+    // (On a motorway, faster: 120 km/h.)
+    let target = inTown(v.x, v.z, 15) ? 11 : pts[best].lane !== undefined ? 33 : 24;
     const heading = (i) => Math.atan2(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
     for (let k = best + 1; k < Math.min(n - 2, best + 40); k++) {
       let turn = Math.abs(heading(k) - heading(k - 1));
@@ -475,8 +476,11 @@ export class AutoDriver {
       }
     }
     // Off the road or not lined up with it yet (just setting off, or after a
-    // bump): go gently, and stop short of anything in the way.
-    if (Math.sqrt(bestD) > 4 || Math.abs(err) > 0.5) {
+    // bump): go gently, and stop short of anything in the way. (The route
+    // runs down the middle of the road: on a motorway our lane is further
+    // out from it, so "off the road" is further out too.)
+    const offAt = 4 + (pts[best].lane ?? LANE_OFFSET) - LANE_OFFSET;
+    if (Math.sqrt(bestD) > offAt || Math.abs(err) > 0.5) {
       target = Math.min(target, 6);
       const room = this.clearance(v, 1, 8, traffic);
       if (room < 8) target = Math.min(target, Math.max(0, (room - 0.6) * 1.2));
@@ -491,7 +495,7 @@ export class AutoDriver {
     }
     // Wanting to go but not moving: something is in the way, so back out.
     const blocked = target > 1 && speed < 0.4;
-    const offRoad = Math.sqrt(bestD) > 4 || Math.abs(err) > 0.5;
+    const offRoad = Math.sqrt(bestD) > offAt || Math.abs(err) > 0.5;
     this.stuck = blocked || (offRoad && target < 0.3) ? this.stuck + dt : 0;
     if (this.stuck > 1.2) {
       this.mode = "unstick";

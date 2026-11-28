@@ -68,7 +68,10 @@ export class Traffic {
     this.world = world;
     this.rand = mulberry32(1234);
     this.cars = [];
-    this.maxInstances = quality.traffic + quality.parked + 4;
+    // (Motorways get extra cars of their own, below: with only their share
+    // of the rest they'd look empty.)
+    this.motorwayCars = world.network.roads.some((r) => r.motorway) ? Math.round(quality.traffic * 0.4) : 0;
+    this.maxInstances = quality.traffic + quality.parked + this.motorwayCars + 4;
     this.fx = null; // brake lights and shadows (car/carFx.js), set by main.js
     this._m = new Matrix();
     this._q = new Quaternion();
@@ -98,6 +101,13 @@ export class Traffic {
       this._addMoving(road, Math.min(road.count - 1, s + road.count - 1), this.rand() < 0.5 ? 1 : -1);
     }
     this._addParked(quality.parked);
+    const motorways = world.network.roads.filter((r) => r.motorway);
+    const mwTotal = motorways.reduce((sum, r) => sum + r.count - 1, 0);
+    for (let k = 0; k < this.motorwayCars; k++) {
+      let s = ((k + 0.5) * mwTotal) / this.motorwayCars;
+      const road = motorways.find((r) => (s -= r.count - 1) < 0) ?? motorways[motorways.length - 1];
+      this._addMoving(road, Math.min(road.count - 1, s + road.count - 1), this.rand() < 0.5 ? 1 : -1);
+    }
   }
 
   _colour() {

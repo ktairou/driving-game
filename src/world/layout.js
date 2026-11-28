@@ -336,11 +336,19 @@ export const BRIDGE_DECK = { beam: 14, suspension: 22, tower: 9, motorway: 12 };
 // narrows to that road's width over `taper` metres, its lanes merging.
 export const MOTORWAY = { median: 1.4, lanes: 3, lane: 3.65, shoulder: 3, taper: 160 };
 
-// The motorways themselves: { id, island (whose side of the road they drive
-// on), points } in world coordinates (not stretched). Each end that comes
-// within 30 m of a road joins it. Built after every other road, so adding
-// them never changes the others.
-export const MOTORWAYS = [];
+// The motorways themselves: { id, name, island (whose side of the road they
+// drive on), points } in world coordinates (not stretched). Each end that
+// comes within 30 m of a road joins it. Built after every other road, so
+// adding them never changes the others. These two cross the sea from the
+// USA and from France to Egypt, joining each country's loop road (between
+// a junction and a speed trap, at least 75 m from each); they were checked
+// for bends (no tighter than 375 m away from the ends), climbs (5 %), and
+// clearance from every other road, town, landmark, drag strip, fuel
+// station and speed trap, and leave all of those exactly as they were.
+export const MOTORWAYS = [
+  { id: "motorwayWest", name: "USA to Egypt", island: "usa", points: [[-2284.09, -337.01], [-2150, -420], [-1950, -560], [-1750, -760], [-1500, -1100], [-1250, -1550], [-1120, -1900], [-1000, -2180], [-860, -2390], [-720, -2510], [-584.54, -2548.63]] },
+  { id: "motorwayEast", name: "France to Egypt", island: "france", points: [[3289.73, -308.45], [3380, -380], [3470, -500], [3540, -680], [3555, -900], [3450, -1150], [3150, -1500], [2700, -1900], [2100, -2280], [1400, -2560], [950, -2645], [760, -2656], [631.32, -2654.01]] },
+];
 
 // Where the car starts: west end of Britain's main street, facing east,
 // in the left-hand lane (Britain drives on the left).
