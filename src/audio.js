@@ -308,6 +308,25 @@ export class GameAudio {
     o.stop(now + len + 0.02);
   }
 
+  // One pip of the parking sensors (parking.js), `len` seconds long: back to
+  // back they make the steady tone when you're very close.
+  parkBeep(len = 0.07) {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = "sine";
+    o.frequency.value = 1900;
+    const g = ctx.createGain();
+    const now = ctx.currentTime;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.12, now + 0.008);
+    g.gain.setValueAtTime(0.12, now + len - 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + len);
+    o.connect(g).connect(this.master);
+    o.start(now);
+    o.stop(now + len + 0.02);
+  }
+
   // What the engine should sound like now, for the engine kind in use:
   // playback rate and filter of the cycle, and volumes (Hz and gains for an
   // electric motor). Kept apart from update() so it can be checked without

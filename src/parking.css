@@ -1,0 +1,88 @@
+/* ---------- Reversing: the rear camera and parking sensors (parking.js) ---------- */
+
+/* Under the top of the screen, in the middle; lower in the Driver view,
+   where the speed panel is at the top. */
+.park {
+  position: absolute;
+  top: calc(70px + var(--safe-t));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  pointer-events: none !important;
+}
+
+.hud-cockpit .park {
+  top: calc(132px + var(--safe-t));
+}
+
+/* The camera's frame: the picture itself is drawn by the game just inside it. */
+.park-cam {
+  position: relative;
+  box-sizing: border-box;
+  width: min(320px, 40vw);
+  aspect-ratio: 16 / 9;
+  border: 4px solid rgba(10, 12, 15, 0.92);
+  border-radius: 12px;
+}
+
+.park-cam span {
+  position: absolute;
+  top: 5px;
+  left: 9px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+.park-sense {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 104px;
+  border-radius: 12px;
+  background: var(--glass-strong);
+}
+
+.park-car {
+  fill: #d9dee4;
+}
+
+.park-glass {
+  fill: #3a4450;
+}
+
+.park-sense rect[data-i] {
+  fill: rgba(255, 255, 255, 0.14);
+}
+
+.park-sense rect.r0.on {
+  fill: #3fdc7f;
+}
+
+.park-sense rect.r1.on {
+  fill: #ffc02e;
+}
+
+.park-sense rect.r2.on {
+  fill: #ff4a3d;
+}
+
+.park-dist {
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #e8edf2;
+}
+
+.park-dist.near {
+  color: #ffc02e;
+}
+
+.park-dist.stop {
+  color: #ff4a3d;
+}

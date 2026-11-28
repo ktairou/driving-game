@@ -48,6 +48,30 @@ export class Colliders {
     }
   }
 
+  // How far along a ray from (x, z), in the direction (dx, dz) (of length
+  // 1), the first thing is, up to `maxD` (maxD if nothing). For the parking
+  // sensors (parking.js).
+  rayDistance(x, z, dx, dz, maxD) {
+    let best = maxD;
+    const ex = x + dx * maxD;
+    const ez = z + dz * maxD;
+    const gx0 = Math.floor(Math.min(x, ex) / CELL);
+    const gx1 = Math.floor(Math.max(x, ex) / CELL);
+    const gz0 = Math.floor(Math.min(z, ez) / CELL);
+    const gz1 = Math.floor(Math.max(z, ez) / CELL);
+    for (let gz = gz0; gz <= gz1; gz++) {
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const list = this.cells.get(this._key(gx, gz));
+        if (!list) continue;
+        for (const s of list) {
+          const t = s.type === 0 ? rayCircle(x, z, dx, dz, s.x, s.z, s.r) : raySegment(x, z, dx, dz, s.ax, s.az, s.bx, s.bz);
+          if (t < best) best = t;
+        }
+      }
+    }
+    return best;
+  }
+
   // Pushes a circle (x, z, r) out of everything it overlaps.
   // Returns { x, z, nx, nz, depth } for the deepest contact, or null.
   resolveCircle(x, z, r) {
@@ -96,4 +120,30 @@ export class Colliders {
     }
     return hit ? { x, z, ...hit } : null;
   }
+}
+
+// Where a ray (from x, z along unit dx, dz) first meets a circle: the
+// distance, 0 if it starts inside, Infinity if it misses.
+export function rayCircle(x, z, dx, dz, cx, cz, r) {
+  const ox = x - cx;
+  const oz = z - cz;
+  const c = ox * ox + oz * oz - r * r;
+  if (c <= 0) return 0;
+  const b = ox * dx + oz * dz;
+  if (b > 0) return Infinity;
+  const disc = b * b - c;
+  return disc < 0 ? Infinity : -b - Math.sqrt(disc);
+}
+
+// ...and a line segment from (ax, az) to (bx, bz).
+function raySegment(x, z, dx, dz, ax, az, bx, bz) {
+  const sx = bx - ax;
+  const sz = bz - az;
+  const den = dx * sz - dz * sx;
+  if (Math.abs(den) < 1e-9) return Infinity;
+  const qx = ax - x;
+  const qz = az - z;
+  const t = (qx * sz - qz * sx) / den;
+  const u = (qx * dz - qz * dx) / den;
+  return t >= 0 && u >= 0 && u <= 1 ? t : Infinity;
 }

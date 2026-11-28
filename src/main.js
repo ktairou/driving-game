@@ -17,6 +17,7 @@ import { loadCar, loadCarLod, loadVehicle, loadVehicleLod } from "./car/carModel
 import { Vehicle } from "./car/vehicle.js";
 import { CarDamage } from "./car/damage.js";
 import { Cabin } from "./car/cabin.js";
+import { ParkingAid } from "./parking.js";
 import { CarFx, fxKind } from "./car/carFx.js";
 import { TyreFx } from "./car/tyres.js";
 import { TrafficLights, speedLimitAt } from "./world/trafficLights.js";
@@ -305,6 +306,7 @@ async function start() {
     audio.setEngine(entry.sound);
     // (Before the old vehicle goes: the cockpit kit hangs off its body.)
     cabin.setCar(car, entry);
+    parking.setCar(car);
     chase.car = car;
     chase._first = true;
     for (const m of old.shadowMeshes) csm.removeShadowCaster(m, false);
@@ -403,6 +405,9 @@ async function start() {
   // The cockpit seen from the driver's seat (dials, wheel, map screen...).
   const cabin = new Cabin(scene, { vehicle, fuel, damage, daynight, settings, minimap });
   cabin.setCar(car, carEntry);
+  // Reversing: the rear camera and the parking sensors.
+  const parking = new ParkingAid(scene, { engine, vehicle, colliders, audio, camera: chase.camera, settings });
+  parking.setCar(car);
 
   // ---------- Speed traps ----------
   // (Only when you're driving yourself: not self-driving, not on foot.)
@@ -1314,6 +1319,12 @@ async function start() {
       cockpitHud = kit;
       $("hud").classList.toggle("hud-cockpit", cockpitHud);
     }
+    // The rear camera and sensors, while you reverse (not in a menu or a photo).
+    parking.update(dt, {
+      reversing: (input.reverse > 0 && !autodriver.active) || vehicle.forwardSpeed < -0.4,
+      allowed: mode === "drive" && !anyPanelOpen() && !finishShow.filming,
+      dynamic: vehicle.dynamic ?? [],
+    });
     edgeBlur?.update(mode === "drive" && !finishShow.filming ? vehicle.speed : 0);
   };
 
@@ -1405,7 +1416,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, get edgeBlur() { return edgeBlur; } };
   }
 }
 
