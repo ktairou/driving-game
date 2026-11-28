@@ -4,6 +4,10 @@ import { RoadNetwork } from "./network.js";
 import { halfWidthAt } from "./motorway.js";
 
 const DECK_CELL = 24;
+// With roads on top of others (a motorway on a bridge over a road), the
+// surface under you is the highest one no more than this above where you
+// are: so you drive up onto a bridge, but never jump up onto one overhead.
+const STEP_UP = 1.5;
 const deckKey = (gx, gz) => (gx + 1000) * 4000 + (gz + 1000);
 
 // The whole world: the islands, the sea between them, the roads and bridges.
@@ -64,8 +68,10 @@ export class World {
     }
   }
 
-  // Height of a bridge deck under (x, z), or null when not on one.
-  deckHeight(x, z) {
+  // Height of a bridge deck under (x, z), or null when not on one. With `y`
+  // (how high you are), only a deck you could be on: none more than STEP_UP
+  // above you. Without, the highest.
+  deckHeight(x, z, y) {
     const gx = Math.floor(x / DECK_CELL);
     const gz = Math.floor(z / DECK_CELL);
     let best = null;
@@ -83,6 +89,7 @@ export class World {
           const d = Math.hypot(x - (s.a[0] + abx * t), z - (s.a[1] + abz * t));
           if (d <= s.hw + 0.6) {
             const h = s.ha + (s.hb - s.ha) * t;
+            if (y !== undefined && h > y + STEP_UP) continue;
             if (best === null || h > best) best = h;
           }
         }
@@ -91,23 +98,27 @@ export class World {
     return best;
   }
 
-  // Ground height (roads and bridges included) at any point.
-  getHeight(x, z) {
+  // Ground height (roads and bridges included) at any point. With `y` (how
+  // high you are now), the surface you're on where roads pass over each
+  // other: a bridge deck only if you could be on it (see STEP_UP), else the
+  // ground or road beneath it. Without, the top surface (fine anywhere
+  // nothing passes over anything).
+  getHeight(x, z, y) {
     const i = this.islandAt(x, z);
     const h = i ? i.getHeight(x, z) : SEA_FLOOR;
-    const deck = this.deckHeight(x, z);
+    const deck = this.deckHeight(x, z, y);
     let top = deck !== null && deck > h ? deck : h;
     for (const s of this.slabs) {
-      if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1 && s.top > top) top = s.top;
+      if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1 && s.top > top && (y === undefined || s.top <= y + STEP_UP)) top = s.top;
     }
     return top;
   }
 
-  getNormal(x, z, e = 1.5) {
-    const hl = this.getHeight(x - e, z);
-    const hr = this.getHeight(x + e, z);
-    const hd = this.getHeight(x, z - e);
-    const hu = this.getHeight(x, z + e);
+  getNormal(x, z, e = 1.5, y) {
+    const hl = this.getHeight(x - e, z, y);
+    const hr = this.getHeight(x + e, z, y);
+    const hd = this.getHeight(x, z - e, y);
+    const hu = this.getHeight(x, z + e, y);
     const nx = hl - hr;
     const nz = hd - hu;
     const ny = 2 * e;

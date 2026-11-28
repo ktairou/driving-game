@@ -516,7 +516,7 @@ async function start() {
     const [tx, tz] = r.tangents[index];
     const isl = world.islandAt(x, z);
     const lane = isl && isl.def.drive === "left" ? -LANE_OFFSET : LANE_OFFSET;
-    vehicle.place(x + tz * lane, z - tx * lane, Math.atan2(tx, tz));
+    vehicle.place(x + tz * lane, z - tx * lane, Math.atan2(tx, tz), r.heights[index]);
     damage.repair();
     chase._first = true;
   };
@@ -659,7 +659,7 @@ async function start() {
       for (const out of [half + 0.8, -(half + 0.8), half + 0.2, -(half + 0.2)]) {
         const x = vehicle.x + lx * out;
         const z = vehicle.z + lz * out;
-        const y = world.getHeight(x, z);
+        const y = world.getHeight(x, z, vehicle.y);
         if (Math.abs(y - vehicle.y) < 2) { px = x; pz = z; py = y; break; }
       }
       people.player.x = px;

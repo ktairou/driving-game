@@ -182,7 +182,7 @@ export class ChaseCamera {
     const dist = 4.4;
     const tx = p.x - Math.sin(this.footYaw) * dist;
     const tz = p.z - Math.cos(this.footYaw) * dist;
-    const ty = Math.max(this.world.getHeight(tx, tz), SEA_LEVEL) + 0.6;
+    const ty = Math.max(this.world.getHeight(tx, tz, p.y + 1), SEA_LEVEL) + 0.6;
     const want3 = tmp.set(tx, Math.max(p.y + 2.0, ty), tz);
     if (this._first) this.pos.copyFrom(want3);
     else this.pos = Vector3.Lerp(this.pos, want3, 1 - Math.exp(-dt * 6));
@@ -265,7 +265,7 @@ export class ChaseCamera {
     const size = this.car.chase ?? { dist: 1, height: 1 };
     const dist = (m.dist + clamp(speed / 50, 0, 1) * 1.2) * size.dist * (this.lookBack ? -1 : 1);
     const want = tmp.set(v.x - ux * dist, v.y + m.height * size.height, v.z - uz * dist);
-    const ground = Math.max(this.world.getHeight(want.x, want.z), SEA_LEVEL) + 0.7;
+    const ground = Math.max(this.world.getHeight(want.x, want.z, v.y + 1), SEA_LEVEL) + 0.7;
     if (want.y < ground) want.y = ground;
     if (this._first) this.pos.copyFrom(want);
     else {

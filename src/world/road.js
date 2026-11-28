@@ -365,11 +365,17 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
     g.addQuad(P(f0, fb(i), yBot), P(f1, fb(i + 1), yBot), P(f1, fb(i + 1), yTop), P(f0, fb(i), yTop), [r[0], 0, r[2]], [0, 0], [1, 0], [1, 1], [0, 1]);
     if (yBot < -0.5) g.addQuad(P(f0, fa(i), yBot), P(f1, fa(i + 1), yBot), P(f1, fb(i + 1), yBot), P(f0, fb(i), yBot), [0, -1, 0], [0, 0], [1, 0], [1, 1], [0, 1]);
   };
+  // (Only at the motorway's own height: on a flyover, they don't stop the
+  // traffic on the road underneath.)
   const wall = (off, i) => {
     const a = at(F[i], off);
     const b = at(F[i + 1], off);
-    colliders.addSegment(a[0], a[2], b[0], b[2]);
+    const y = Math.min(a[1], b[1]);
+    colliders.addSegment(a[0], a[2], b[0], b[2], y - 2.5, Math.max(a[1], b[1]) + 2.5);
   };
+  // How near (x, z) is to any other road's middle (piers keep off them).
+  const others = world.network.roads.filter((r) => !r.motorway);
+  const nearOther = (x, z, within) => others.some((r) => r.points.some(([px, pz]) => Math.abs(px - x) < within && Math.abs(pz - z) < within && Math.hypot(px - x, pz - z) < within));
   const CHUNK = 200;
   for (let c0 = 0; c0 < n - 1; c0 += CHUNK) {
     const c1 = Math.min(n - 1, c0 + CHUNK);
@@ -441,15 +447,23 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
           box(concrete, (k) => side * (hw(k) + 0.15), (k) => side * (hw(k) + 0.6), -0.05, 1.0, i);
           wall(side * (hw(i) + 0.15), i);
         }
-        if (i % 20 === 0 && isBridge(i)) {
+        // Piers every 40 m over the sea; on a flyover, one each side of the road
+        // beneath (never on it), at the ends of the deck.
+        const fly = road.flyover?.has(i);
+        const flyEnd = fly && (!road.flyover.has(i - 1) || !road.flyover.has(i + 1));
+        if ((i % 20 === 0 && isBridge(i) && !fly) || flyEnd) {
           const f = F[i];
-          const ground = Math.max(world.baseHeight(f.c[0], f.c[2]), SEA_FLOOR);
+          const ground = fly ? world.getHeight(f.c[0], f.c[2], f.c[1] - 3) : Math.max(world.baseHeight(f.c[0], f.c[2]), SEA_FLOOR);
           const height = f.c[1] - 1.6 - ground;
-          if (height > 2) {
-            const pier = MeshBuilder.CreateBox("mwPier", { width: 3, depth: 2 * hw(i) * 0.72, height }, scene);
-            pier.position.set(f.c[0], ground + height / 2, f.c[2]);
+          if (height > 2 && (!fly || !nearOther(f.c[0], f.c[2], ROAD_HALF_WIDTH + 4))) {
+            const pier = MeshBuilder.CreateBox("mwPier", { width: 3, depth: 2 * hw(i) * 0.72, height: height + 1 }, scene);
+            pier.position.set(f.c[0], ground - 1 + (height + 1) / 2, f.c[2]);
             pier.rotation.y = Math.atan2(f.right[0], f.right[2]);
             piers.push(pier);
+            // (Solid from the ground up to the deck.)
+            const a = at(f, -hw(i) * 0.72);
+            const b = at(f, hw(i) * 0.72);
+            colliders.addSegment(a[0], a[2], b[0], b[2], ground - 1, f.c[1] - 1.6);
           }
         }
       }

@@ -258,8 +258,8 @@ export class AutoDriver {
     for (let d = 0.25; d <= max; d += 0.5) {
       const x = v.x + fx * (end + d);
       const z = v.z + fz * (end + d);
-      if (this.colliders?.resolveCircle(x, z, r)) return d - 0.25;
-      if (traffic) for (const c of traffic.cars) if (Math.abs(c.x - x) < 3 && Math.abs(c.z - z) < 3 && Math.hypot(c.x - x, c.z - z) < r + 1.0) return d - 0.25;
+      if (this.colliders?.resolveCircle(x, z, r, v.y)) return d - 0.25;
+      if (traffic) for (const c of traffic.cars) if (Math.abs(c.x - x) < 3 && Math.abs(c.z - z) < 3 && Math.abs(c.y - v.y) < 3 && Math.hypot(c.x - x, c.z - z) < r + 1.0) return d - 0.25;
     }
     return Infinity;
   }
@@ -451,7 +451,7 @@ export class AutoDriver {
         const rx = c.x - v.x;
         const rz = c.z - v.z;
         const along = rx * fx + rz * fz;
-        if (c === this.passCar) continue; // going round it
+        if (c === this.passCar || Math.abs(c.y - v.y) > 3) continue; // going round it, or on another level
         const sameWay = !c.moving || Math.sin(c.yaw) * fx + Math.cos(c.yaw) * fz > 0.5;
         if (sameWay && along > 0 && along < 30 && Math.abs(rx * fz - rz * fx) < 1.5) target = Math.min(target, Math.max(0, (along - 8) * 0.7));
       }
@@ -461,7 +461,7 @@ export class AutoDriver {
       const vx = v.vx;
       const vz = v.vz;
       for (const c of traffic.cars) {
-        if (!c.moving || c === this.passCar) continue;
+        if (!c.moving || c === this.passCar || Math.abs(c.y - v.y) > 3) continue;
         const px = c.x - v.x;
         const pz = c.z - v.z;
         if (Math.abs(px) > 60 || Math.abs(pz) > 60) continue;

@@ -367,7 +367,7 @@ export class People {
         p.x += p.dodgeX * 2.2 * dt;
         p.z += p.dodgeZ * 2.2 * dt;
         p.heading = turnTowards(p.heading, Math.atan2(p.dodgeX, p.dodgeZ), 10 * dt);
-        if (p.kind !== "pavement") p.y = this.world.getHeight(p.x, p.z);
+        if (p.kind !== "pavement") p.y = this.world.getHeight(p.x, p.z, p.y);
         continue;
       }
       if (p.pause > 0) {
@@ -400,7 +400,7 @@ export class People {
           p.x = p.lm.x + Math.sin(p.angle) * p.radius;
           p.z = p.lm.z + Math.cos(p.angle) * p.radius;
           p.heading = turnTowards(p.heading, p.angle + (p.dir * Math.PI) / 2, 4 * dt);
-          p.y = this.world.getHeight(p.x, p.z);
+          p.y = this.world.getHeight(p.x, p.z, p.y);
         }
       }
       // Step out of the way of a car coming at you.
@@ -448,9 +448,9 @@ export class People {
       const a = cameraYaw + Math.atan2(stickX, -stickY);
       let nx = p.x + Math.sin(a) * speed * dt;
       let nz = p.z + Math.cos(a) * speed * dt;
-      const h = this.world.getHeight(nx, nz);
+      const h = this.world.getHeight(nx, nz, p.y);
       if (h > SEA_LEVEL + 0.15 && Math.abs(h - p.y) < 1.2) {
-        const hit = colliders.resolveCircle(nx, nz, 0.35);
+        const hit = colliders.resolveCircle(nx, nz, 0.35, p.y);
         if (hit) {
           nx = hit.x;
           nz = hit.z;
@@ -470,7 +470,7 @@ export class People {
       }
       p.heading = turnTowards(p.heading, a, 9 * dt);
     }
-    p.y = lerp(p.y, this.world.getHeight(p.x, p.z), 0.4);
+    p.y = lerp(p.y, this.world.getHeight(p.x, p.z, p.y), 0.4);
     p.speed = speed;
   }
 

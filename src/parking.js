@@ -219,9 +219,10 @@ export class ParkingAid {
       const ldz = -Math.cos(a);
       const dx = ldx * c + ldz * s;
       const dz = -ldx * s + ldz * c;
-      let d = this.colliders.rayDistance(x, z, dx, dz, RANGE);
+      let d = this.colliders.rayDistance(x, z, dx, dz, RANGE, v.y);
       for (const o of dynamic) {
         if (Math.abs(o.x - x) > RANGE + o.r || Math.abs(o.z - z) > RANGE + o.r) continue;
+        if (Math.abs((o.car?.y ?? o.person?.y ?? v.y) - v.y) > 3) continue;
         const t = rayCircle(x, z, dx, dz, o.x, o.z, o.r);
         if (t < d) d = t;
       }

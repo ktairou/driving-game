@@ -102,7 +102,9 @@ export class Vehicle {
     return this.baseGrip * this.gripScale;
   }
 
-  place(x, z, heading) {
+  // (`y`, if given, is about how high you're being put: on the road there,
+  // not on a bridge passing over it.)
+  place(x, z, heading, y) {
     this.x = x;
     this.z = z;
     this.heading = heading;
@@ -110,7 +112,7 @@ export class Vehicle {
     this.yawRate = 0;
     this.steer = 0;
     this.steerInput = 0;
-    this.y = this.world.getHeight(x, z);
+    this.y = this.world.getHeight(x, z, y);
     this.grounded = true;
     this._updateTilt(true);
     this.sync();
@@ -124,7 +126,7 @@ export class Vehicle {
       // forward = (s, c), right = (c, -s)
       const x = this.x + s * lz + c * lx;
       const z = this.z + c * lz - s * lx;
-      pts.push(this.world.getHeight(x, z));
+      pts.push(this.world.getHeight(x, z, this.y));
     }
     return pts; // FL, FR, RL, RR
   }
@@ -294,7 +296,7 @@ export class Vehicle {
 
     // Gravity pulls you down hills (but a stopped car stays parked).
     if (this.grounded && !(throttle === 0 && !(reverse > 0) && speed < 1.5)) {
-      const n = this.world.getNormal(this.x, this.z, 1.5);
+      const n = this.world.getNormal(this.x, this.z, 1.5, this.y);
       this.vx += n[0] * G * n[1] * dt;
       this.vz += n[2] * G * n[1] * dt;
     }
@@ -304,7 +306,7 @@ export class Vehicle {
 
     // Cliffs and steep cuttings act like walls.
     if (this.grounded) {
-      const n = this.world.getNormal(this.x, this.z, 1.5);
+      const n = this.world.getNormal(this.x, this.z, 1.5, this.y);
       if (n[1] < 0.66) {
         const h = Math.hypot(n[0], n[2]) || 1;
         const ox = n[0] / h;
@@ -401,10 +403,13 @@ export class Vehicle {
     for (const off of this.hitOffsets) {
       const cx = this.x + s * off;
       const cz = this.z + c * off;
-      let hit = this.colliders.resolveCircle(cx, cz, radius);
+      let hit = this.colliders.resolveCircle(cx, cz, radius, this.y);
       let other = null;
       // Moving things: other cars and people.
       for (const o of this.dynamic) {
+        // (Not something on another level: a car on a bridge above or below.)
+        const oy = o.car?.y ?? o.person?.y;
+        if (oy !== undefined && Math.abs(oy - this.y) > 3) continue;
         const hx = hit ? hit.x : cx;
         const hz = hit ? hit.z : cz;
         const dx = hx - o.x;

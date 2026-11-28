@@ -303,11 +303,11 @@ export class Traffic {
       let gap = Infinity;
       // Only queue behind cars going the same way (or parked in the lane).
       for (const o of this.cars) {
-        if (o === car) continue;
+        if (o === car || Math.abs(o.y - car.y) > 3) continue; // (not on a bridge above or a road below)
         if (o.moving && Math.sin(o.yaw) * fx + Math.cos(o.yaw) * fz < 0.5) continue;
         gap = Math.min(gap, ahead(o.x, o.z, 1.5, o.type.length));
       }
-      if (player) gap = Math.min(gap, ahead(player.x, player.z, 1.8, player.length ?? 4.6));
+      if (player && Math.abs((player.y ?? car.y) - car.y) < 3) gap = Math.min(gap, ahead(player.x, player.z, 1.8, player.length ?? 4.6));
       if (gap < 24) target = Math.min(target, Math.max(0, (gap - 2.4) * 0.8));
       // Keep to the speed limit, and wait at red lights.
       target = Math.min(target, speedLimitAt(car.x, car.z) / 3.6);

@@ -27,12 +27,15 @@ export class Colliders {
     }
   }
 
-  addCircle(x, z, r) {
-    this._insert(x - r, z - r, x + r, z + r, { type: 0, x, z, r });
+  // (With y0 and y1, a shape only stands between those heights: a wall along
+  // a bridge doesn't stop anything on the road underneath it. Ask with a
+  // height, below, to have those left out; ask without, and everything counts.)
+  addCircle(x, z, r, y0, y1) {
+    this._insert(x - r, z - r, x + r, z + r, { type: 0, x, z, r, y0, y1 });
   }
 
-  addSegment(ax, az, bx, bz) {
-    this._insert(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), { type: 1, ax, az, bx, bz });
+  addSegment(ax, az, bx, bz, y0, y1) {
+    this._insert(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), { type: 1, ax, az, bx, bz, y0, y1 });
   }
 
   // Box given by centre, half sizes and yaw (radians).
@@ -51,7 +54,7 @@ export class Colliders {
   // How far along a ray from (x, z), in the direction (dx, dz) (of length
   // 1), the first thing is, up to `maxD` (maxD if nothing). For the parking
   // sensors (parking.js).
-  rayDistance(x, z, dx, dz, maxD) {
+  rayDistance(x, z, dx, dz, maxD, y) {
     let best = maxD;
     const ex = x + dx * maxD;
     const ez = z + dz * maxD;
@@ -64,6 +67,7 @@ export class Colliders {
         const list = this.cells.get(this._key(gx, gz));
         if (!list) continue;
         for (const s of list) {
+          if (y !== undefined && s.y0 !== undefined && (y < s.y0 || y > s.y1)) continue;
           const t = s.type === 0 ? rayCircle(x, z, dx, dz, s.x, s.z, s.r) : raySegment(x, z, dx, dz, s.ax, s.az, s.bx, s.bz);
           if (t < best) best = t;
         }
@@ -72,9 +76,9 @@ export class Colliders {
     return best;
   }
 
-  // Pushes a circle (x, z, r) out of everything it overlaps.
-  // Returns { x, z, nx, nz, depth } for the deepest contact, or null.
-  resolveCircle(x, z, r) {
+  // Pushes a circle (x, z, r) out of everything it overlaps (at height y,
+  // if given). Returns { x, z, nx, nz, depth } for the deepest contact, or null.
+  resolveCircle(x, z, r, y) {
     const seen = new Set();
     let hit = null;
     const gx0 = Math.floor((x - r) / CELL);
@@ -88,6 +92,7 @@ export class Colliders {
         for (const s of list) {
           if (seen.has(s)) continue;
           seen.add(s);
+          if (y !== undefined && s.y0 !== undefined && (y < s.y0 || y > s.y1)) continue;
           let px;
           let pz;
           let rr = r;

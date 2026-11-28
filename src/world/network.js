@@ -1,6 +1,52 @@
 import { clamp, lerp, smoothstep } from "../noise.js";
-import { ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, BRIDGE_DECK } from "./layout.js";
-import { motorwayWidths } from "./motorway.js";
+import { ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, ROAD_HALF_WIDTH, BRIDGE_DECK } from "./layout.js";
+import { motorwayWidths, MOTORWAY_HW } from "./motorway.js";
+
+// A motorway crossing a road goes over it on a bridge (a flyover): its
+// surface this far above the road's, which leaves 5.5 m of headroom under
+// its 1.6 m deck and a little to spare.
+const FLYOVER_RISE = 7.5;
+
+// Where a motorway's centre line (samples `points`) crosses another road's:
+// [{ i (fractional sample on the motorway), h (the other road's height
+// there), sin (of the angle between them) }]. Not within 40 m of the
+// motorway's own ends (they join roads there).
+function crossingsWith(points, road) {
+  const out = [];
+  const n = points.length;
+  const box = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, z] of points) {
+    box[0] = Math.min(box[0], x);
+    box[1] = Math.min(box[1], z);
+    box[2] = Math.max(box[2], x);
+    box[3] = Math.max(box[3], z);
+  }
+  const m = road.count;
+  const segs = road.closed ? m : m - 1;
+  for (let k = 0; k < segs; k++) {
+    const c = road.points[k];
+    const d = road.points[(k + 1) % m];
+    if (Math.max(c[0], d[0]) < box[0] || Math.min(c[0], d[0]) > box[2] || Math.max(c[1], d[1]) < box[1] || Math.min(c[1], d[1]) > box[3]) continue;
+    for (let i = 20; i < n - 21; i++) {
+      const a = points[i];
+      const b = points[i + 1];
+      if (Math.max(a[0], b[0]) < Math.min(c[0], d[0]) - 1 || Math.min(a[0], b[0]) > Math.max(c[0], d[0]) + 1) continue;
+      if (Math.max(a[1], b[1]) < Math.min(c[1], d[1]) - 1 || Math.min(a[1], b[1]) > Math.max(c[1], d[1]) + 1) continue;
+      const rx = b[0] - a[0];
+      const rz = b[1] - a[1];
+      const sx = d[0] - c[0];
+      const sz = d[1] - c[1];
+      const den = rx * sz - rz * sx;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((c[0] - a[0]) * sz - (c[1] - a[1]) * sx) / den;
+      const u = ((c[0] - a[0]) * rz - (c[1] - a[1]) * rx) / den;
+      if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+      const h = road.heights[k] + (road.heights[(k + 1) % m] - road.heights[k]) * u;
+      out.push({ i: i + t, h, sin: Math.abs(den) / (Math.hypot(rx, rz) * Math.hypot(sx, sz)) });
+    }
+  }
+  return out;
+}
 
 const TOWER_BRIDGES = ISLANDS.flatMap((isl) => isl.landmarks).filter((lm) => lm.type === "towerBridge");
 
@@ -308,11 +354,31 @@ export class RoadNetwork {
         if (startJ) h[i] = lerp(startJ.road.heights[startJ.at], h[i], smoothstep(0, 40, i));
         if (endJ) h[i] = lerp(endJ.road.heights[endJ.at], h[i], smoothstep(0, 40, n - 1 - i));
       }
-      limitGrade(h, false, 0.05, new Set([0, n - 1]));
-      for (let i = 0; i < n; i++) if (bridge[i]) h[i] = Math.max(h[i], deck * 0.6);
+      // Over every road it crosses, on a flyover: a deck high above that road,
+      // all the way across it (more of it, the more slanting the crossing), and
+      // ramps up to it no steeper than the motorway's other climbs. (Its
+      // surface stays clear of the ground under it, so the road below keeps its own.)
+      const flyover = new Set();
+      for (const r of this.roads) {
+        if (r.motorway) continue;
+        for (const c of crossingsWith(points, r)) {
+          const sin = Math.max(0.3, c.sin);
+          const cos = Math.sqrt(1 - Math.min(1, c.sin * c.sin));
+          const half = (ROAD_HALF_WIDTH + 5) / sin + (MOTORWAY_HW * cos) / sin + 6;
+          const k0 = Math.max(1, Math.floor(c.i - half / ROAD_SAMPLE_STEP));
+          const k1 = Math.min(n - 2, Math.ceil(c.i + half / ROAD_SAMPLE_STEP));
+          for (let k = k0; k <= k1; k++) {
+            h[k] = Math.max(h[k], c.h + FLYOVER_RISE);
+            bridge[k] = true;
+            flyover.add(k);
+          }
+        }
+      }
+      limitGrade(h, false, 0.05, new Set([0, n - 1, ...flyover]));
+      for (let i = 0; i < n; i++) if (bridge[i] && !flyover.has(i)) h[i] = Math.max(h[i], deck * 0.6);
       const drive = world.islandById(m.island).def.drive;
       const hws = motorwayWidths(n, ROAD_SAMPLE_STEP, !!startJ, !!endJ);
-      const road = this._add({ id: m.id, name: m.name, island: m.island, closed: false, points, heights: h, bridge, drive, style: null, motorway: true, hws });
+      const road = this._add({ id: m.id, name: m.name, island: m.island, closed: false, points, heights: h, bridge, drive, style: null, motorway: true, hws, flyover });
       if (startJ) this.junctions.push({ road, end: 0, other: startJ.road, at: startJ.at });
       if (endJ) this.junctions.push({ road, end: n - 1, other: endJ.road, at: endJ.at });
     }
