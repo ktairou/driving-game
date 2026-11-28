@@ -1,6 +1,7 @@
 import { ISLANDS, ROAD_HALF_WIDTH, SEA_LEVEL } from "./layout.js";
 import { Island, SEA_FLOOR } from "./islands.js";
 import { RoadNetwork } from "./network.js";
+import { halfWidthAt } from "./motorway.js";
 
 const DECK_CELL = 24;
 const deckKey = (gx, gz) => (gx + 1000) * 4000 + (gz + 1000);
@@ -55,7 +56,7 @@ export class World {
       for (let i = 0; i + 1 < r.count; i++) {
         if (!r.bridge[i] && !r.bridge[i + 1]) continue;
         const a = r.points[i];
-        const seg = { a, b: r.points[i + 1], ha: r.heights[i], hb: r.heights[i + 1] };
+        const seg = { a, b: r.points[i + 1], ha: r.heights[i], hb: r.heights[i + 1], hw: Math.max(halfWidthAt(r, i), halfWidthAt(r, i + 1)) };
         const k = deckKey(Math.floor(a[0] / DECK_CELL), Math.floor(a[1] / DECK_CELL));
         if (!this.decks.has(k)) this.decks.set(k, []);
         this.decks.get(k).push(seg);
@@ -80,7 +81,7 @@ export class World {
           if (t < -0.05 || t > 1.05) continue;
           t = Math.min(1, Math.max(0, t));
           const d = Math.hypot(x - (s.a[0] + abx * t), z - (s.a[1] + abz * t));
-          if (d <= ROAD_HALF_WIDTH + 0.6) {
+          if (d <= s.hw + 0.6) {
             const h = s.ha + (s.hb - s.ha) * t;
             if (best === null || h > best) best = h;
           }

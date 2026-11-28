@@ -1,5 +1,6 @@
 import { createNoise2D, fbm, smoothstep, lerp, clamp } from "../noise.js";
 import { ISLANDS, EXTRA_ROADS, CONNECTORS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, ROAD_HALF_WIDTH } from "./layout.js";
+import { halfWidthAt } from "./motorway.js";
 import { buildCurve } from "./network.js";
 
 const CELL = 2; // physics height grid spacing in metres
@@ -270,6 +271,9 @@ export class Island {
   }
 
   // Build the height grid, carving in every road (or road piece) on this island.
+  // (A wider road, a motorway, carves as if it were an ordinary one whose
+  // middle is wider: distances are kept from its edge, plus an ordinary
+  // road's half width, so whatever keeps clear of roads keeps clear of it.)
   buildGrid(network) {
     const { size, cell, minX, minZ } = this;
     const count = size * size;
@@ -290,10 +294,11 @@ export class Island {
         const deck = bridge[i] && bridge[j];
         const a = points[i];
         const b = points[j];
-        const loX = Math.min(a[0], b[0]) - reach;
-        const hiX = Math.max(a[0], b[0]) + reach;
-        const loZ = Math.min(a[1], b[1]) - reach;
-        const hiZ = Math.max(a[1], b[1]) + reach;
+        const wide = reach + Math.max(halfWidthAt(road, i), halfWidthAt(road, j)) - ROAD_HALF_WIDTH;
+        const loX = Math.min(a[0], b[0]) - wide;
+        const hiX = Math.max(a[0], b[0]) + wide;
+        const loZ = Math.min(a[1], b[1]) - wide;
+        const hiZ = Math.max(a[1], b[1]) + wide;
         if (hiX < minX || loX > maxX || hiZ < minZ || loZ > maxZ) continue;
         const gx0 = Math.max(0, Math.floor((loX - minX) / cell));
         const gx1 = Math.min(size - 1, Math.ceil((hiX - minX) / cell));
@@ -304,12 +309,14 @@ export class Island {
         const abLen2 = abx * abx + abz * abz || 1e-6;
         const ha = rh[i];
         const hb = rh[j];
+        const wa = halfWidthAt(road, i) - ROAD_HALF_WIDTH;
+        const wb = halfWidthAt(road, j) - ROAD_HALF_WIDTH;
         for (let gz = gz0; gz <= gz1; gz++) {
           const z = minZ + gz * cell;
           for (let gx = gx0; gx <= gx1; gx++) {
             const x = minX + gx * cell;
             const t = clamp(((x - a[0]) * abx + (z - a[1]) * abz) / abLen2, 0, 1);
-            const d = Math.hypot(x - (a[0] + abx * t), z - (a[1] + abz * t));
+            const d = Math.hypot(x - (a[0] + abx * t), z - (a[1] + abz * t)) - (wa + (wb - wa) * t);
             const idx = gz * size + gx;
             if (d < roadDist[idx]) {
               roadDist[idx] = d;

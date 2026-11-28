@@ -1,5 +1,6 @@
 import { clamp, lerp, smoothstep } from "../noise.js";
-import { ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, ROAD_SAMPLE_STEP, BRIDGE_DECK } from "./layout.js";
+import { ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, BRIDGE_DECK } from "./layout.js";
+import { motorwayWidths } from "./motorway.js";
 
 const TOWER_BRIDGES = ISLANDS.flatMap((isl) => isl.landmarks).filter((lm) => lm.type === "towerBridge");
 
@@ -283,7 +284,41 @@ export class RoadNetwork {
       s.linkRoad = link;
     }
 
+    // Motorways (layout.js MOTORWAYS): wide, with long gentle climbs, over
+    // the sea on long bridges. Built last of all, so no other road changes.
+    // Each end that comes within 30 m of a road joins it, and the motorway
+    // narrows to that road's width as it gets there (motorway.js).
+    for (const m of MOTORWAYS) {
+      const points = buildCurve(m.points, ROAD_SAMPLE_STEP, false);
+      const n = points.length;
+      const deck = BRIDGE_DECK.motorway;
+      const base = points.map(([x, z]) => world.baseHeight(x, z));
+      const bridge = base.map((b) => b < 1.5);
+      const h = base.map((b, i) => (bridge[i] ? deck : Math.max(b, 2.5)));
+      smoothHeights(h, false, 40, 5);
+      for (const isl of world.islands) {
+        for (let i = 0; i < n; i++) {
+          const town = isl.townBlend(points[i][0], points[i][1], 70);
+          h[i] = lerp(h[i], town.h, town.w);
+        }
+      }
+      const startJ = this._snap(points[0]);
+      const endJ = this._snap(points[n - 1]);
+      for (let i = 0; i < n; i++) {
+        if (startJ) h[i] = lerp(startJ.road.heights[startJ.at], h[i], smoothstep(0, 40, i));
+        if (endJ) h[i] = lerp(endJ.road.heights[endJ.at], h[i], smoothstep(0, 40, n - 1 - i));
+      }
+      limitGrade(h, false, 0.05, new Set([0, n - 1]));
+      for (let i = 0; i < n; i++) if (bridge[i]) h[i] = Math.max(h[i], deck * 0.6);
+      const drive = world.islandById(m.island).def.drive;
+      const hws = motorwayWidths(n, ROAD_SAMPLE_STEP, !!startJ, !!endJ);
+      const road = this._add({ id: m.id, island: m.island, closed: false, points, heights: h, bridge, drive, style: null, motorway: true, hws });
+      if (startJ) this.junctions.push({ road, end: 0, other: startJ.road, at: startJ.at });
+      if (endJ) this.junctions.push({ road, end: n - 1, other: endJ.road, at: endJ.at });
+    }
+
     // Places where two roads cross (e.g. an avenue across a main street).
+    // (Not motorways: they cross nothing, or go over or under it.)
     // Samples go in a coarse grid so only nearby pairs are compared.
     const CELL = 8;
     const grid = new Map();
@@ -298,6 +333,7 @@ export class RoadNetwork {
     this.crossings = [];
     const endsNear = (x, z) => this.junctions.some((jn) => Math.hypot(jn.road.points[jn.end][0] - x, jn.road.points[jn.end][1] - z) < 20);
     for (const A of this.roads) {
+      if (A.motorway) continue;
       for (let i = 0; i < A.count; i++) {
         const [x, z] = A.points[i];
         const gx = Math.floor(x / CELL);
@@ -305,7 +341,7 @@ export class RoadNetwork {
         for (let dz = -1; dz <= 1; dz++) {
           for (let dx = -1; dx <= 1; dx++) {
             for (const [B, j] of grid.get(key(gx + dx, gz + dz)) ?? []) {
-              if (B.index <= A.index) continue;
+              if (B.index <= A.index || B.motorway) continue;
               const d = Math.hypot(B.points[j][0] - x, B.points[j][1] - z);
               if (d > 2.2 || Math.abs(A.heights[i] - B.heights[j]) > 1.5) continue;
               if (this.crossings.some((c) => Math.hypot(c.x - x, c.z - z) < 30) || endsNear(x, z)) continue;

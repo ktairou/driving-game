@@ -1,7 +1,8 @@
 import { MeshBuilder, Mesh, Vector3 } from "@babylonjs/core";
 import { GeometryBuilder, normalize, cross } from "../geom.js";
 import { surfaceMaterial, plainMaterial, rgb } from "./materials.js";
-import { TOWNS, ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP } from "./layout.js";
+import { TOWNS, ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP, MOTORWAY } from "./layout.js";
+import { widthShare } from "./motorway.js";
 import { SEA_FLOOR } from "./islands.js";
 import { buildTowerBridge } from "./towerBridge.js";
 import { isParkingKerb } from "./parking.js";
@@ -131,6 +132,10 @@ export function buildRoad(scene, world, colliders) {
   for (const road of world.network.roads) {
     if (road.strip) continue; // a drag strip draws itself (dragstrips.js)
     const F = frames(road);
+    if (road.motorway) {
+      buildMotorway(scene, world, road, F, { asphaltTop, gravel, white, steel, concrete }, keep, colliders, nearCasters);
+      continue;
+    }
     const n = road.count;
     const closed = road.closed;
     const segs = closed ? n : n - 1;
@@ -324,6 +329,150 @@ export function buildRoad(scene, world, colliders) {
   }
 
   return { meshes, casters, nearCasters };
+}
+
+// A motorway (motorway.js): its own width at every sample, three lanes each
+// way with a hard shoulder, a steel barrier down the middle and along both
+// edges, and long bridges over the sea. Drawn in stretches of 400 m, so far
+// stretches are skipped, and each stretch's barriers and bridge cast shadows
+// only when you're near (main.js castNear).
+function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters) {
+  const n = road.count;
+  const { median, lane, lanes, shoulder } = MOTORWAY;
+  const hw = (i) => road.hws[Math.min(n - 1, i)];
+  const share = (i) => widthShare(road, i);
+  const isBridge = (i) => road.bridge[Math.min(n - 1, i)];
+  const nearMeet = (i, r) => world.network.isNearMeeting(road.points[Math.min(n - 1, i)][0], road.points[Math.min(n - 1, i)][1], r);
+  // A flat strip on the road between offsets a(i) and b(i) (from the middle, + is right).
+  const paint = (g, a, b, i) => {
+    const f0 = F[i];
+    const f1 = F[i + 1];
+    g.addQuad(at(f0, a(i)), at(f1, a(i + 1)), at(f1, b(i + 1)), at(f0, b(i)), f0.n, [0, 0], [0, 1], [1, 1], [1, 0]);
+  };
+  const line = (g, off, w, i) => paint(g, (k) => off(k) - w / 2, (k) => off(k) + w / 2, i);
+  // A box along the road between offsets a(i) and b(i), from yBot to yTop
+  // above it (barriers, parapets, the bridge slab).
+  const box = (g, a, b, yBot, yTop, i) => {
+    const f0 = F[i];
+    const f1 = F[i + 1];
+    const P = (f, off, y) => up(at(f, off), y);
+    const r = f0.right;
+    const fa = a(i) < b(i) ? a : b;
+    const fb = fa === a ? b : a;
+    g.addQuad(P(f0, fa(i), yTop), P(f1, fa(i + 1), yTop), P(f1, fb(i + 1), yTop), P(f0, fb(i), yTop), [0, 1, 0], [0, 0], [1, 0], [1, 1], [0, 1]);
+    g.addQuad(P(f0, fa(i), yBot), P(f1, fa(i + 1), yBot), P(f1, fa(i + 1), yTop), P(f0, fa(i), yTop), [-r[0], 0, -r[2]], [0, 0], [1, 0], [1, 1], [0, 1]);
+    g.addQuad(P(f0, fb(i), yBot), P(f1, fb(i + 1), yBot), P(f1, fb(i + 1), yTop), P(f0, fb(i), yTop), [r[0], 0, r[2]], [0, 0], [1, 0], [1, 1], [0, 1]);
+    if (yBot < -0.5) g.addQuad(P(f0, fa(i), yBot), P(f1, fa(i + 1), yBot), P(f1, fb(i + 1), yBot), P(f0, fb(i), yBot), [0, -1, 0], [0, 0], [1, 0], [1, 1], [0, 1]);
+  };
+  const wall = (off, i) => {
+    const a = at(F[i], off);
+    const b = at(F[i + 1], off);
+    colliders.addSegment(a[0], a[2], b[0], b[2]);
+  };
+  const CHUNK = 200;
+  for (let c0 = 0; c0 < n - 1; c0 += CHUNK) {
+    const c1 = Math.min(n - 1, c0 + CHUNK);
+    const surf = new GeometryBuilder();
+    const verge = new GeometryBuilder();
+    const lines = new GeometryBuilder();
+    const steel = new GeometryBuilder();
+    const concrete = new GeometryBuilder();
+    const piers = [];
+    // The surface, edge to edge.
+    const base = surf.vertexCount;
+    for (let i = c0; i <= c1; i++) {
+      const f = F[i];
+      const v = (i * ROAD_SAMPLE_STEP) / ASPHALT_TILE;
+      surf.addVertex(at(f, -hw(i)), f.n, [0, v]);
+      surf.addVertex(at(f, hw(i)), f.n, [(2 * hw(i)) / ASPHALT_TILE, v]);
+    }
+    for (let k = 0; k < c1 - c0; k++) {
+      const a = base + k * 2;
+      surf.addTriangle(a, a + 1, a + 3, F[c0 + k].n);
+      surf.addTriangle(a, a + 3, a + 2, F[c0 + k].n);
+    }
+    for (let i = c0; i < c1; i++) {
+      const s = share(i);
+      const bridge = isBridge(i) || isBridge(i + 1);
+      // Gravel verges on land, sloping off into a skirt that hides any gap.
+      if (!bridge && !nearMeet(i, 9)) {
+        for (const side of [-1, 1]) {
+          const f0 = F[i];
+          const f1 = F[i + 1];
+          const v0 = f0.along / 4;
+          const v1 = v0 + ROAD_SAMPLE_STEP / 4;
+          const out = normalize([f0.right[0] * side, 0.2, f0.right[2] * side]);
+          verge.addQuad(at(f0, side * hw(i), -0.005), at(f1, side * hw(i + 1), -0.005), at(f1, side * (hw(i + 1) + 1.6), -0.08), at(f0, side * (hw(i) + 1.6), -0.08), f0.n, [0, v0], [0, v1], [0.4, v1], [0.4, v0]);
+          verge.addQuad(at(f0, side * (hw(i) + 1.6), -0.08), at(f1, side * (hw(i + 1) + 1.6), -0.08), at(f1, side * (hw(i + 1) + 1.75), -0.9), at(f0, side * (hw(i) + 1.75), -0.9), out, [0.4, v0], [0.4, v1], [0.6, v1], [0.6, v0]);
+        }
+      }
+      // Paint: a wide solid line along each edge (inside the hard shoulder),
+      // lines either side of the central reserve, dashes between the lanes;
+      // where it narrows, just the edges and a solid line down the middle,
+      // and an ordinary dashed middle line where it's as narrow as an ordinary road.
+      if (!nearMeet(i, 8) && !nearMeet(i + 1, 8)) {
+        for (const side of [-1, 1]) line(lines, (k) => side * (hw(k) - shoulder * share(k) - 0.35 * (1 - share(k))), 0.2, i);
+        if (s > 0.98) {
+          for (const side of [-1, 1]) {
+            line(lines, () => side * (median - 0.25), 0.15, i);
+            if (i % 6 < 2) for (let k = 1; k < lanes; k++) line(lines, () => side * (median + k * lane), 0.15, i);
+          }
+        } else if (s > 0.05) {
+          for (const side of [-1, 1]) line(lines, (k) => side * Math.max(0.15, (median - 0.25) * share(k)), 0.13, i);
+        } else if (i % 5 < 2) line(lines, () => 0, 0.14, i);
+      }
+      // The barrier down the middle, while there's a central reserve.
+      if (s > 0.5) {
+        box(steel, () => -0.18, () => 0.18, 0, 0.82, i);
+        wall(0, i);
+      }
+      // Barriers along both edges on land (bridges have their own walls).
+      if (s > 0.5 && !bridge) {
+        for (const side of [-1, 1]) {
+          box(steel, (k) => side * (hw(k) + 0.25), (k) => side * (hw(k) + 0.45), 0, 0.78, i);
+          wall(side * (hw(i) + 0.25), i);
+        }
+      }
+      // Over the sea: the slab, a wall along each edge, and piers.
+      if (bridge) {
+        box(concrete, (k) => -hw(k) - 0.6, (k) => hw(k) + 0.6, -1.6, -0.05, i);
+        for (const side of [-1, 1]) {
+          box(concrete, (k) => side * (hw(k) + 0.15), (k) => side * (hw(k) + 0.6), -0.05, 1.0, i);
+          wall(side * (hw(i) + 0.15), i);
+        }
+        if (i % 20 === 0 && isBridge(i)) {
+          const f = F[i];
+          const ground = Math.max(world.baseHeight(f.c[0], f.c[2]), SEA_FLOOR);
+          const height = f.c[1] - 1.6 - ground;
+          if (height > 2) {
+            const pier = MeshBuilder.CreateBox("mwPier", { width: 3, depth: 2 * hw(i) * 0.72, height }, scene);
+            pier.position.set(f.c[0], ground + height / 2, f.c[2]);
+            pier.rotation.y = Math.atan2(f.right[0], f.right[2]);
+            piers.push(pier);
+          }
+        }
+      }
+    }
+    const id = `${road.id}_${c0}`;
+    keep(surf.toMesh(`mwRoad_${id}`, scene), mats.asphaltTop);
+    if (verge.vertexCount) keep(verge.toMesh(`mwVerge_${id}`, scene), mats.gravel);
+    if (lines.vertexCount) keep(lines.toMesh(`mwLines_${id}`, scene), mats.white);
+    const cast = [];
+    if (steel.vertexCount) cast.push(keep(steel.toMesh(`mwSteel_${id}`, scene), mats.steel));
+    if (concrete.vertexCount) cast.push(keep(concrete.toMesh(`mwDeck_${id}`, scene), mats.concrete));
+    if (piers.length) cast.push(keep(Mesh.MergeMeshes(piers, true, true), mats.concrete));
+    if (cast.length) {
+      const box2 = [Infinity, Infinity, -Infinity, -Infinity];
+      for (let i = c0; i <= c1; i++) {
+        const [x, z] = road.points[i];
+        box2[0] = Math.min(box2[0], x - 20);
+        box2[1] = Math.min(box2[1], z - 20);
+        box2[2] = Math.max(box2[2], x + 20);
+        box2[3] = Math.max(box2[3], z + 20);
+      }
+      nearCasters.push({ meshes: cast, box: box2 });
+    }
+  }
 }
 
 // Two tall towers, two main cables and hanging suspenders, all bridge red.

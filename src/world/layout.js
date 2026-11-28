@@ -328,7 +328,19 @@ export const STREET_RACES = [
 
 // Deck heights above the sea. Tower Bridge sits lower, like the real one, so
 // the road can climb up to it from the beach within the grade limit.
-export const BRIDGE_DECK = { beam: 14, suspension: 22, tower: 9 };
+export const BRIDGE_DECK = { beam: 14, suspension: 22, tower: 9, motorway: 12 };
+
+// Motorways: three lanes each way with a barrier down the middle and a hard
+// shoulder at each side (metres across, from the middle out: half the central
+// reserve, the lanes, the shoulder). Where one joins an ordinary road it
+// narrows to that road's width over `taper` metres, its lanes merging.
+export const MOTORWAY = { median: 1.4, lanes: 3, lane: 3.65, shoulder: 3, taper: 160 };
+
+// The motorways themselves: { id, island (whose side of the road they drive
+// on), points } in world coordinates (not stretched). Each end that comes
+// within 30 m of a road joins it. Built after every other road, so adding
+// them never changes the others.
+export const MOTORWAYS = [];
 
 // Where the car starts: west end of Britain's main street, facing east,
 // in the left-hand lane (Britain drives on the left).

@@ -169,6 +169,9 @@ export function renderMapImage(world, parks = []) {
   };
   for (const r of world.network.roads) drawRoad(r, 7, "#3b3f45");
   for (const r of world.network.roads) drawRoad(r, 3.5, r.closed ? "#f4f1e8" : "#ffe08a");
+  // Motorways: wide and blue.
+  for (const r of world.network.roads) if (r.motorway) drawRoad(r, 11, "#16326e");
+  for (const r of world.network.roads) if (r.motorway) drawRoad(r, 6.5, "#4f8ef7");
   // Drag strips: wide and dark.
   for (const r of world.network.roads) if (r.strip) drawRoad(r, 6, "#24282d");
   // Country names

@@ -2,6 +2,7 @@ import { clamp } from "./noise.js";
 import { inTown } from "./world/road.js";
 import { speedLimitAt } from "./world/trafficLights.js";
 import { LANE_OFFSET, ROAD_SAMPLE_STEP } from "./world/layout.js";
+import { laneOffset } from "./world/motorway.js";
 
 // Route finding over the road network (every road sample is a node) and a
 // simple "chauffeur" that drives the player's car along a route.
@@ -82,7 +83,8 @@ export class Navigator {
     const road = this.world.network.roads[ri];
     const i = node - this.offset[ri];
     // (Which side to drive on, for bridges between countries.)
-    return { x: road.points[i][0], z: road.points[i][1], y: road.heights[i], drive: road.drive };
+    // (On a motorway, the middle lane: motorway.js.)
+    return { x: road.points[i][0], z: road.points[i][1], y: road.heights[i], drive: road.drive, lane: road.hws ? laneOffset(road, i, 1) : undefined };
   }
 
   // Shortest drive between two points, as a list of road points.
@@ -392,7 +394,7 @@ export class AutoDriver {
     dz /= l;
     const island = this.world.islandAt(b.x, b.z);
     // In town, keep a little nearer the middle: cars are parked along the kerb.
-    const offset = inTown(b.x, b.z, 10) ? LANE_OFFSET - 0.35 : LANE_OFFSET;
+    const offset = b.lane ?? (inTown(b.x, b.z, 10) ? LANE_OFFSET - 0.35 : LANE_OFFSET);
     const driveSide = island ? island.def.drive : (b.drive ?? "right");
     let lane = driveSide === "left" ? -offset : offset;
     // Overtaking a car parked in our lane: use the other side of the road.
@@ -548,7 +550,8 @@ export class AutoDriver {
     dx /= l;
     dz /= l;
     const island = this.world.islandAt(b.x, b.z);
-    let lane = (island ? island.def.drive : (b.drive ?? "right")) === "left" ? -LANE_OFFSET : LANE_OFFSET;
+    const laneOff = b.lane ?? LANE_OFFSET;
+    let lane = (island ? island.def.drive : (b.drive ?? "right")) === "left" ? -laneOff : laneOff;
     if (this._racePass(v, traffic, cruise)) lane = -lane;
     else target = Math.min(target, this._raceFollow(v, traffic));
     const tx = b.x + dz * lane;

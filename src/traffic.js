@@ -2,6 +2,7 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core";
 import { clamp, lerp, mulberry32 } from "./noise.js";
 import { inTown } from "./world/road.js";
 import { parkingSlots } from "./world/parking.js";
+import { laneOffset, widthShare } from "./world/motorway.js";
 import { speedLimitAt } from "./world/trafficLights.js";
 import { ISLANDS, LANE_OFFSET, ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP } from "./world/layout.js";
 import { fxKind } from "./car/carFx.js";
@@ -153,16 +154,24 @@ export class Traffic {
       stopTimer: 0,
       type: this._pickType(false),
       colour: this._colour(),
+      laneIx: 0,
       x: 0,
       y: 0,
       z: 0,
       yaw: 0,
       pitch: 0,
     };
+    this._pickLane(car);
     this._place(car, 0);
     car.lane = car.laneTarget;
     this.cars.push(car);
     return car;
+  }
+
+  // Which of a motorway's three lanes a car keeps to: the faster it likes to
+  // go, the nearer the middle (0 by the hard shoulder, 2 the fast lane).
+  _pickLane(car) {
+    car.laneIx = car.cruise > 18.5 ? 2 : car.cruise > 15.5 ? 1 : 0;
   }
 
   _addParked(count) {
@@ -226,7 +235,9 @@ export class Traffic {
     const drive = island ? island.def.drive : car.road.drive;
     // (Pulling over: 1.2 m nearer the kerb, short of where cars park.)
     const pulling = car.pullOver > 0;
-    car.laneTarget = (drive === "left" ? -1 : 1) * (LANE_OFFSET + (pulling ? 1.2 : 0));
+    // (On a motorway, the middle of its own lane: see motorway.js.)
+    const base = car.road.hws ? laneOffset(car.road, car.s, car.laneIx) : LANE_OFFSET;
+    car.laneTarget = (drive === "left" ? -1 : 1) * (base + (pulling ? 1.2 : 0));
     car.lane = dt ? lerp(car.lane, car.laneTarget, 1 - Math.exp(-dt * (pulling ? 1.6 : 0.6))) : car.laneTarget;
     // right of travel = (dz, -dx)
     car.x = p.x + dz * car.lane;
@@ -257,7 +268,8 @@ export class Traffic {
     const moving = this.cars.filter((c) => c.moving && !c.racing && !c.rescue);
     for (const car of moving) {
       // Target speed: cruising, slower in towns and on bends.
-      let target = inTown(car.x, car.z, 10) ? 9 : car.cruise;
+      // (On a motorway, much faster: up to the speed limit in the fast lane.)
+      let target = inTown(car.x, car.z, 10) ? 9 : car.cruise * (1 + 0.85 * widthShare(car.road, car.s));
       const bend = this._bend(car);
       if (bend > 0.001) target = Math.min(target, Math.sqrt(3.5 / bend));
       // Keep a gap to anything ahead in the same lane, including the player.
@@ -360,6 +372,7 @@ export class Traffic {
           car.road = j.road;
           car.s = j.end;
           car.dir = j.end === 0 ? 1 : -1;
+          this._pickLane(car);
           return;
         }
       }
@@ -377,6 +390,7 @@ export class Traffic {
       car.road = j.other;
       car.s = j.at;
       car.dir = this.rand() < 0.5 ? 1 : -1;
+      this._pickLane(car);
     }
   }
 
