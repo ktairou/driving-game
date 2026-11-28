@@ -4,6 +4,7 @@ import { surfaceMaterial, plainMaterial, rgb } from "./materials.js";
 import { TOWNS, ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP } from "./layout.js";
 import { SEA_FLOOR } from "./islands.js";
 import { buildTowerBridge } from "./towerBridge.js";
+import { isParkingKerb } from "./parking.js";
 
 const LIFT = 0.04; // road surface sits this far above the height grid
 const ASPHALT_TILE = 7; // metres per asphalt texture repeat
@@ -96,7 +97,9 @@ export function buildRoad(scene, world, colliders) {
   const gravel = surfaceMaterial(scene, "gravel", "rock", { tint: rgb(0.8, 0.76, 0.7), bump: 0.7 });
   const white = plainMaterial(scene, "paintWhite", rgb(0.78, 0.78, 0.74), { roughness: 0.55 });
   const yellow = plainMaterial(scene, "paintYellow", rgb(0.85, 0.62, 0.08), { roughness: 0.55 });
-  white.zOffset = yellow.zOffset = -2;
+  // British double yellow lines (no parking) are a paler, lemon yellow.
+  const yellowUK = plainMaterial(scene, "paintYellowUK", rgb(0.93, 0.74, 0.1), { roughness: 0.55 });
+  white.zOffset = yellow.zOffset = yellowUK.zOffset = -2;
   const steel = plainMaterial(scene, "steel", rgb(0.6, 0.62, 0.64), { metallic: 0.85, roughness: 0.38 });
   const concrete = surfaceMaterial(scene, "concrete", "plaster", { tint: rgb(0.78, 0.78, 0.76) });
   const red = plainMaterial(scene, "bridgeRed", rgb(0.62, 0.11, 0.05), { metallic: 0.3, roughness: 0.5 });
@@ -117,6 +120,8 @@ export function buildRoad(scene, world, colliders) {
   // The country roads (layout.js COUNTRY_ROADS) are many and short, so each
   // country's are drawn together, one mesh per material, to save draw calls.
   const merged = new Map();
+  // Every double yellow line in Britain's towns, drawn together.
+  const ukYellow = new GeometryBuilder();
   const mergedFor = (road) => {
     if (!road.country) return null;
     if (!merged.has(road.island)) merged.set(road.island, { surf: new GeometryBuilder(), sh: new GeometryBuilder(), lines: new GeometryBuilder(), centre: new GeometryBuilder(), rail: new GeometryBuilder() });
@@ -177,10 +182,23 @@ export function buildRoad(scene, world, colliders) {
       const f1 = F[j % n];
       g.addQuad(at(f0, off - w / 2), at(f1, off - w / 2), at(f1, off + w / 2), at(f0, off + w / 2), f0.n, [0, 0], [0, 1], [1, 1], [1, 0]);
     };
+    const isUK = road.island === "britain";
     for (let i = 0; i < segs; i++) {
       if (nearMeet(i, 8) || nearMeet(i + 1, 8)) continue;
-      strip(lines, -(hw - 0.35), 0.15, i, i + 1);
-      strip(lines, hw - 0.35, 0.15, i, i + 1);
+      for (const side of [-1, 1]) {
+        // In Britain's towns: double yellow lines by the kerb, except where
+        // cars may park (parking.js), which has no line at all. Elsewhere a
+        // white line along the edge.
+        const p = at(F[i % n], side * hw);
+        const q = at(F[(i + 1) % n], side * hw);
+        const mx = (p[0] + q[0]) / 2;
+        const mz = (p[2] + q[2]) / 2;
+        if (isUK && inTown(mx, mz)) {
+          if (isParkingKerb(world.network, mx, mz)) continue;
+          strip(ukYellow, side * (hw - 0.22), 0.1, i, i + 1);
+          strip(ukYellow, side * (hw - 0.42), 0.1, i, i + 1);
+        } else strip(lines, side * (hw - 0.35), 0.15, i, i + 1);
+      }
       if (isUSA) {
         // Double yellow centre line.
         strip(centre, -0.14, 0.11, i, i + 1);
@@ -296,6 +314,7 @@ export function buildRoad(scene, world, colliders) {
     // near them: main.js adds and drops them.)
     if (tower) nearCasters.push(...buildTowerBridge(scene, world, road, F, keep, colliders, { concrete }));
   }
+  if (ukYellow.vertexCount) keep(ukYellow.toMesh("ukYellowLines", scene), yellowUK);
   for (const [island, b] of merged) {
     keep(b.surf.toMesh(`countryRoads_${island}`, scene), asphaltTop);
     if (b.sh.vertexCount) keep(b.sh.toMesh(`countryShoulders_${island}`, scene), gravel);

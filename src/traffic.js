@@ -1,6 +1,7 @@
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core";
 import { clamp, lerp, mulberry32 } from "./noise.js";
 import { inTown } from "./world/road.js";
+import { parkingSlots } from "./world/parking.js";
 import { speedLimitAt } from "./world/trafficLights.js";
 import { ISLANDS, LANE_OFFSET, ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP } from "./world/layout.js";
 import { fxKind } from "./car/carFx.js";
@@ -165,22 +166,20 @@ export class Traffic {
   }
 
   _addParked(count) {
-    // Along the kerb of each town's main street.
+    // Along the kerb of each town's main street, in its parking slots
+    // (parking.js: in Britain, not on the double yellow lines).
     const spots = [];
-    for (const isl of ISLANDS) for (const town of isl.towns) {
+    for (const { town, x, side } of parkingSlots(this.world.network)) {
+      const isl = ISLANDS.find((d) => d.id === town.island);
       const s = town.street;
-      for (let x = s.x0 + 14; x < s.x1 - 14; x += 22) {
-        for (const side of [-1, 1]) {
-          const px = x + (this.rand() - 0.5) * 6;
-          // Against the kerb of the road as it really runs (near the ends of
-          // a street it can curve a little off the straight line).
-          const { road, index } = this.world.network.nearest(px, s.z);
-          const [rx, rz] = road.points[index];
-          if (Math.abs(rz - s.z) > 0.4) continue;
-          const pz = rz + side * (ROAD_HALF_WIDTH - 1.05);
-          if (!this.world.network.isNearMeeting(px, pz, 14)) spots.push({ isl, x: rx, z: pz, side });
-        }
-      }
+      const px = x + (this.rand() - 0.5) * 6;
+      // Against the kerb of the road as it really runs (near the ends of
+      // a street it can curve a little off the straight line).
+      const { road, index } = this.world.network.nearest(px, s.z);
+      const [rx, rz] = road.points[index];
+      if (Math.abs(rz - s.z) > 0.4) continue;
+      const pz = rz + side * (ROAD_HALF_WIDTH - 1.05);
+      if (!this.world.network.isNearMeeting(px, pz, 14)) spots.push({ isl, x: rx, z: pz, side });
     }
     for (let i = spots.length - 1; i > 0; i--) {
       const j = Math.floor(this.rand() * (i + 1));
