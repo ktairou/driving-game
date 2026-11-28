@@ -216,7 +216,7 @@ function drawArrow(ctx, x, y, angle, size) {
   ctx.restore();
 }
 
-function drawRoute(ctx, route, from) {
+function drawRoute(ctx, route, from, colour = "#2f8cff", width = 6) {
   if (!route) return;
   ctx.beginPath();
   let started = false;
@@ -228,8 +228,8 @@ function drawRoute(ctx, route, from) {
       started = true;
     } else ctx.lineTo(px, py);
   }
-  ctx.strokeStyle = "#2f8cff";
-  ctx.lineWidth = 6;
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = width;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   ctx.stroke();
@@ -250,6 +250,8 @@ export class MiniMap {
   }
 
   draw(dt, x, z, heading, route, progress, destination) {
+    // (Kept for the sat navs, which draw the same map their own way.)
+    this.state = { x, z, heading, route, progress, destination };
     this.timer -= dt;
     if (this.timer > 0) return;
     this.timer = 1 / 15;
@@ -297,6 +299,34 @@ export class MiniMap {
     c.fillStyle = "#fff";
     c.fillText("N", nx, ny);
   }
+}
+
+// The minimap's map for a car's sat nav screen (car/satnav.js): the same
+// picture, route and badges, centred at (cx, cy) on the canvas, turned so you
+// face up (or north up), `zoom` times the map's own scale, the route in
+// `route`'s colour. The caller clips it to its screen's shape.
+export function drawNavMap(c, map, { cx, cy, zoom, northUp = false, route = "#2f8cff" }) {
+  const st = map.state;
+  if (!st) return;
+  c.save();
+  const [px, py] = toPx(st.x, st.z);
+  c.translate(cx, cy);
+  if (!northUp) c.rotate(-st.heading);
+  c.scale(zoom, zoom);
+  c.translate(-px, -py);
+  c.drawImage(map.image, 0, 0);
+  drawRoute(c, st.route, st.progress, route, 5);
+  for (const s of FUEL) drawFuelBadge(c, ...toPx(s.x, s.z), 4.5);
+  for (const s of RACES) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
+  for (const s of STREET) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
+  if (st.destination) {
+    const [dx, dy] = toPx(st.destination.x, st.destination.z);
+    c.beginPath();
+    c.arc(dx, dy, 5, 0, Math.PI * 2);
+    c.fillStyle = "#e2574c";
+    c.fill();
+  }
+  c.restore();
 }
 
 // Full-screen map you can drag around, zoom, and tap to pick a destination.

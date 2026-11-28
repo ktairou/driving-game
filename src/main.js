@@ -304,7 +304,7 @@ async function start() {
     nightLights.setCar(car);
     audio.setEngine(entry.sound);
     // (Before the old vehicle goes: the cockpit kit hangs off its body.)
-    cabin.setCar(car);
+    cabin.setCar(car, entry);
     chase.car = car;
     chase._first = true;
     for (const m of old.shadowMeshes) csm.removeShadowCaster(m, false);
@@ -401,8 +401,8 @@ async function start() {
   const mapImage = renderMapImage(world, town.parks);
   const minimap = new MiniMap($("minimap"), mapImage);
   // The cockpit seen from the driver's seat (dials, wheel, map screen...).
-  const cabin = new Cabin(scene, { vehicle, fuel, damage, daynight, settings, minimap: minimap.canvas });
-  cabin.setCar(car);
+  const cabin = new Cabin(scene, { vehicle, fuel, damage, daynight, settings, minimap });
+  cabin.setCar(car, carEntry);
 
   // ---------- Speed traps ----------
   // (Only when you're driving yourself: not self-driving, not on foot.)

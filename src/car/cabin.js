@@ -1,9 +1,12 @@
 import { Color3, DynamicTexture, GetTextureDataAsync, Mesh, MeshBuilder, PBRMaterial, Ray, Texture, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
 import { GeometryBuilder, normalize, cross, add, sub, scale } from "../geom.js";
 import { clamp, lerp, smoothstep } from "../noise.js";
+import { speedLimitAt } from "../world/trafficLights.js";
+import { STYLES, satnavDesign, drawSatnav } from "./satnav.js";
 
 // The cockpit for the downloaded vehicles, which come with no interior: one kit
-// of parts built in code (dashboard, steering wheel, live dials, a map screen,
+// of parts built in code (dashboard, steering wheel, live dials, a sat nav
+// screen (satnav.js: each vehicle has its own),
 // pillars, roof lining, door tops and a mirror), shaped to each vehicle from
 // measurements of its own windows. It is shown only from the driver's seat.
 
@@ -380,7 +383,6 @@ export async function samplePaint(body, meshes, fit) {
 const FONT = "-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif";
 const A0 = 135 * DEG; // dials run clockwise from bottom left...
 const SWEEP = 270 * DEG; // ...to bottom right
-const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 
 // Unlit: shows the picture as drawn whatever the light, so it reads at night.
 function glowMaterial(scene, name, texture) {
@@ -421,17 +423,14 @@ export class Cabin {
     // Instrument cluster and centre screen: pictures drawn in code, glowing so
     // they read at night. (No mipmaps: they are always seen close up.)
     this.cluster = new DynamicTexture("cabinCluster", { width: 512, height: 256 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
-    this.screen = new DynamicTexture("cabinScreen", { width: 256, height: 160 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
     this.clusterMat = glowMaterial(scene, "cabinClusterMat", this.cluster);
-    this.screenMat = glowMaterial(scene, "cabinScreenMat", this.screen);
-    // Blank to start with: a picture that was never drawn never counts as
-    // ready, and the game waits for everything to be ready before it starts.
-    for (const t of [this.cluster, this.screen]) {
-      const c = t.getContext();
-      c.fillStyle = "#020304";
-      c.fillRect(0, 0, t.getSize().width, t.getSize().height);
-      t.update();
-    }
+    this.screenMat = glowMaterial(scene, "cabinScreenMat", null);
+    this._blank(this.cluster);
+    // The sat nav's picture is made to suit each vehicle's (setCar).
+    this.screen = null;
+    this.design = satnavDesign(null);
+    this._makeScreen();
+    this.odometer = 0; // metres driven in this vehicle (a taxi's fare)
     // The dial faces (numbers and marks) are drawn once into here, then copied
     // under the needles at each redraw.
     this.face = document.createElement("canvas");
@@ -443,9 +442,37 @@ export class Cabin {
     this.glow = -1;
   }
 
-  // Use this vehicle. Call it before the old one is disposed: the kit hangs
-  // off the vehicle's body, and goes with it otherwise.
-  setCar(car) {
+  // Blank to start with: a picture that was never drawn never counts as
+  // ready, and the game waits for everything to be ready before it starts.
+  _blank(t) {
+    const c = t.getContext();
+    c.fillStyle = "#020304";
+    c.fillRect(0, 0, t.getSize().width, t.getSize().height);
+    t.update();
+  }
+
+  // The sat nav's picture, the size and shape of this vehicle's screen (a
+  // new one only when that changes). Old-style blocky screens aren't smoothed.
+  _makeScreen() {
+    const d = this.design;
+    const size = this.screen?.getSize();
+    if (size && size.width === d.w && size.height === d.h && this.screenPixels === !!d.pixels) return;
+    this.screen?.dispose();
+    const mode = d.pixels ? Texture.NEAREST_SAMPLINGMODE : Texture.BILINEAR_SAMPLINGMODE;
+    this.screen = new DynamicTexture("cabinScreen", { width: d.w, height: d.h }, this.scene, false, mode);
+    this.screenPixels = !!d.pixels;
+    this._blank(this.screen);
+    this.screenMat.albedoTexture = this.screen;
+  }
+
+  // Use this vehicle (`entry`: its garage entry, which picks its sat nav).
+  // Call it before the old one is disposed: the kit hangs off the vehicle's
+  // body, and goes with it otherwise.
+  setCar(car, entry = null) {
+    this.design = satnavDesign(entry);
+    this._makeScreen();
+    this.odometer = 0;
+    this.screenTimer = 0;
     if (this.car && this.car !== car) this._glass(this.car, true);
     // (Children before parents: the wheel hangs off its pivot.)
     for (let i = this.parts.length - 1; i >= 0; i--) if (!this.parts[i].isDisposed()) this.parts[i].dispose();
@@ -506,6 +533,7 @@ export class Cabin {
       this.clusterMat.albedoColor.set(glow, glow, glow);
       this.screenMat.albedoColor.set(glow * 0.9, glow * 0.9, glow * 0.9);
     }
+    this.odometer += Math.abs(v.forwardSpeed) * dt;
     this.dialTimer -= dt;
     if (this.dialTimer <= 0) this._dials(lights > 0.3);
     this.screenTimer -= dt;
@@ -607,8 +635,8 @@ export class Cabin {
     // Centre screen (the map), standing on top of the dash like the floating
     // screens in modern cars. (Lower down, in the dash face, it would sit
     // behind the on-screen pedals on a touch screen.)
-    const ws = P.screenW;
-    const hs = ws / 1.6;
+    const ws = P.screenW * this.design.scale;
+    const hs = ws / this.design.aspect;
     const sX = Math.min(0, hx[1] + 0.03 + ws / 2);
     const zS = zL + 0.06;
     const dashTop = yL + (fy - yL) * clamp((zS - zL) / Math.max(fz - zL, 0.01), 0, 1);
@@ -893,26 +921,44 @@ export class Cabin {
 
   // ---------- The centre screen ----------
 
+  // The sat nav (satnav.js draws this vehicle's own design).
   _screen() {
-    const c = this.screen.getContext();
-    c.fillStyle = "#05080b";
-    c.fillRect(0, 0, 256, 160);
-    c.fillStyle = "#0e1822";
-    c.beginPath();
-    c.arc(80, 80, 72, 0, Math.PI * 2);
-    c.fill();
-    const map = this.minimap;
-    if (map?.width) c.drawImage(map, 0, 0, map.width, map.height, 8, 8, 144, 144);
-    c.textAlign = "center";
-    c.fillStyle = "#e6edf3";
-    c.font = `600 30px ${FONT}`;
-    c.fillText(this.daynight.clock, 206, 70);
-    const h = ((this.vehicle.heading % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-    c.fillStyle = "#8fa3b5";
-    c.font = `600 20px ${FONT}`;
-    c.fillText(COMPASS[Math.round(h / (Math.PI / 4)) % 8], 206, 108);
+    const v = this.vehicle;
+    const mph = this.settings.units === "mph";
+    const h = ((v.heading % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    const limitKmh = speedLimitAt(v.x, v.z);
+    // Where you're going (the minimap's destination), and how far by the route.
+    const st = this.minimap?.state;
+    let dest = null;
+    if (st?.destination?.name) {
+      const r = st.route;
+      const left = r?.points?.length ? (r.length * Math.max(0, r.points.length - st.progress)) / r.points.length : Math.hypot(st.destination.x - v.x, st.destination.z - v.z);
+      dest = { name: st.destination.name, dist: distText(left, mph) };
+    }
+    const fare = 2.8 + (this.odometer / 1000) * (mph ? 2.6 : 1.6);
+    drawSatnav(this.screen.getContext(), this.design, {
+      map: this.minimap,
+      clock: this.daynight.clock,
+      heading: h,
+      dir: Math.round(h / (Math.PI / 4)) % 8,
+      speed: Math.round(Math.abs(v.forwardSpeed) * (mph ? 2.23694 : 3.6)),
+      unit: mph ? "mph" : "km/h",
+      limit: mph ? Math.round((limitKmh * 0.621371) / 5) * 5 : limitKmh,
+      dest,
+      fuel: this.fuel.level,
+      night: this.daynight.night,
+      alt: v.y ?? 0,
+      fare: `£${fare.toFixed(2)}`,
+      flash: Math.floor(performance.now() / 500) % 2 === 1,
+    });
     this.screen.update();
   }
+}
+
+// A distance for the sat nav: metres, then km (or yards, then miles).
+function distText(m, mph) {
+  if (mph) return m < 320 ? `${Math.round(m / 0.9144 / 10) * 10} yd` : `${(m / 1609.34).toFixed(1)} mi`;
+  return m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
 }
 
 function roundRect(c, x, y, w, h, r) {
