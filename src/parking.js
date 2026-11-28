@@ -1,4 +1,4 @@
-import { Color3, FreeCamera, Frustum, MeshBuilder, Mesh, PBRMaterial, RenderTargetTexture, StandardMaterial, Vector3, VertexData, VertexBuffer } from "@babylonjs/core";
+import { Color3, Constants, FreeCamera, Frustum, MeshBuilder, Mesh, PBRMaterial, RenderTargetTexture, StandardMaterial, Vector3, VertexData, VertexBuffer } from "@babylonjs/core";
 import { rayCircle } from "./world/colliders.js";
 import "./parking.css";
 
@@ -66,9 +66,12 @@ export class ParkingAid {
       mat.specularColor = Color3.Black();
       mat.backFaceCulling = false;
       mat.fogEnabled = false;
+      // (Drawn last and over the picture, as the lines on a real one are:
+      // never hidden, so no depth wipe is needed for them; see cabin.js.)
+      mat.depthFunction = Constants.ALWAYS;
+      mat.disableDepthWrite = true;
       m.material = mat;
       m.layerMask = GUIDE_MASK;
-      // (Drawn over the picture, as the lines on a real one are.)
       m.renderingGroupId = 2;
       m.isPickable = false;
       m.alwaysSelectAsActiveMesh = true;
@@ -76,6 +79,8 @@ export class ParkingAid {
       return m;
     });
     this.guideSteer = null;
+    this.rtt.setRenderingAutoClearDepthStencil(2, false);
+    scene.setRenderingAutoClearDepthStencil(2, false, false, false);
 
     // Its picture on the screen: a flat square just in front of your view,
     // sized to fill the frame drawn round it on the page.
@@ -89,6 +94,10 @@ export class ParkingAid {
     sm.backFaceCulling = false;
     sm.fogEnabled = false;
     sm.disableDepthWrite = true;
+    // (Over everything, drawn last, without wiping the depth part way through
+    // the frame, which makes iPads flicker: see cabin.js.)
+    sm.depthFunction = Constants.ALWAYS;
+    scene.setRenderingAutoClearDepthStencil(3, false, false, false);
     this.screen.material = sm;
     this.screen.parent = camera;
     this.screen.renderingGroupId = 3;

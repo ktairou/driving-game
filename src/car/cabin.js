@@ -11,6 +11,8 @@ import { STYLES, satnavDesign, drawSatnav } from "./satnav.js";
 // measurements of its own windows. It is shown only from the driver's seat.
 
 const DEG = Math.PI / 180;
+// The cockpit is squeezed into this nearest sliver of the depth range (see Cabin).
+const KIT_DEPTH = 0.02;
 const tanD = (deg) => Math.tan(deg * DEG);
 const atanD = (y, x) => Math.atan2(y, x) / DEG;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -404,6 +406,29 @@ export class Cabin {
     this.daynight = daynight;
     this.settings = settings;
     this.minimap = minimap;
+    // The cockpit is drawn after the world (rendering group 1) and must always
+    // be in front of the vehicle's own inside. It used to wipe the depth
+    // half way through each frame for that, which made iPads flicker black
+    // (their graphics chips draw in tiles, and a wipe part way through upsets
+    // that). Instead it is squeezed into the nearest sliver of the depth range,
+    // as games draw a first-person weapon: nothing more than 3 cm from your
+    // eye can come in front of it, and its own parts still sort among
+    // themselves. (`depthSqueeze` false goes back to the wipe, for checking.)
+    this.depthSqueeze = !!scene.getEngine()._gl;
+    const gl = scene.getEngine()._gl;
+    const reverse = scene.getEngine().useReverseDepthBuffer;
+    const squeeze = (on) => {
+      scene.setRenderingAutoClearDepthStencil(1, !on, !on, !on);
+      this._squeezing = on;
+    };
+    squeeze(this.depthSqueeze);
+    scene.onBeforeRenderingGroupObservable.add(() => {
+      if (this.depthSqueeze !== this._squeezing) squeeze(this.depthSqueeze);
+      if (this.depthSqueeze) gl.depthRange(reverse ? 1 - KIT_DEPTH : 0, reverse ? 1 : KIT_DEPTH);
+    }, 1 << 1);
+    scene.onAfterRenderingGroupObservable.add(() => {
+      if (this.depthSqueeze) gl.depthRange(0, 1);
+    }, 1 << 1);
     this.root = new TransformNode("cabin", scene);
     this.root.setEnabled(false);
     this.parts = [];
@@ -548,7 +573,8 @@ export class Cabin {
   _own(mesh, parent = this.root) {
     mesh.parent = parent;
     mesh.isPickable = false;
-    // Drawn after the world, so the vehicle's own (black) inside never shows through.
+    // Drawn after the world, in front of everything (see the constructor), so
+    // the vehicle's own (black) inside never shows through.
     mesh.renderingGroupId = 1;
     this.parts.push(mesh);
     return mesh;
