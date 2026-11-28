@@ -376,9 +376,26 @@ export class RoadNetwork {
       }
       limitGrade(h, false, 0.05, new Set([0, n - 1, ...flyover]));
       for (let i = 0; i < n; i++) if (bridge[i] && !flyover.has(i)) h[i] = Math.max(h[i], deck * 0.6);
+      // Round off the sharp tops and bottoms of the climbs (at the top of a
+      // flyover's ramp, a sharp edge throws a fast car off the road for a
+      // moment): each height becomes the average of those within 16 m either
+      // side. That is never steeper, and leaves a steady climb as it was;
+      // only the very ends of a deck come down a little (20 cm at most,
+      // beyond the road under it). Not near the motorway's own ends, which
+      // meet their roads exactly. (Only on motorways that cross roads: the
+      // sea motorways keep their shape.)
+      if (flyover.size) {
+        const ROUND = 8;
+        const avg = h.map((_, i) => {
+          let sum = 0;
+          for (let k = -ROUND; k <= ROUND; k++) sum += h[clamp(i + k, 0, n - 1)];
+          return sum / (2 * ROUND + 1);
+        });
+        for (let i = 0; i < n; i++) h[i] = lerp(h[i], avg[i], smoothstep(ROUND, 3 * ROUND, Math.min(i, n - 1 - i)));
+      }
       const drive = world.islandById(m.island).def.drive;
       const hws = motorwayWidths(n, ROAD_SAMPLE_STEP, !!startJ, !!endJ);
-      const road = this._add({ id: m.id, name: m.name, island: m.island, closed: false, points, heights: h, bridge, drive, style: null, motorway: true, hws, flyover });
+      const road = this._add({ id: m.id, name: m.name, island: m.island, closed: false, points, heights: h, bridge, drive, style: null, motorway: true, hws, flyover, signs: m.signs ?? null });
       if (startJ) this.junctions.push({ road, end: 0, other: startJ.road, at: startJ.at });
       if (endJ) this.junctions.push({ road, end: n - 1, other: endJ.road, at: endJ.at });
     }
@@ -479,21 +496,48 @@ export class RoadNetwork {
   }
 
   // Nearest road sample to a point: { road, index, dist }.
-  nearest(x, z) {
+  // The road sample nearest (x, z). With y (how high you are), where a
+  // motorway flies over a road, only the one on your level counts: not the
+  // deck when you're on the road below, nor that road when you're up on the
+  // deck. (Everywhere else, y changes nothing.)
+  nearest(x, z, y) {
+    const skip = y === undefined ? null : (r, i) => this._otherLevel(r, i, y);
     let best = null;
     for (const r of this.roads) {
       for (let i = 0; i < r.count; i += 4) {
         const d = (r.points[i][0] - x) ** 2 + (r.points[i][1] - z) ** 2;
-        if (!best || d < best.d) best = { road: r, index: i, d };
+        if ((!best || d < best.d) && !skip?.(r, i)) best = { road: r, index: i, d };
       }
     }
+    if (!best) return this.nearest(x, z);
     // Refine around the coarse hit.
     const r = best.road;
     for (let k = -4; k <= 4; k++) {
       const i = r.closed ? (best.index + k + r.count) % r.count : clamp(best.index + k, 0, r.count - 1);
       const d = (r.points[i][0] - x) ** 2 + (r.points[i][1] - z) ** 2;
-      if (d < best.d) best = { road: r, index: i, d };
+      if (d < best.d && !skip?.(r, i)) best = { road: r, index: i, d };
     }
     return { road: best.road, index: best.index, dist: Math.sqrt(best.d) };
+  }
+
+  // Is sample i of road r on another level from height y? A flyover's deck
+  // well above you, or (within 30 m of a flyover) a road well below you.
+  _otherLevel(r, i, y) {
+    if (r.flyover?.has(i)) return y < r.heights[i] - 3;
+    if (!this._underFlyover) {
+      // (Once: every sample of an ordinary road within 30 m of a flyover.)
+      this._underFlyover = new Map();
+      const decks = this.roads.filter((m) => m.flyover?.size).flatMap((m) => [...m.flyover].map((k) => m.points[k]));
+      for (const q of this.roads) {
+        if (q.motorway || !decks.length) continue;
+        const set = new Set();
+        for (let k = 0; k < q.count; k++) {
+          const [px, pz] = q.points[k];
+          if (decks.some(([dx, dz]) => Math.abs(dx - px) < 30 && Math.abs(dz - pz) < 30 && Math.hypot(dx - px, dz - pz) < 30)) set.add(k);
+        }
+        if (set.size) this._underFlyover.set(q, set);
+      }
+    }
+    return !!this._underFlyover.get(r)?.has(i) && y > r.heights[i] + 3;
   }
 }

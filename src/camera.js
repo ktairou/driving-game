@@ -308,7 +308,7 @@ export class ChaseCamera {
 
   _pickTvSpot(v) {
     const world = this.world;
-    const { road, index: i } = world.network.nearest(v.x, v.z);
+    const { road, index: i } = world.network.nearest(v.x, v.z, v.y);
     const n = road.count;
     // Which way along the road is the car heading?
     const t = road.tangents[i];

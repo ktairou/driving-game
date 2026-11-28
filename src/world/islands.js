@@ -280,6 +280,13 @@ export class Island {
     const heights = new Float32Array(count);
     const roadDist = new Float32Array(count).fill(1e6);
     const roadH = new Float32Array(count);
+    // Under a flyover's deck the ground is what the other roads make it, not
+    // the motorway: the road beneath keeps its own level (and its cutting or
+    // bank), and the motorway's ramps don't spill in under the deck.
+    // `lowDist`/`lowH` are the nearest ordinary (not motorway) road's.
+    const underFlyover = new Uint8Array(count);
+    const lowDist = new Float32Array(count).fill(1e6);
+    const lowH = new Float32Array(count);
     const reach = ROAD_HALF_WIDTH + ROAD_BLEND + 4;
     const maxX = minX + (size - 1) * cell;
     const maxZ = minZ + (size - 1) * cell;
@@ -292,6 +299,7 @@ export class Island {
         // Over water it is a bridge: it counts for distance (so trees keep
         // clear) but doesn't carve the ground.
         const deck = bridge[i] && bridge[j];
+        const flyover = deck && !!road.flyover?.has(i) && road.flyover.has(j);
         const a = points[i];
         const b = points[j];
         const wide = reach + Math.max(halfWidthAt(road, i), halfWidthAt(road, j)) - ROAD_HALF_WIDTH;
@@ -321,6 +329,11 @@ export class Island {
             if (d < roadDist[idx]) {
               roadDist[idx] = d;
               roadH[idx] = deck ? NaN : ha + (hb - ha) * t;
+              underFlyover[idx] = flyover ? 1 : 0;
+            }
+            if (!road.motorway && d < lowDist[idx]) {
+              lowDist[idx] = d;
+              lowH[idx] = deck ? NaN : ha + (hb - ha) * t;
             }
           }
         }
@@ -333,8 +346,10 @@ export class Island {
         const x = minX + gx * cell;
         const idx = gz * size + gx;
         const base = this.baseHeight(x, z);
-        const d = roadDist[idx];
-        heights[idx] = d < reach && !Number.isNaN(roadH[idx]) ? lerp(roadH[idx], base, smoothstep(ROAD_HALF_WIDTH + 1, ROAD_HALF_WIDTH + 1 + ROAD_BLEND, d)) : base;
+        const under = underFlyover[idx] === 1;
+        const d = under ? lowDist[idx] : roadDist[idx];
+        const rh = under ? lowH[idx] : roadH[idx];
+        heights[idx] = d < reach && !Number.isNaN(rh) ? lerp(rh, base, smoothstep(ROAD_HALF_WIDTH + 1, ROAD_HALF_WIDTH + 1 + ROAD_BLEND, d)) : base;
       }
     }
     this.heights = heights;

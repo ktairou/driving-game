@@ -337,17 +337,33 @@ export const BRIDGE_DECK = { beam: 14, suspension: 22, tower: 9, motorway: 12 };
 export const MOTORWAY = { median: 1.4, lanes: 3, lane: 3.65, shoulder: 3, taper: 160 };
 
 // The motorways themselves: { id, name, island (whose side of the road they
-// drive on), points } in world coordinates (not stretched). Each end that
-// comes within 30 m of a road joins it. Built after every other road, so
-// adding them never changes the others. These two cross the sea from the
+// drive on), points, signs? } in world coordinates (not stretched). Each end
+// that comes within 30 m of a road joins it. Built after every other road, so
+// adding them never changes the others. The first two cross the sea from the
 // USA and from France to Egypt, joining each country's loop road (between
-// a junction and a speed trap, at least 75 m from each); they were checked
-// for bends (no tighter than 375 m away from the ends), climbs (5 %), and
-// clearance from every other road, town, landmark, drag strip, fuel
-// station and speed trap, and leave all of those exactly as they were.
+// a junction and a speed trap, at least 75 m from each). The other four run
+// through the countryside of each country, over the roads they cross on
+// flyovers; their gantry signs say `signs` ([towards the start, towards the
+// end]) rather than the country at the other end, which is their own. All
+// were checked for bends (no tighter than 375 m away from the ends), climbs
+// (5 %), and clearance from every other road (but where they cross it), town,
+// landmark, drag strip, fuel station and speed trap, and leave all of those,
+// and the ground under the roads they fly over, exactly as they were.
 export const MOTORWAYS = [
   { id: "motorwayWest", name: "USA to Egypt", island: "usa", points: [[-2284.09, -337.01], [-2150, -420], [-1950, -560], [-1750, -760], [-1500, -1100], [-1250, -1550], [-1120, -1900], [-1000, -2180], [-860, -2390], [-720, -2510], [-584.54, -2548.63]] },
   { id: "motorwayEast", name: "France to Egypt", island: "france", points: [[3289.73, -308.45], [3380, -380], [3470, -500], [3540, -680], [3555, -900], [3450, -1150], [3150, -1500], [2700, -1900], [2100, -2280], [1400, -2560], [950, -2645], [760, -2656], [631.32, -2654.01]] },
+  // USA: across the middle, from the loop's east side (by the bridge to
+  // Britain) to its west side (below Mount Rushmore), over two streets.
+  { id: "motorwayUSA", name: "USA cross-country", island: "usa", signs: ["Britain", "Mt Rushmore"], points: [[-2102.59, 99.9], [-2130.88, 109.9], [-2208.66, 137.4], [-2509.44, 89.38], [-3061.74, -26.73], [-3283.74, -27.52], [-3320.37, -16.07], [-3349.01, -7.11]] },
+  // Britain: through the southern hills, from the hill road out of Kingsford
+  // to the south-east coast road, over the road to Egypt.
+  { id: "motorwayBritain", name: "Britain southern hills", island: "britain", signs: ["Kingsford", "France"], points: [[-338.35, -491.81], [-308.45, -489.47], [-232.02, -483.51], [-171.04, -482.62], [129.14, -569.43], [401.01, -563.32], [590.12, -489.45], [747.58, -403.68], [773.92, -389.33]] },
+  // France: south of Paris and past the Eiffel Tower, from the loop's east
+  // side to the south-west fields road, over the avenue and the loop.
+  { id: "motorwayFrance", name: "France south of Paris", island: "france", signs: ["Paris", "Britain"], points: [[3225.91, 9.58], [3215.42, -18.52], [3176.2, -123.61], [2878.23, -318.69], [2482.26, -357.29], [2191.89, -402.43], [2091.71, -354.93], [2064.6, -342.08]] },
+  // Egypt: through the desert east of the pyramids, from the loop's south
+  // side to the east desert road, over the pyramid and south-east roads.
+  { id: "motorwayEgypt", name: "Egypt desert", island: "egypt", signs: ["Drag strip", "Abu Simbel"], points: [[-118.09, -3256.36], [-95.23, -3236.93], [-79.99, -3223.98], [259.35, -3025.93], [490.8, -2690.73], [518.9, -2597.75], [510.55, -2530.18], [506.86, -2500.41]] },
 ];
 
 // Where the car starts: west end of Britain's main street, facing east,

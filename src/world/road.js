@@ -257,7 +257,8 @@ export function buildRoad(scene, world, colliders) {
             rail.addQuad([p[0], a[1] - 0.6, p[1]], [q[0], a[1] - 0.6, q[1]], [q[0], a[1] + y1, q[1]], [p[0], a[1] + y1, p[1]], normalize(mid), [0, 0], [1, 0], [1, 1], [0, 1]);
           }
         }
-        colliders.addSegment(a[0], a[2], b[0], b[2]);
+        // (Only at this road's own height: a flyover above doesn't hit it.)
+        colliders.addSegment(a[0], a[2], b[0], b[2], Math.min(a[1], b[1]) - 2.5, Math.max(a[1], b[1]) + 2.5);
       }
     }
     if (rail.vertexCount && !shared) keep(rail.toMesh(`rails_${road.id}`, scene), steel, true);
@@ -286,7 +287,7 @@ export function buildRoad(scene, world, colliders) {
           for (let k = p0; k < p1; k++) {
             const a = at(F[k % n], inner);
             const b = at(F[(k + 1) % n], inner);
-            colliders.addSegment(a[0], a[2], b[0], b[2]);
+            colliders.addSegment(a[0], a[2], b[0], b[2], Math.min(a[1], b[1]) - 2.5, Math.max(a[1], b[1]) + 2.5);
           }
           // Where a wall stops at Tower Bridge, close its end.
           for (const [k, dir] of [[p0, -1], [p1, 1]]) {
@@ -501,9 +502,21 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
   const tex = new DynamicTexture(`mwSign_${road.id}`, { width: W, height: 2 * H }, scene, true);
   const c = tex.getContext();
   const AT = 150; // samples (300 m) in from each end
+  // (Not on or near a flyover: moved along to the nearest place at least
+  // 60 m from one, so it never stands over the road beneath.)
+  const clear = (i) => i >= 1 && i <= n - 2 && ![...(road.flyover ?? [])].some((k) => Math.abs(k - i) < 30);
+  const signAt = (i0) => {
+    for (let k = 0; k < 120; k++) {
+      if (clear(i0 + k)) return i0 + k;
+      if (clear(i0 - k)) return i0 - k;
+    }
+    return i0;
+  };
+  const iUp = signAt(Math.min(n - 2, AT));
+  const iDown = signAt(Math.max(1, n - 1 - AT));
   const dirs = [
-    { dir: 1, i: Math.min(n - 2, AT), to: goesTo(n - 1), left: (n - 1 - AT) * ROAD_SAMPLE_STEP },
-    { dir: -1, i: Math.max(1, n - 1 - AT), to: goesTo(0), left: AT * ROAD_SAMPLE_STEP },
+    { dir: 1, i: iUp, to: road.signs?.[1] ?? goesTo(n - 1), left: (n - 1 - iUp) * ROAD_SAMPLE_STEP },
+    { dir: -1, i: iDown, to: road.signs?.[0] ?? goesTo(0), left: iDown * ROAD_SAMPLE_STEP },
   ];
   dirs.forEach((d, k) => {
     const y0 = k * H;
@@ -515,7 +528,10 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
     c.fillStyle = "#ffffff";
     c.textAlign = "center";
     c.textBaseline = "middle";
-    c.font = `bold 82px ${SIGN_FONT}`;
+    // (Smaller for a long name, to fit inside the border.)
+    let size = 82;
+    c.font = `bold ${size}px ${SIGN_FONT}`;
+    while (c.measureText(d.to.toUpperCase()).width > W - 64 && size > 40) c.font = `bold ${(size -= 2)}px ${SIGN_FONT}`;
     c.fillText(d.to.toUpperCase(), W / 2, y0 + 78);
     c.font = `bold 46px ${SIGN_FONT}`;
     c.fillText(`${(d.left / 1000).toFixed(1)} km`, W / 2, y0 + 146);
@@ -564,7 +580,7 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
     for (const off of [inner, outer]) {
       bx(off - 0.18, off + 0.18, -0.3, yt - 0.6, 0.05, 0.4);
       const p = P(off, 0, 0.22);
-      colliders.addCircle(p[0], p[2], 0.3);
+      colliders.addCircle(p[0], p[2], 0.3, f.c[1] - 2.5, f.c[1] + 2.5);
     }
   });
   keep(board.toMesh(`mwSigns_${road.id}`, scene), signMat);

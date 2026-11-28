@@ -72,8 +72,8 @@ export class Navigator {
     for (const c of world.network.crossings) link(this.offset[c.a.index] + c.i, this.offset[c.b.index] + c.j, 1);
   }
 
-  _node(x, z) {
-    const { road, index } = this.world.network.nearest(x, z);
+  _node(x, z, y) {
+    const { road, index } = this.world.network.nearest(x, z, y);
     return this.offset[road.index] + index;
   }
 
@@ -87,10 +87,11 @@ export class Navigator {
     return { x: road.points[i][0], z: road.points[i][1], y: road.heights[i], drive: road.drive, lane: road.hws ? laneOffset(road, i, 1) : undefined };
   }
 
-  // Shortest drive between two points, as a list of road points.
-  route(fx, fz, tx, tz) {
-    const start = this._node(fx, fz);
-    const goal = this._node(tx, tz);
+  // Shortest drive between two points, as a list of road points. (With
+  // heights, under or over a flyover, from and to the road on that level.)
+  route(fx, fz, tx, tz, fy, ty) {
+    const start = this._node(fx, fz, fy);
+    const goal = this._node(tx, tz, ty);
     const dist = new Float64Array(this.total).fill(Infinity);
     const prev = new Int32Array(this.total).fill(-1);
     const heap = new MinHeap();
@@ -373,7 +374,7 @@ export class AutoDriver {
     // (Only once per frame: far from any road, a fresh route starts just as far away.)
     if (bestD > 25 * 25 && this.navigator && !rerouted && this.mode === "drive") {
       const end = pts[n - 1];
-      const fresh = this.navigator.route(v.x, v.z, end.x, end.z);
+      const fresh = this.navigator.route(v.x, v.z, end.x, end.z, v.y, end.y);
       if (fresh) {
         const keepMode = this.mode;
         this.start(fresh);

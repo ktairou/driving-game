@@ -57,8 +57,13 @@ export class World {
   _indexBridges() {
     this.decks = new Map();
     for (const r of this.network.roads) {
+      // (A flyover's deck reaches on a few metres past each end, onto its
+      // ramp: just there the height grid still feels the lower ground under
+      // the deck, a dip a fast car would hop over.)
+      const ramp = new Set();
+      for (const k of r.flyover ?? []) for (let q = -3; q <= 3; q++) ramp.add(k + q);
       for (let i = 0; i + 1 < r.count; i++) {
-        if (!r.bridge[i] && !r.bridge[i + 1]) continue;
+        if (!r.bridge[i] && !r.bridge[i + 1] && !ramp.has(i)) continue;
         const a = r.points[i];
         const seg = { a, b: r.points[i + 1], ha: r.heights[i], hb: r.heights[i + 1], hw: Math.max(halfWidthAt(r, i), halfWidthAt(r, i + 1)) };
         const k = deckKey(Math.floor(a[0] / DECK_CELL), Math.floor(a[1] / DECK_CELL));

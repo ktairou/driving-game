@@ -472,7 +472,7 @@ async function start() {
 
   // ---------- Who is where ----------
   let mode = "drive"; // or "foot"
-  const playerPos = () => (mode === "drive" ? { x: vehicle.x, z: vehicle.z } : { x: people.player.x, z: people.player.z });
+  const playerPos = () => (mode === "drive" ? { x: vehicle.x, y: vehicle.y, z: vehicle.z } : { x: people.player.x, y: people.player.y, z: people.player.z });
 
   // ---------- Photo mode ----------
   // The world pauses (like an open menu) and the camera circles you.
@@ -511,7 +511,7 @@ async function start() {
   const input = new Input();
   const resetCar = () => {
     endRaces();
-    const { road: r, index } = world.network.nearest(vehicle.x, vehicle.z);
+    const { road: r, index } = world.network.nearest(vehicle.x, vehicle.z, vehicle.y);
     const [x, z] = r.points[index];
     const [tx, tz] = r.tangents[index];
     const isl = world.islandAt(x, z);
@@ -700,7 +700,7 @@ async function start() {
   const bigmap = new BigMap($("bigmap"), mapImage, (x, z) => pickDestination(x, z, "Picked spot"));
   function pickDestination(x, z, name, station = null) {
     const p = playerPos();
-    const route = navigator.route(p.x, p.z, station ? station.ox : x, station ? station.oz : z);
+    const route = navigator.route(p.x, p.z, station ? station.ox : x, station ? station.oz : z, p.y);
     if (!route) return;
     // To a fuel station: turn in and stop at a pump.
     if (station) route.points = stationApproach(route.points, station);

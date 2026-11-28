@@ -124,7 +124,7 @@ export class Rescue {
   async call() {
     if (this.state === "loading" || this.state === "coming" || this.state === "filling") return;
     const v = this.vehicle;
-    const { road, index } = this.world.network.nearest(v.x, v.z);
+    const { road, index } = this.world.network.nearest(v.x, v.z, v.y);
     const [rx, rz] = road.points[index];
     if (Math.hypot(rx - v.x, rz - v.z) > REACH) {
       this.hooks.toast("Too far from a road for help to reach you. Get back near a road and call again");
@@ -366,7 +366,7 @@ export class Rescue {
   // other way it runs right up, so the truck stops alongside, in its own lane.
   _routeTo(x, z) {
     const v = this.vehicle;
-    const route = this.navigator.route(x, z, v.x, v.z);
+    const route = this.navigator.route(x, z, v.x, v.z, undefined, v.y);
     if (!route) return null;
     const p = route.points;
     const n = p.length;
