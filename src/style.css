@@ -704,6 +704,39 @@ button {
   font-size: 16px;
 }
 
+/* Settings > Problem report: plain text to screenshot or copy. */
+.report {
+  margin: 2px 0 10px;
+}
+
+.report pre {
+  max-height: 46vh;
+  overflow: auto;
+  margin: 0;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: pan-y;
+}
+
+.report-copy {
+  margin-top: 8px;
+  width: 100%;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 14px;
+}
+
 .seg-wrap {
   flex-wrap: wrap;
   justify-content: flex-end;

@@ -1,3 +1,5 @@
+// (First, so it hears about anything that goes wrong from the start.)
+import { report } from "./report.js";
 import { Engine, Scene, Color4, DefaultRenderingPipeline, ImageProcessingConfiguration, ColorCurves, KhronosTextureContainer2 } from "@babylonjs/core";
 import { PRESETS, LEVELS, loadSettings, saveSettings, startingLevel } from "./quality.js";
 import { setupSky, createShadows } from "./sky.js";
@@ -401,6 +403,8 @@ async function start() {
   autodriver.lights = lights;
   autodriver.colliders = colliders;
   const mapImage = renderMapImage(world, town.parks);
+  report.checkCanvas("The map picture", mapImage);
+  report.provide(() => ({ engine, scene, level, settings, preset, pipeline, daynight, mapImage }));
   const minimap = new MiniMap($("minimap"), mapImage);
   // The cockpit seen from the driver's seat (dials, wheel, map screen...).
   const cabin = new Cabin(scene, { vehicle, fuel, damage, daynight, settings, minimap });
@@ -1034,7 +1038,36 @@ async function start() {
     refreshPanel();
     panel.hidden = false;
   });
-  $("btn-close").addEventListener("click", () => (panel.hidden = true));
+  $("btn-close").addEventListener("click", () => {
+    panel.hidden = true;
+    $("report-box").hidden = true;
+    $("btn-report").textContent = "Show";
+  });
+  // Problem report (report.js): shown in the panel, to screenshot or copy.
+  $("btn-report").addEventListener("click", () => {
+    const box = $("report-box");
+    box.hidden = !box.hidden;
+    $("btn-report").textContent = box.hidden ? "Show" : "Hide";
+    if (!box.hidden) $("report-text").textContent = report.text();
+  });
+  $("btn-report-copy").addEventListener("click", async () => {
+    const text = report.text();
+    $("report-text").textContent = text;
+    const btn = $("btn-report-copy");
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.textContent = "Copied";
+    } catch {
+      // (No clipboard: select the text, so it can be copied by hand.)
+      const range = document.createRange();
+      range.selectNodeContents($("report-text"));
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      btn.textContent = "Selected: copy it from the menu";
+    }
+    setTimeout(() => (btn.textContent = "Copy"), 2500);
+  });
   const onSeg = (id, fn) =>
     $(id).addEventListener("click", (e) => {
       const v = e.target.closest("button")?.dataset.v;
@@ -1083,9 +1116,11 @@ async function start() {
       chase.camera.maxZ = preset.viewDistance;
       // Not saved: next launch checks again (e.g. once Low Power Mode is off).
       toast(`Graphics set to ${levelName(level)} so it runs smoothly`);
+      report.add("info", `Auto graphics stepped down to ${levelName(level)}`);
     } else if (preset.scale > 0.75) {
       preset.scale = Math.max(0.75, preset.scale - 0.15);
       applyScale();
+      report.add("info", `Auto graphics drew fewer pixels (scale ${preset.scale.toFixed(2)})`);
     }
   };
   const watchFrameRate = (dt) => {
@@ -1399,6 +1434,7 @@ async function start() {
     watchFrameRate(dt);
     scene.render();
   });
+  report.add("info", `Started · graphics ${settings.graphics === "auto" ? `Auto, ${level}` : level}`);
 
   if (import.meta.env.DEV) {
     // Test hooks: run the game forward by hand (used when the tab is hidden).
