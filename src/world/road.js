@@ -548,7 +548,7 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
     const f = F[d.i];
     const fwd = [-f.right[2] * d.dir, 0, f.right[0] * d.dir]; // the way the traffic goes
     const s = side * d.dir; // this carriageway's side of the middle
-    const inner = s * (median + 0.5);
+    const inner = 0; // (on the barrier down the middle, clear of the fast lane)
     const outer = s * (hw(d.i) + (isBridge(d.i) ? 0.38 : 0.9)); // (on a bridge, on top of its wall)
     const mid = (inner + outer) / 2;
     const half = 3.6;
