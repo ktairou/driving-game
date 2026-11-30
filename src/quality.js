@@ -3,10 +3,11 @@
 // (it is capped at the screen's real pixel density). "cover" is how many
 // clumps of grass, flowers and bushes line the country roads. "smoke" is the
 // most tyre-smoke puffs at once; "edgeBlur" blurs the screen's edges at speed.
+// "motorway" is how many cars keep to the motorways (traffic.js).
 export const PRESETS = {
-  low: { scale: 1.0, msaa: 1, fxaa: true, bloom: false, sharpen: false, shadowSize: 1024, cascades: 2, shadowMaxZ: 90, trees: 1050, rocks: 240, cover: 0, traffic: 13, parked: 16, people: 28, precip: 0.5, viewDistance: 1400, smoke: 70, edgeBlur: false },
-  medium: { scale: 1.4, msaa: 4, fxaa: false, bloom: true, sharpen: false, shadowSize: 1024, cascades: 3, shadowMaxZ: 150, trees: 1950, rocks: 390, cover: 3000, traffic: 21, parked: 26, people: 48, precip: 0.8, viewDistance: 1900, smoke: 150, edgeBlur: false },
-  high: { scale: 2.0, msaa: 4, fxaa: false, bloom: true, sharpen: true, shadowSize: 2048, cascades: 4, shadowMaxZ: 240, trees: 3300, rocks: 600, cover: 8000, traffic: 31, parked: 38, people: 72, precip: 1, viewDistance: 2600, smoke: 150, edgeBlur: true },
+  low: { scale: 1.0, msaa: 1, fxaa: true, bloom: false, sharpen: false, shadowSize: 1024, cascades: 2, shadowMaxZ: 90, trees: 1050, rocks: 240, cover: 0, traffic: 13, parked: 16, motorway: 32, people: 28, precip: 0.5, viewDistance: 1400, smoke: 70, edgeBlur: false },
+  medium: { scale: 1.4, msaa: 4, fxaa: false, bloom: true, sharpen: false, shadowSize: 1024, cascades: 3, shadowMaxZ: 150, trees: 1950, rocks: 390, cover: 3000, traffic: 21, parked: 26, motorway: 64, people: 48, precip: 0.8, viewDistance: 1900, smoke: 150, edgeBlur: false },
+  high: { scale: 2.0, msaa: 4, fxaa: false, bloom: true, sharpen: true, shadowSize: 2048, cascades: 4, shadowMaxZ: 240, trees: 3300, rocks: 600, cover: 8000, traffic: 31, parked: 38, motorway: 96, people: 72, precip: 1, viewDistance: 2600, smoke: 150, edgeBlur: true },
 };
 export const LEVELS = ["low", "medium", "high"];
 

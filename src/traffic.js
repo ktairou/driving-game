@@ -13,6 +13,17 @@ export const CAR_COLOURS = [
 ];
 
 const DRAW_RANGE = 480; // cars further than this from the camera aren't drawn
+// Motorway cars (below) that have wandered off, or are far from you, come
+// back onto a motorway between these distances from the camera: out of sight,
+// but on the stretch you're on, so it stays busy.
+const MW_NEAR = 560;
+const MW_FAR = 1800;
+const MW_AWAY = 2200; // further than this from the camera counts as far
+const MW_END = 220; // (metres) this near the end it's heading for, out of sight: back near you
+const MW_JOIN = 380; // a car can join at the far end of a motorway this far from you (tiny by then)
+const MW_ROOM = 60; // metres of motorway per car, at most (so a short one never jams)
+const END_SLOW = 55; // the last metres of a road that runs into another: slow to...
+const END_SPEED = 8.5; // ...this (m/s), to turn onto it
 const UNPAINTED = [1, 1, 1]; // (a colour multiplies a vehicle's own colours: white leaves them be)
 
 // Which vehicles drive about, and how common each one is. "more" ones only
@@ -68,9 +79,10 @@ export class Traffic {
     this.world = world;
     this.rand = mulberry32(1234);
     this.cars = [];
-    // (Motorways get extra cars of their own, below: with only their share
+    // (Motorways get many cars of their own, below: with only their share
     // of the rest they'd look empty.)
-    this.motorwayCars = world.network.roads.some((r) => r.motorway) ? Math.round(quality.traffic * 0.4) : 0;
+    this.motorways = world.network.roads.filter((r) => r.motorway);
+    this.motorwayCars = this.motorways.length ? (quality.motorway ?? Math.round(quality.traffic * 0.4)) : 0;
     this.maxInstances = quality.traffic + quality.parked + this.motorwayCars + 4;
     this.fx = null; // brake lights and shadows (car/carFx.js), set by main.js
     this._m = new Matrix();
@@ -101,13 +113,72 @@ export class Traffic {
       this._addMoving(road, Math.min(road.count - 1, s + road.count - 1), this.rand() < 0.5 ? 1 : -1);
     }
     this._addParked(quality.parked);
-    const motorways = world.network.roads.filter((r) => r.motorway);
+    const motorways = this.motorways;
     const mwTotal = motorways.reduce((sum, r) => sum + r.count - 1, 0);
     for (let k = 0; k < this.motorwayCars; k++) {
       let s = ((k + 0.5) * mwTotal) / this.motorwayCars;
       const road = motorways.find((r) => (s -= r.count - 1) < 0) ?? motorways[motorways.length - 1];
-      this._addMoving(road, Math.min(road.count - 1, s + road.count - 1), this.rand() < 0.5 ? 1 : -1);
+      const car = this._addMoving(road, Math.min(road.count - 1, s + road.count - 1), this.rand() < 0.5 ? 1 : -1);
+      // They turn off at the ends like anyone else, but once out of sight
+      // they come back (see _backToMotorway).
+      car.motorway = true;
+      car.recheck = this.rand();
     }
+  }
+
+  // A motorway car that has turned off onto another road, or is far from
+  // the camera, goes back onto a motorway: somewhere out of sight but near
+  // (MW_NEAR to MW_FAR from the camera) if there's any motorway there, else
+  // anywhere out of sight. Every other try is on the motorway nearest you
+  // (a short one gets its share). Near either end it heads away from that
+  // end, as if it had just joined (and there it may be a little nearer,
+  // MW_JOIN: on a short motorway even its ends are in sight). Not within 40 m
+  // of another car there, nor onto a motorway that already has its fill.
+  _backToMotorway(car, cx, cz, anywhere = false) {
+    const roads = this.motorways;
+    const total = roads.reduce((sum, r) => sum + r.count, 0);
+    let fallback = null;
+    for (let tries = 0; tries < 16; tries++) {
+      let road;
+      if (this.nearMotorway && tries % 2 === 0) road = this.nearMotorway;
+      else {
+        let s = this.rand() * total;
+        road = roads.find((r) => (s -= r.count) < 0) ?? roads[0];
+      }
+      const i = Math.round(10 + this.rand() * (road.count - 21));
+      if (i < 10 || i > road.count - 11) continue;
+      const fromStart = i * ROAD_SAMPLE_STEP;
+      const fromEnd = (road.count - 1 - i) * ROAD_SAMPLE_STEP;
+      const dir = fromStart < MW_END ? 1 : fromEnd < MW_END ? -1 : this.rand() < 0.5 ? 1 : -1;
+      const [x, z] = road.points[i];
+      const d = Math.hypot(x - cx, z - cz);
+      const joining = fromStart < MW_END || fromEnd < MW_END;
+      if (d < (joining ? MW_JOIN : MW_NEAR)) continue;
+      let on = 0;
+      let close = false;
+      for (const o of this.cars) {
+        if (o === car || !o.moving || o.road !== road) continue;
+        on++;
+        if (Math.abs(o.s - i) * ROAD_SAMPLE_STEP < 40) close = true;
+      }
+      if (close || on >= (road.count * ROAD_SAMPLE_STEP) / MW_ROOM) continue;
+      if (d <= MW_FAR) return this._putOn(car, road, i, dir);
+      fallback ??= [road, i, dir];
+    }
+    if (fallback && (anywhere || !car.road.motorway)) this._putOn(car, ...fallback);
+  }
+
+  _putOn(car, road, i, dir) {
+    car.road = road;
+    car.s = i;
+    car.prevS = i;
+    car.dir = dir;
+    car.speed = car.cruise * 1.5; // (already going, not crawling in a fast lane)
+    car.stopTimer = 0;
+    car.pullOver = 0;
+    this._pickLane(car);
+    this._place(car, 0);
+    car.lane = car.laneTarget;
   }
 
   _colour() {
@@ -276,6 +347,35 @@ export class Traffic {
     // (Cars in a race are driven by the race, race.js and streetRace.js, and
     // the road service truck by rescue.js.)
     const moving = this.cars.filter((c) => c.moving && !c.racing && !c.rescue);
+    // About once a second each, motorway cars that have wandered off or are
+    // far away come back near you (out of sight).
+    const camX = camera.globalPosition.x;
+    const camZ = camera.globalPosition.z;
+    // (Once a second: the motorway nearest you, if any is within MW_FAR.)
+    if ((this.nearTimer = (this.nearTimer ?? 0) - dt) <= 0 && this.motorways.length) {
+      this.nearTimer = 1;
+      let best = null;
+      let bestD = MW_FAR;
+      for (const r of this.motorways) {
+        for (let i = 0; i < r.count; i += 10) {
+          const d = Math.hypot(r.points[i][0] - camX, r.points[i][1] - camZ);
+          if (d < bestD) {
+            bestD = d;
+            best = r;
+          }
+        }
+      }
+      this.nearMotorway = best;
+    }
+    for (const car of moving) {
+      if (!car.motorway || (car.recheck -= dt) > 0) continue;
+      car.recheck = 1;
+      const d = Math.hypot(car.x - camX, car.z - camZ);
+      // (Near the end of its motorway, out of sight: it would only queue to
+      // merge there, so it comes back too.)
+      const toEnd = car.road.motorway ? (car.dir > 0 ? car.road.count - 1 - car.s : car.s) * ROAD_SAMPLE_STEP : Infinity;
+      if ((!car.road.motorway && d > DRAW_RANGE) || d > MW_AWAY || (toEnd < MW_END && d > DRAW_RANGE)) this._backToMotorway(car, camX, camZ, true);
+    }
     for (const car of moving) {
       // Target speed: cruising, slower in towns and on bends.
       // (On a motorway, much faster: up to the speed limit in the fast lane.)
@@ -292,25 +392,40 @@ export class Traffic {
         const d = Math.hypot(hx, hz);
         if (d < this.hold.r + 50 && hx * fx + hz * fz > 0) target = Math.min(target, Math.max(0, (d - this.hold.r) * 0.5));
       }
+      // Where a motorway narrows, its lanes run together: anyone in the
+      // next lane counts as ahead too, so they merge in turn.
+      const merging = car.road.hws && widthShare(car.road, car.s) < 0.98;
       // The gap is bumper to bumper, so long buses keep their distance too.
+      // (Looking further ahead the faster it goes: at motorway speed it needs
+      // room to stop for a queue, or a car stopped in the lane.)
+      const look = Math.max(36, 16 + car.speed * 3);
       const ahead = (ox, oz, r, length) => {
+        if (merging) r += 2;
         const rx = ox - car.x;
         const rz = oz - car.z;
         const along = rx * fx + rz * fz;
         const side = Math.abs(rx * fz - rz * fx);
-        return along > 0 && along < 36 && side < r ? along - (car.type.length + length) / 2 : Infinity;
+        return along > 0 && along < look && side < r ? along - (car.type.length + length) / 2 : Infinity;
       };
       let gap = Infinity;
       // Only queue behind cars going the same way (or parked in the lane).
       for (const o of this.cars) {
+        if (Math.abs(o.x - car.x) > look + 12 || Math.abs(o.z - car.z) > look + 12) continue; // (too far to matter)
         if (o === car || Math.abs(o.y - car.y) > 3) continue; // (not on a bridge above or a road below)
         if (o.moving && Math.sin(o.yaw) * fx + Math.cos(o.yaw) * fz < 0.5) continue;
         gap = Math.min(gap, ahead(o.x, o.z, 1.5, o.type.length));
       }
       if (player && Math.abs((player.y ?? car.y) - car.y) < 3) gap = Math.min(gap, ahead(player.x, player.z, 1.8, player.length ?? 4.6));
       if (gap < 24) target = Math.min(target, Math.max(0, (gap - 2.4) * 0.8));
+      // (No faster than it could stop from in the gap, braking gently.)
+      if (gap < look) target = Math.min(target, Math.sqrt(2 * 5 * Math.max(0, gap - 2.4)));
       // Keep to the speed limit, and wait at red lights.
       target = Math.min(target, speedLimitAt(car.x, car.z) / 3.6);
+      // Slow for the end of a road that runs into another (to turn onto it).
+      if (!car.road.closed) {
+        const left = (car.dir > 0 ? car.road.count - 1 - car.s : car.s) * ROAD_SAMPLE_STEP;
+        if (left < END_SLOW && this.endJoins(car.road, car.dir > 0)) target = Math.min(target, END_SPEED + left * 0.1);
+      }
       const stop = this.lights ? this.lights.stopDistance(car) : Infinity;
       if (stop < 70) target = Math.min(target, Math.max(0, (stop - 0.5) * 0.6));
       if (car.stopTimer > 0) {
@@ -365,6 +480,12 @@ export class Traffic {
       t.mesh.thinInstanceBufferUpdated("matrix");
       if (t.colours) t.mesh.thinInstanceBufferUpdated("color");
     }
+  }
+
+  // Whether a road's end (its last sample if `atEnd`, else its first) joins another road.
+  endJoins(road, atEnd) {
+    road._joins ??= [0, road.count - 1].map((e) => this.world.network.junctions.some((j) => j.road === road && j.end === e));
+    return road._joins[atEnd ? 1 : 0];
   }
 
   _handleEnds(car) {
