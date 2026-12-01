@@ -3,6 +3,7 @@ import { clamp, lerp, mulberry32 } from "./noise.js";
 import { inTown } from "./world/road.js";
 import { parkingSlots } from "./world/parking.js";
 import { laneOffset, widthShare } from "./world/motorway.js";
+import { closedLane } from "./world/roadworks.js";
 import { speedLimitAt } from "./world/trafficLights.js";
 import { ISLANDS, LANE_OFFSET, ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP } from "./world/layout.js";
 import { fxKind } from "./car/carFx.js";
@@ -317,7 +318,9 @@ export class Traffic {
     // (Pulling over: 1.2 m nearer the kerb, short of where cars park.)
     const pulling = car.pullOver > 0;
     // (On a motorway, the middle of its own lane: see motorway.js.)
-    const base = car.road.hws ? laneOffset(car.road, car.s, car.laneIx) : LANE_OFFSET;
+    // (Through road works, out of the lane that's coned off: into the middle one.)
+    const shut = car.road.hws ? closedLane(car.road, car.s, car.dir) : -1;
+    const base = car.road.hws ? laneOffset(car.road, car.s, shut === car.laneIx ? 1 : car.laneIx) : LANE_OFFSET;
     car.laneTarget = (drive === "left" ? -1 : 1) * (base + (pulling ? 1.2 : 0));
     car.lane = dt ? lerp(car.lane, car.laneTarget, 1 - Math.exp(-dt * (pulling ? 1.6 : 0.6))) : car.laneTarget;
     // right of travel = (dz, -dx)
@@ -394,7 +397,8 @@ export class Traffic {
       }
       // Where a motorway narrows, its lanes run together: anyone in the
       // next lane counts as ahead too, so they merge in turn.
-      const merging = car.road.hws && widthShare(car.road, car.s) < 0.98;
+      // (Likewise where a lane is closed for road works.)
+      const merging = car.road.hws && (widthShare(car.road, car.s) < 0.98 || closedLane(car.road, car.s, car.dir) >= 0);
       // The gap is bumper to bumper, so long buses keep their distance too.
       // (Looking further ahead the faster it goes: at motorway speed it needs
       // room to stop for a queue, or a car stopped in the lane.)

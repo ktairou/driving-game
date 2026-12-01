@@ -370,6 +370,21 @@ export const MOTORWAYS = [
 // in the left-hand lane (Britain drives on the left).
 export const SPAWN = { x: -430, z: LANE_OFFSET, heading: Math.PI / 2 };
 
+// Road works (roadworks.js): one lane of one carriageway coned off.
+// { motorway, dir: the carriageway (1: travelling from the motorway's start
+// to its end, -1: back), lane: the lane closed (0 by the hard shoulder, 2
+// the fast lane; never the middle one, which self-driving uses), from / to:
+// where the cones start and stop, in metres from the motorway's start
+// (`from` is the one traffic reaches first), signs: [road works, lane
+// closed], also in metres from its start }. Kept clear of bridges' ends,
+// flyovers and the gantry signs.
+export const ROADWORKS = [
+  { motorway: "motorwayWest", dir: 1, lane: 0, from: 1100, to: 1450, signs: [700, 900] },
+  { motorway: "motorwayEast", dir: -1, lane: 2, from: 2500, to: 2200, signs: [2900, 2700] },
+  { motorway: "motorwayUSA", dir: -1, lane: 0, from: 600, to: 400, signs: [900, 780] },
+  { motorway: "motorwayFrance", dir: -1, lane: 2, from: 600, to: 380, signs: [900, 800] },
+];
+
 // --- Make the countries bigger ------------------------------------------------------
 {
   const S = WORLD_SCALE;

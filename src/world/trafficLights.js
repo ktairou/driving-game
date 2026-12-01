@@ -2,12 +2,16 @@ import { MeshBuilder, StandardMaterial, Color3, Matrix, Quaternion, Vector3 } fr
 import { mulberry32 } from "../noise.js";
 import { inTown } from "./road.js";
 import { dragStripAt } from "./dragstrips.js";
+import { worksLimitAt } from "./roadworks.js";
 import { ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP } from "./layout.js";
 
 // Speed limits (km/h): 70 where there are houses, 140 everywhere else, and
 // none on a drag strip.
 export function speedLimitAt(x, z) {
   if (dragStripAt(x, z)) return Infinity;
+  // (Through road works on a motorway: lower, roadworks.js.)
+  const works = worksLimitAt(x, z);
+  if (works !== null) return works;
   return inTown(x, z, 20) ? 70 : 140;
 }
 

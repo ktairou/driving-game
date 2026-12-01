@@ -7,6 +7,8 @@ import { World } from "./world/world.js";
 import { Colliders } from "./world/colliders.js";
 import { buildTerrain, weatherFx } from "./world/terrain.js";
 import { buildRoad } from "./world/road.js";
+import { planRoadworks } from "./world/roadworks.js";
+import { Roadworks } from "./world/cones.js";
 import { buildTown } from "./world/town.js";
 import { buildLandmarks } from "./world/landmarks.js";
 import { buildNature } from "./world/nature.js";
@@ -130,6 +132,8 @@ async function start() {
   setProgress(0.12, "Shaping four countries…");
   await nextFrame();
   const world = new World();
+  // Road works on the motorways (before traffic and the speed limits use them).
+  planRoadworks(world);
   const colliders = new Colliders();
   // Fuel stations are planned before the ground is built, so it can be levelled under them.
   const stations = planStations(world);
@@ -147,6 +151,7 @@ async function start() {
   setProgress(0.3, "Building roads and bridges…");
   await nextFrame();
   const road = buildRoad(scene, world, colliders);
+  const roadworks = new Roadworks(scene, world, colliders);
   setProgress(0.36, "Building the towns…");
   const town = await buildTown(scene, world, colliders);
   const landmarks = buildLandmarks(scene, world, colliders);
@@ -1231,6 +1236,7 @@ async function start() {
     const braking = mode === "drive" && (controls.brake > 0 || (controls.reverse > 0 && fwd > 0.8) || (controls.throttle > 0 && fwd < -0.8));
     carFx.begin();
     traffic.update(dt, mode === "foot" ? people.player : vehicle, chase.camera);
+    roadworks.update(dt, vehicle, mode === "drive");
     carFx.add(car.root.computeWorldMatrix(true), playerFx, braking, car.body.computeWorldMatrix(true));
     carFx.end(daynight.night);
     tyres.update(dt, vehicle, 1 - 0.8 * daynight.night, weatherFx.x, mode === "drive");
@@ -1452,7 +1458,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, roadworks, get edgeBlur() { return edgeBlur; } };
   }
 }
 

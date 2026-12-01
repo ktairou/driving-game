@@ -439,8 +439,13 @@ export class AutoDriver {
     }
     const left = (n - 1 - best) * ROAD_SAMPLE_STEP;
     target = Math.min(target, Math.sqrt(2 * 3.2 * Math.max(0, left - 6)));
-    // Keep to the speed limit, and wait at red lights.
+    // Keep to the speed limit, and wait at red lights. (A lower limit coming
+    // up, at road works say, is slowed for in time: down to it by the sign.)
     target = Math.min(target, speedLimitAt(v.x, v.z) / 3.6);
+    for (let k = best + 10; k < Math.min(n, best + 100); k += 10) {
+      const limit = speedLimitAt(pts[k].x, pts[k].z) / 3.6;
+      if (limit < target) target = Math.min(target, Math.sqrt(limit * limit + 2 * 3 * (k - best) * ROAD_SAMPLE_STEP));
+    }
     const redStop = this.lights ? this.lights.stopAhead(v.x, v.z, v.heading, speed) : Infinity;
     if (redStop < 75) target = Math.min(target, Math.max(0, (redStop - 1) * 0.55));
     // Don't run into a car going the same way in front. (Cars crossing or
@@ -454,7 +459,12 @@ export class AutoDriver {
         const along = rx * fx + rz * fz;
         if (c === this.passCar || Math.abs(c.y - v.y) > 3) continue; // going round it, or on another level
         const sameWay = !c.moving || Math.sin(c.yaw) * fx + Math.cos(c.yaw) * fz > 0.5;
-        if (sameWay && along > 0 && along < 30 && Math.abs(rx * fz - rz * fx) < 1.5) target = Math.min(target, Math.max(0, (along - 8) * 0.7));
+        // (Further ahead the faster we go, and never faster than we could stop from.)
+        const look = Math.max(30, 16 + speed * 3);
+        if (sameWay && along > 0 && along < look && Math.abs(rx * fz - rz * fx) < 1.5) {
+          target = Math.min(target, Math.sqrt(2 * 5 * Math.max(0, along - 8)));
+          if (along < 30) target = Math.min(target, Math.max(0, (along - 8) * 0.7));
+        }
       }
     }
     // Anything about to cross our path (at a junction, say): give way.
