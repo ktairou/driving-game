@@ -102,7 +102,7 @@ function realSpec(c) {
 }
 const MIN_DRAG = 0.12;
 // How well each kind of car holds the road (1.0 an old saloon, 1.4 a hypercar on slicks).
-const GRIP = { Hypercar: 1.4, Supercar: 1.32, Sports: 1.25, Muscle: 1.12, JDM: 1.22, "Hot hatch": 1.16, Classic: 1.0, Luxury: 1.14, "SUV/Truck": 1.0, EV: 1.18 };
+const GRIP = { Hypercar: 1.4, Supercar: 1.32, Sports: 1.25, Muscle: 1.12, JDM: 1.22, "Hot hatch": 1.16, Classic: 1.0, Luxury: 1.14, "SUV/Truck": 1.0, EV: 1.18, Everyday: 1.08 };
 
 const real = (c) => ({
   id: c.id,

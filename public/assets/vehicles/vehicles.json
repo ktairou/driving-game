@@ -1848,5 +1848,125 @@
   "flip": false,
   "wheelbase": 2.46,
   "wheelRadius": 0.331
+ },
+ {
+  "id": "renault-clio-2023",
+  "name": "Renault Clio",
+  "pack": "cars",
+  "wheels": 4,
+  "size": [
+   2,
+   1.47,
+   4.05
+  ],
+  "min": [
+   -0.97,
+   0,
+   -1.93
+  ],
+  "max": [
+   1.03,
+   1.47,
+   2.12
+  ],
+  "tris": 35673,
+  "lodTris": 6999,
+  "trisBefore": 549661,
+  "textureMB": 0,
+  "lodTextureMB": 0,
+  "tailLamps": 4,
+  "flip": true,
+  "wheelbase": 2.62,
+  "wheelRadius": 0.305
+ },
+ {
+  "id": "vauxhall-corsa-2016",
+  "name": "Vauxhall Corsa",
+  "pack": "cars",
+  "wheels": 4,
+  "size": [
+   1.92,
+   1.48,
+   4.02
+  ],
+  "min": [
+   -0.96,
+   0,
+   -1.84
+  ],
+  "max": [
+   0.96,
+   1.48,
+   2.18
+  ],
+  "tris": 39075,
+  "lodTris": 7501,
+  "trisBefore": 687854,
+  "textureMB": 0,
+  "lodTextureMB": 0,
+  "tailLamps": 3,
+  "flip": false,
+  "wheelbase": 2.48,
+  "wheelRadius": 0.319
+ },
+ {
+  "id": "vauxhall-zafira-2015",
+  "name": "Vauxhall Zafira",
+  "pack": "cars",
+  "wheels": 4,
+  "size": [
+   1.9,
+   1.61,
+   4.47
+  ],
+  "min": [
+   -0.95,
+   0,
+   -2.26
+  ],
+  "max": [
+   0.95,
+   1.61,
+   2.21
+  ],
+  "tris": 38994,
+  "lodTris": 7401,
+  "trisBefore": 379321,
+  "textureMB": 1.1,
+  "lodTextureMB": 0.3,
+  "tailLamps": 3,
+  "flip": false,
+  "wheelbase": 2.73,
+  "wheelRadius": 0.3
+ },
+ {
+  "id": "renault-captur-2015",
+  "name": "Renault Captur",
+  "pack": "cars",
+  "wheels": 4,
+  "size": [
+   2.05,
+   1.6,
+   4.12
+  ],
+  "min": [
+   -1.03,
+   0,
+   -1.95
+  ],
+  "max": [
+   1.03,
+   1.6,
+   2.17
+  ],
+  "tris": 38990,
+  "lodTris": 7444,
+  "trisBefore": 632324,
+  "textureMB": 0,
+  "lodTextureMB": 0,
+  "tailLamps": 3,
+  "flip": false,
+  "wheelbase": 2.59,
+  "wheelRadius": 0.309
  }
 ]

@@ -183,7 +183,10 @@ function readParts(doc) {
         const idx = ia ? Uint32Array.from(ia.getArray()) : Uint32Array.from({ length: count }, (_, i) => i);
         if (mirrored) for (let t = 0; t < idx.length; t += 3) [idx[t + 1], idx[t + 2]] = [idx[t + 2], idx[t + 1]];
         const name = `${node.getName()}|${mesh.getName()}|${mat?.getName() ?? ""}|#${mats.indexOf(mat)}`;
-        parts.push({ name, mat, pos, nor, uv, idx });
+        // (Its node's path from the top, for stackedWheel.)
+        let nodePath = node.getName();
+        for (let up = node.getParentNode(); up; up = up.getParentNode()) nodePath = `${up.getName()}/${nodePath}`;
+        parts.push({ name, path: nodePath, mat, pos, nor, uv, idx });
       }
     });
   }
@@ -552,6 +555,20 @@ function compact(prim, idx) {
   return { ...prim, pos: P, nor: N, uv: U, idx: I };
 }
 
+// Gives each triangle one palette colour (after creaseNormals every corner has
+// its own vertex): the one most of its corners have, else its first's.
+function oneColourEach(part) {
+  const { uv } = part;
+  for (let t = 0; t < uv.length / 2; t += 3) {
+    const same = (i, j) => uv[i * 2] === uv[j * 2] && uv[i * 2 + 1] === uv[j * 2 + 1];
+    const from = same(t + 1, t + 2) ? t + 1 : t;
+    for (let k = 0; k < 3; k++) {
+      uv[(t + k) * 2] = uv[from * 2];
+      uv[(t + k) * 2 + 1] = uv[from * 2 + 1];
+    }
+  }
+}
+
 // Simplifies a group of primitives together: the same allowed change in shape
 // (in metres) for all, raised step by step until the group fits its budget.
 // (Corners are joined whatever their normals first, or a model with hard edges
@@ -564,15 +581,41 @@ function simplifyGroup(welded, budget) {
     list.map((p) => {
       const part = { ...p };
       creaseNormals(part);
+      if (part.loose && part.uv) oneColourEach(part);
       return weld(part);
     });
   let best = prims;
-  for (const error of [0.0005, 0.001, 0.002, 0.004, 0.007, 0.012, 0.02, 0.035, 0.06]) {
-    best = prims.map((p) => {
-      const [idx] = MeshoptSimplifier.simplify(p.idx, p.pos, 3, 0, error, ["ErrorAbsolute", "Prune"]);
-      return compact(p, idx);
+  // (`loose`: also across the joins between differently coloured pieces. A
+  // model made of many pieces meeting edge to edge can otherwise hardly be
+  // simplified at all. Only for plain-coloured pieces: on a picture it would
+  // smear it. Each triangle then takes one colour, so none blends two.)
+  const plain = (p) => !p.material.includes("tex");
+  const at = (error, loose) =>
+    prims.map((p) => {
+      const l = loose && plain(p);
+      const [idx] = MeshoptSimplifier.simplify(p.idx, p.pos, 3, 0, error, l ? ["ErrorAbsolute", "Prune", "Permissive"] : ["ErrorAbsolute", "Prune"]);
+      return { ...compact(p, idx), loose: l };
     });
-    if (count(best) <= budget) return done(best);
+  for (const loose of [false, true]) {
+    let under = 0; // (the largest change in shape tried that left too many)
+    for (const error of [0.0005, 0.001, 0.002, 0.004, 0.007, 0.012, 0.02, 0.035, 0.06]) {
+      best = at(error, loose);
+      if (count(best) <= budget) {
+        // (Then the least change between that and the last that still fits: a
+        // big step can otherwise leave far fewer triangles than the budget.)
+        let hi = error;
+        for (let k = 0; k < 6; k++) {
+          const mid = (under + hi) / 2;
+          const tried = at(mid, loose);
+          if (count(tried) <= budget) {
+            hi = mid;
+            best = tried;
+          } else under = mid;
+        }
+        return done(best);
+      }
+      under = error;
+    }
   }
   // Still too many: cut each to its share, whatever the change in shape.
   const ratio = budget / count(best);
@@ -664,6 +707,25 @@ async function prepare(car) {
   // 1. Leave out what isn't the car: named drops, things outside `keep`, and
   // ground or shadow sheets (flat, few triangles, at the very bottom).
   parts = parts.filter((p) => !(fix.drop && new RegExp(fix.drop, "i").test(p.name)));
+  // A model made for another game can save its wheel just once, at the middle,
+  // for that game to place: `stackedWheel` copies it to the four corners.
+  //   { keep: the wheel's parts (by node path), drop: other wheels stacked there,
+  //     at: its four centres [x, y, z] in the model's own units }
+  // Its face points to +x as saved; the ones on the -x side are turned round.
+  if (car.stackedWheel) {
+    const sw = car.stackedWheel;
+    const keepRe = new RegExp(sw.keep, "i");
+    const dropRe = sw.drop ? new RegExp(sw.drop, "i") : null;
+    const wheel = parts.filter((p) => keepRe.test(p.path));
+    parts = parts.filter((p) => !keepRe.test(p.path) && !(dropRe && dropRe.test(p.path)));
+    for (const [x, y, z] of sw.at) {
+      const m = x < 0 ? mul(translate(x, y, z), rotY(Math.PI)) : translate(x, y, z);
+      const copies = wheel.map((p) => ({ ...p, pos: p.pos.slice(), nor: p.nor?.slice() ?? null }));
+      transformParts(copies, m);
+      parts.push(...copies);
+    }
+    notes.push(`placed the stacked wheel (${wheel.length} parts) at ${sw.at.length} corners`);
+  }
   if (car.keep) {
     parts = parts.filter((p) => {
       const b = boundsOf(p.pos, p.idx);

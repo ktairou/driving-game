@@ -1011,5 +1011,93 @@
    "url": "https://sketchfab.com/3d-models/3a602469d7874d1397efa67182198705",
    "license": "CC BY 4.0"
   }
+ },
+ {
+  "id": "renault-clio-2023",
+  "brand": "Renault",
+  "model": "Clio",
+  "year": 2023,
+  "country": "France",
+  "class": "Everyday",
+  "kw": 67,
+  "kg": 1078,
+  "drive": "FWD",
+  "topKmh": 175,
+  "zeroTo100": 12.2,
+  "redline": 6000,
+  "sound": "everyday",
+  "traffic": true,
+  "credit": {
+   "title": "2023 Renault Clio",
+   "author": "tonielpro520",
+   "url": "https://sketchfab.com/3d-models/a5fe97bea44040dfa25a7082a54073b0",
+   "license": "CC BY 4.0"
+  }
+ },
+ {
+  "id": "vauxhall-corsa-2016",
+  "brand": "Vauxhall",
+  "model": "Corsa",
+  "year": 2016,
+  "country": "Britain",
+  "class": "Everyday",
+  "kw": 66,
+  "kg": 1066,
+  "drive": "FWD",
+  "topKmh": 175,
+  "zeroTo100": 13.2,
+  "redline": 6200,
+  "sound": "everyday",
+  "traffic": true,
+  "credit": {
+   "title": "Opel Corsa E 2014-2019",
+   "author": "Merc_TV",
+   "url": "https://sketchfab.com/3d-models/edd5c524d2404267bd28dac41a3cd08a",
+   "license": "CC BY 4.0"
+  }
+ },
+ {
+  "id": "vauxhall-zafira-2015",
+  "brand": "Vauxhall",
+  "model": "Zafira",
+  "year": 2015,
+  "country": "Britain",
+  "class": "Everyday",
+  "kw": 92,
+  "kg": 1505,
+  "drive": "FWD",
+  "topKmh": 189,
+  "zeroTo100": 12.3,
+  "redline": 4500,
+  "sound": "diesel",
+  "traffic": true,
+  "credit": {
+   "title": "Opel Zafira B 2005-2014",
+   "author": "Merc_TV",
+   "url": "https://sketchfab.com/3d-models/d73fa054fab44bb0bb3883113e8a09c0",
+   "license": "CC BY 4.0"
+  }
+ },
+ {
+  "id": "renault-captur-2015",
+  "brand": "Renault",
+  "model": "Captur",
+  "year": 2015,
+  "country": "France",
+  "class": "Everyday",
+  "kw": 66,
+  "kg": 1173,
+  "drive": "FWD",
+  "topKmh": 171,
+  "zeroTo100": 13,
+  "redline": 6000,
+  "sound": "everyday",
+  "traffic": true,
+  "credit": {
+   "title": "Renault Captur MK1 2013-2019",
+   "author": "Merc_TV",
+   "url": "https://sketchfab.com/3d-models/91f68c62ee8d4d76aa8076d08d2b4475",
+   "license": "CC BY 4.0"
+  }
  }
 ]

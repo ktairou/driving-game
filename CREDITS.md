@@ -67,6 +67,10 @@ turned to face forward, wheels split off so they turn, and textures shrunk
 - Chevrolet Impala: "[Chevrolet Impala 1967- supernatural](https://sketchfab.com/3d-models/cb03ce730658410499f084c493f142bd)" by [Negrin](https://sketchfab.com/negrin), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 - Dodge Viper SRT: "[Dodge Viper SRT [Free]](https://sketchfab.com/3d-models/b4234b7970fa464faaecaf637acb0912)" by [Black Snow](https://sketchfab.com/BlackSnow02), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 - Tesla Model 3: "[Tesla M3 model](https://sketchfab.com/3d-models/3a602469d7874d1397efa67182198705)" by [wintrez](https://sketchfab.com/wintrez), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Renault Clio: "[2023 Renault Clio](https://sketchfab.com/3d-models/a5fe97bea44040dfa25a7082a54073b0)" by [tonielpro520](https://sketchfab.com/tonielpro520), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Vauxhall Corsa: "[Opel Corsa E 2014-2019](https://sketchfab.com/3d-models/edd5c524d2404267bd28dac41a3cd08a)" by [Merc_TV](https://sketchfab.com/szymonpasterczyk), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Vauxhall Zafira: "[Opel Zafira B 2005-2014](https://sketchfab.com/3d-models/d73fa054fab44bb0bb3883113e8a09c0)" by [Merc_TV](https://sketchfab.com/szymonpasterczyk), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Renault Captur: "[Renault Captur MK1 2013-2019](https://sketchfab.com/3d-models/91f68c62ee8d4d76aa8076d08d2b4475)" by [Merc_TV](https://sketchfab.com/szymonpasterczyk), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 <!-- end of real cars -->
 
 ## Sky and surfaces
