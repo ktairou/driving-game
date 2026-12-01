@@ -34,6 +34,7 @@ import { Input } from "./input.js";
 import { Weather, WEATHERS } from "./weather.js";
 import { GameAudio } from "./audio.js";
 import { Traffic, TRAFFIC_MIX } from "./traffic.js";
+import { TrafficRotation } from "./trafficRotation.js";
 import { People } from "./people.js";
 import { Navigator, AutoDriver } from "./navigation.js";
 import { renderMapImage, MiniMap, BigMap, PLACES, setFuelStations } from "./map.js";
@@ -197,11 +198,12 @@ async function start() {
   const lod = await loadCarLod(scene);
   // The real cars are drawn in traffic (and as race rivals) from their light copy.
   const lodFile = (id) => (REAL.some((g) => g.model === id) ? `${id}_lod` : id);
-  // All kinds of vehicle only on the High setting; each kind costs graphics
-  // memory, and an iPad (Medium on Auto) closes the page if that runs out.
-  // (High also has a few everyday real cars about: those marked `traffic` in tools/cars.json.)
-  const realTraffic = REAL.filter((g) => g.traffic).map((g) => ({ id: g.model, weight: 0.7, parked: true, more: true }));
-  const mix = [...TRAFFIC_MIX, ...realTraffic].filter((t) => level === "high" || !t.more);
+  // The plain kinds ("more" of them only on the High setting: each kind costs
+  // graphics memory, and an iPad, Medium on Auto, closes the page if that runs
+  // out), and the garage's real cars taking turns, so many at once by setting
+  // (trafficRotation.js).
+  const rotation = new TrafficRotation(REAL, preset.realKinds ?? 0);
+  const mix = [...TRAFFIC_MIX.filter((t) => level === "high" || !t.more), ...rotation.first()];
   let loadedKinds = 0;
   const kinds = await Promise.all(
     mix.map(async (t) => {
@@ -321,18 +323,31 @@ async function start() {
     old.root.dispose(false, true);
     fuel.electric = !!entry.electric;
   };
-  // A kind of vehicle the traffic can draw (loading it if it isn't on the roads yet).
-  const trafficKind = async (id) => {
-    if (traffic.type(id)) return id;
-    try {
-      const v = await loadVehicleLod(scene, id, lodFile(id));
-      traffic.addType({ id, ...v });
-      nightLights.addTrafficLights(v.lights);
-      csm.addShadowCaster(v.mesh, false);
-      return id;
-    } catch {
-      return "gt";
+  // A kind of vehicle the traffic can draw (loading it if it isn't on the roads
+  // yet): its id, or "gt" if it couldn't be loaded. (Two asking for the same
+  // one at once, a race and the traffic's turns say, share the one load.)
+  const kindLoads = new Map();
+  const trafficKind = (id) => {
+    if (traffic.type(id)) return Promise.resolve(id);
+    if (!kindLoads.has(id)) {
+      kindLoads.set(
+        id,
+        (async () => {
+          try {
+            const v = await loadVehicleLod(scene, id, lodFile(id));
+            traffic.addType({ id, ...v });
+            nightLights.addTrafficLights(v.lights);
+            csm.addShadowCaster(v.mesh, false);
+            return id;
+          } catch {
+            return "gt";
+          } finally {
+            kindLoads.delete(id);
+          }
+        })(),
+      );
     }
+    return kindLoads.get(id);
   };
   let swapping = false;
   const audio = new GameAudio();
@@ -361,19 +376,34 @@ async function start() {
     },
   });
 
+  // A kind of vehicle off the roads (none of it may be left on them).
+  const dropKind = (t) => {
+    traffic.types = traffic.types.filter((k) => k !== t);
+    nightLights.lodHead = nightLights.lodHead.filter((m) => !t.lights?.includes(m));
+    csm.removeShadowCaster(t.mesh, false);
+    t.mesh.dispose(false, true);
+  };
+  // The garage's real cars take turns in the traffic (not while a race or the
+  // road service is on: they hold kinds of their own, and may borrow these).
+  rotation.start(traffic, {
+    load: trafficKind,
+    drop: (id) => {
+      const t = traffic.type(id);
+      if (t && !traffic.cars.some((c) => c.type === t)) dropKind(t);
+    },
+    busy: () => race.state !== "idle" || street.state !== "idle" || rescue.state !== "idle",
+  });
+
   // ---------- Drag races ----------
   // A kind of vehicle loaded only for a race goes again afterwards (it costs
-  // graphics memory), unless it was on the roads to begin with or one is
-  // parked somewhere.
-  const roadKinds = new Set(traffic.types.map((t) => t.id));
+  // graphics memory), unless it is one of the plain kinds on the roads from
+  // the start, a real car taking its turn there, or one is parked somewhere.
+  const roadKinds = new Set(traffic.types.map((t) => t.id).filter((id) => !rotation.owns(id)));
   const releaseKinds = (ids) => {
     for (const id of ids) {
       const t = traffic.type(id);
-      if (!t || roadKinds.has(id) || traffic.cars.some((c) => c.type === t)) continue;
-      traffic.types = traffic.types.filter((k) => k !== t);
-      nightLights.lodHead = nightLights.lodHead.filter((m) => !t.lights?.includes(m));
-      csm.removeShadowCaster(t.mesh, false);
-      t.mesh.dispose(false, true);
+      if (!t || roadKinds.has(id) || rotation.owns(id) || traffic.cars.some((c) => c.type === t)) continue;
+      dropKind(t);
     }
   };
   const race = new DragRace({
@@ -1236,6 +1266,7 @@ async function start() {
     const braking = mode === "drive" && (controls.brake > 0 || (controls.reverse > 0 && fwd > 0.8) || (controls.throttle > 0 && fwd < -0.8));
     carFx.begin();
     traffic.update(dt, mode === "foot" ? people.player : vehicle, chase.camera);
+    rotation.update(dt, chase.camera.globalPosition.x, chase.camera.globalPosition.z);
     roadworks.update(dt, vehicle, mode === "drive");
     carFx.add(car.root.computeWorldMatrix(true), playerFx, braking, car.body.computeWorldMatrix(true));
     carFx.end(daynight.night);
@@ -1458,7 +1489,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, roadworks, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, get edgeBlur() { return edgeBlur; } };
   }
 }
 

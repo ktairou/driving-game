@@ -19,7 +19,7 @@
     "        handling is worked out from them (src/garage.js). grip and redline are optional; a car that",
     "        can't reach 100 km/h gives zeroTo80 instead of zeroTo100.",
     "  sound: everyday (four cylinders), sports (six or more), diesel or electric; electric: true for EVs",
-    "  traffic: true for everyday cars that may drive around in traffic on High",
+    "  traffic: (no longer used: every real car now takes its turn in traffic, src/trafficRotation.js)",
     "  parts: optional fixes when the names in a model don't say what a part is. Each is a regular",
     "        expression matched against 'node name|mesh name|material name|#material number'",
     "        (see them with --parts): drop, body, lamp, glass, interior, caliper; tail adds parts whose",

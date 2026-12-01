@@ -29,7 +29,8 @@ const UNPAINTED = [1, 1, 1]; // (a colour multiplies a vehicle's own colours: wh
 
 // Which vehicles drive about, and how common each one is. "more" ones only
 // on the High graphics setting (each kind costs graphics memory). Parked
-// ones are only the everyday kinds.
+// ones are only the everyday kinds. (The garage's real cars come and go as
+// well, a few at a time: trafficRotation.js.)
 export const TRAFFIC_MIX = [
   { id: "sedan", weight: 3, parked: true },
   { id: "hatchback", weight: 3, parked: true },
@@ -207,6 +208,17 @@ export class Traffic {
     return this.types.find((t) => t.id === id);
   }
 
+  // Whether a car is too far from the camera (cx, cz) to be drawn, with room
+  // to spare: it can change kind there unseen (trafficRotation.js).
+  hidden(car, cx, cz) {
+    return Math.abs(car.x - cx) > DRAW_RANGE + 20 || Math.abs(car.z - cz) > DRAW_RANGE + 20;
+  }
+
+  // A car becomes another kind: `type`, or one picked as at the start.
+  retype(car, type = null, rand = this.rand) {
+    car.type = type ?? this._pickType(!car.moving, rand);
+  }
+
   // Lets the racing cars of one kind each have their own colour from now on
   // (two of the same in a drag race). The colour multiplies the vehicle's own
   // colours; any others of that kind are drawn as they are.
@@ -217,9 +229,9 @@ export class Traffic {
     t.mesh.thinInstanceSetBuffer("color", t.colours, 4, false);
   }
 
-  _pickType(parked) {
+  _pickType(parked, rand = this.rand) {
     const list = this.types.filter((t) => t.weight > 0 && (!parked || t.parked));
-    let r = this.rand() * list.reduce((s, t) => s + t.weight, 0);
+    let r = rand() * list.reduce((s, t) => s + t.weight, 0);
     for (const t of list) if ((r -= t.weight) <= 0) return t;
     return list[0];
   }
@@ -481,6 +493,9 @@ export class Traffic {
     }
     for (const t of this.types) {
       t.mesh.thinInstanceCount = t.count;
+      // (A kind with none in sight is switched off: drawn with none, it would
+      // still cost something every frame, and in every shadow cascade.)
+      t.mesh.setEnabled(t.count > 0);
       t.mesh.thinInstanceBufferUpdated("matrix");
       if (t.colours) t.mesh.thinInstanceBufferUpdated("color");
     }
