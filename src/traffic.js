@@ -23,6 +23,13 @@ const MW_AWAY = 2200; // further than this from the camera counts as far
 const MW_END = 220; // (metres) this near the end it's heading for, out of sight: back near you
 const MW_JOIN = 380; // a car can join at the far end of a motorway this far from you (tiny by then)
 const MW_ROOM = 60; // metres of motorway per car, at most (so a short one never jams)
+// The cars on the other roads are kept near you too (see _backNearby): one
+// further than LOCAL_AWAY from the camera comes back onto a road around you,
+// out of sight but within LOCAL_FAR.
+const LOCAL_AWAY = 1250;
+const LOCAL_FAR = 1000;
+const LOCAL_CELL = 250; // (metres: road samples are looked up by squares this size)
+const LOCAL_ROOM = 120; // metres of road per car, at most (so a lone country road isn't jammed)
 const END_SLOW = 55; // the last metres of a road that runs into another: slow to...
 const END_SPEED = 8.5; // ...this (m/s), to turn onto it
 const UNPAINTED = [1, 1, 1]; // (a colour multiplies a vehicle's own colours: white leaves them be)
@@ -106,6 +113,19 @@ export class Traffic {
     // Spread evenly along all the roads laid end to end, so long roads get
     // more cars than short ones and every road gets its share.
     const roads = world.network.roads.filter((r) => r.style !== "drag");
+    // Samples of the roads that aren't motorways, every 20 m, by square, for
+    // bringing their cars back near you.
+    this.localCells = new Map();
+    for (const r of roads) {
+      if (r.motorway) continue;
+      for (let i = 2; i < r.count - 2; i += 4) {
+        const [x, z] = r.points[i];
+        const key = `${Math.floor(x / LOCAL_CELL)},${Math.floor(z / LOCAL_CELL)}`;
+        if (!this.localCells.has(key)) this.localCells.set(key, []);
+        this.localCells.get(key).push([r, i]);
+      }
+    }
+    this.localPool = [];
     const total = roads.reduce((sum, r) => sum + r.count - 1, 0);
     const gap = total / Math.max(1, quality.traffic);
     let along = this.rand() * gap;
@@ -170,12 +190,37 @@ export class Traffic {
     if (fallback && (anywhere || !car.road.motorway)) this._putOn(car, ...fallback);
   }
 
-  _putOn(car, road, i, dir) {
+  // An ordinary car that has wandered far from you comes back onto a road
+  // near you: out of sight but within LOCAL_FAR of the camera, either way
+  // along it. Not within 40 m of another car, not onto a road that already
+  // has its fill (LOCAL_ROOM), nor by a street race's start grid.
+  _backNearby(car, cx, cz) {
+    const pool = this.localPool;
+    if (!pool.length) return;
+    for (let tries = 0; tries < 12; tries++) {
+      const [road, i] = pool[Math.floor(this.rand() * pool.length)];
+      const [x, z] = road.points[i];
+      if (Math.hypot(x - cx, z - cz) > LOCAL_FAR || !this.hidden({ x, z }, cx, cz)) continue;
+      if (this.hold && Math.hypot(x - this.hold.x, z - this.hold.z) < this.hold.r + 60) continue;
+      let on = 0;
+      let close = false;
+      for (const o of this.cars) {
+        if (o === car) continue;
+        if (Math.abs(o.x - x) < 40 && Math.abs(o.z - z) < 40) close = true;
+        if (o.moving && o.road === road) on++;
+      }
+      if (close || on >= ((road.count - 1) * ROAD_SAMPLE_STEP) / LOCAL_ROOM) continue;
+      this._putOn(car, road, i, this.rand() < 0.5 ? 1 : -1, car.cruise);
+      return;
+    }
+  }
+
+  _putOn(car, road, i, dir, speed = car.cruise * 1.5) {
     car.road = road;
     car.s = i;
     car.prevS = i;
     car.dir = dir;
-    car.speed = car.cruise * 1.5; // (already going, not crawling in a fast lane)
+    car.speed = speed; // (already going: on a motorway not crawling in a fast lane)
     car.stopTimer = 0;
     car.pullOver = 0;
     this._pickLane(car);
@@ -366,9 +411,21 @@ export class Traffic {
     // far away come back near you (out of sight).
     const camX = camera.globalPosition.x;
     const camZ = camera.globalPosition.z;
-    // (Once a second: the motorway nearest you, if any is within MW_FAR.)
-    if ((this.nearTimer = (this.nearTimer ?? 0) - dt) <= 0 && this.motorways.length) {
+    // (Once a second: the samples of the other roads around you, and the
+    // motorway nearest you, if any is within MW_FAR.)
+    if ((this.nearTimer = (this.nearTimer ?? 0) - dt) <= 0) {
       this.nearTimer = 1;
+      const pool = [];
+      const gx = Math.floor(camX / LOCAL_CELL);
+      const gz = Math.floor(camZ / LOCAL_CELL);
+      const reach = Math.ceil(LOCAL_FAR / LOCAL_CELL);
+      for (let a = -reach; a <= reach; a++) {
+        for (let b = -reach; b <= reach; b++) {
+          const list = this.localCells.get(`${gx + a},${gz + b}`);
+          if (list) for (const e of list) pool.push(e);
+        }
+      }
+      this.localPool = pool;
       let best = null;
       let bestD = MW_FAR;
       for (const r of this.motorways) {
@@ -382,10 +439,16 @@ export class Traffic {
       }
       this.nearMotorway = best;
     }
+    // About once a second each: a car on the other roads that is far away
+    // comes back near you (out of sight), and a motorway car onto a motorway.
     for (const car of moving) {
-      if (!car.motorway || (car.recheck -= dt) > 0) continue;
+      if ((car.recheck = (car.recheck ?? 0) - dt) > 0) continue;
       car.recheck = 1;
       const d = Math.hypot(car.x - camX, car.z - camZ);
+      if (!car.motorway) {
+        if (d > LOCAL_AWAY) this._backNearby(car, camX, camZ);
+        continue;
+      }
       // (Near the end of its motorway, out of sight: it would only queue to
       // merge there, so it comes back too.)
       const toEnd = car.road.motorway ? (car.dir > 0 ? car.road.count - 1 - car.s : car.s) * ROAD_SAMPLE_STEP : Infinity;
