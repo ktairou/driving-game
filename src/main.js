@@ -239,6 +239,37 @@ async function start() {
 
   const csm = createShadows(scene, sky.light, chase.camera, preset);
   for (const m of [...car.shadowMeshes, ...town.casters, ...nature.casters, ...cover.casters, ...road.casters, ...landmarks.casters, ...londonEye.casters, ...traffic.types.map((t) => t.mesh), ...lights.casters, ...stationParts.casters, ...parks.casters, ...flags.casters, ...dragParts.casters, ...trapParts.casters, ...gateParts.casters]) csm.addShadowCaster(m, false);
+  // Only what's near you is put through the shadow pass. Left to itself it
+  // works through every caster on the whole map, for every cascade, every
+  // frame: about a third of the frame's time on an iPad's setting. The near
+  // ones are picked again twice a second (and when the list changes); things
+  // that move (your car, the traffic, people) always count as near.
+  {
+    const map = csm.getShadowMap();
+    const near = [];
+    let stamp = -1;
+    let listed = -1;
+    map.getCustomRenderList = (layer, list) => {
+      const now = performance.now();
+      if (layer === 0 && (now - stamp > 500 || list.length !== listed)) {
+        stamp = now;
+        listed = list.length;
+        near.length = 0;
+        const eye = chase.camera.globalPosition;
+        const reach = csm.shadowMaxZ + 80; // (tall things throw shadows in from further off)
+        for (const m of list) {
+          if (m.skeleton || m.alwaysSelectAsActiveMesh || (m.parent && m.parent.name !== "__root__")) {
+            near.push(m);
+            continue;
+          }
+          const bs = m.getBoundingInfo().boundingSphere;
+          const c = bs.centerWorld;
+          if (Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z) - bs.radiusWorld < reach) near.push(m);
+        }
+      }
+      return near;
+    };
+  }
   // Real landmark models load as you get near them.
   landmarkModels.onLoaded = (meshes) => meshes.forEach((m) => csm.addShadowCaster(m, false));
   landmarkModels.update(SPAWN.x, SPAWN.z);
@@ -1178,7 +1209,7 @@ async function start() {
       monitor.frames = 0;
       // Two slow stretches in a row (10 s) before acting, so a one-off hitch
       // (e.g. loading new scenery) doesn't lower the graphics.
-      monitor.slow = fps < 40 ? monitor.slow + 1 : 0;
+      monitor.slow = fps < 48 ? monitor.slow + 1 : 0;
       if (monitor.slow >= 2) {
         monitor.slow = 0;
         stepDown();
