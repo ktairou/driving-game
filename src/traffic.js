@@ -336,7 +336,9 @@ export class Traffic {
     for (const sp of spots.slice(0, count)) {
       // Park facing the way traffic flows on that side of the road.
       const flowEast = (sp.isl.drive === "left") === (sp.side > 0);
-      this.addParked(sp.x, sp.z, flowEast ? Math.PI / 2 : -Math.PI / 2, this._colour(), this._pickType(true).id);
+      // (`kerb`: in a parking space, out of the lanes: navigation.js never
+      // stops for one or goes round it.)
+      this.addParked(sp.x, sp.z, flowEast ? Math.PI / 2 : -Math.PI / 2, this._colour(), this._pickType(true).id).kerb = true;
     }
   }
 
