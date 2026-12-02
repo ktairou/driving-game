@@ -315,7 +315,7 @@ async function start() {
     audio.setEngine(entry.sound);
     // (Before the old vehicle goes: the cockpit kit hangs off its body.)
     cabin.setCar(car, entry);
-    parking.setCar(car);
+    parking.setCar(car, entry);
     chase.car = car;
     chase._first = true;
     for (const m of old.shadowMeshes) csm.removeShadowCaster(m, false);
@@ -446,7 +446,7 @@ async function start() {
   cabin.setCar(car, carEntry);
   // Reversing: the rear camera and the parking sensors.
   const parking = new ParkingAid(scene, { engine, vehicle, colliders, audio, camera: chase.camera, settings });
-  parking.setCar(car);
+  parking.setCar(car, carEntry);
 
   // ---------- Speed traps ----------
   // (Only when you're driving yourself: not self-driving, not on foot.)

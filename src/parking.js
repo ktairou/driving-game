@@ -1,5 +1,6 @@
-import { Color3, Constants, FreeCamera, Frustum, MeshBuilder, Mesh, PBRMaterial, RenderTargetTexture, StandardMaterial, Vector3, VertexData, VertexBuffer } from "@babylonjs/core";
+import { Color3, Constants, FreeCamera, Frustum, Matrix, MeshBuilder, Mesh, PBRMaterial, RenderTargetTexture, StandardMaterial, Texture, Vector3, VertexData, VertexBuffer } from "@babylonjs/core";
 import { rayCircle } from "./world/colliders.js";
+import { rearcamDesign } from "./car/rearcam.js";
 import "./parking.css";
 
 // Reversing: a camera on the back of your car (its picture at the top of the
@@ -8,7 +9,8 @@ import "./parking.css";
 // behind, with a picture of which part of your back bumper is closest.
 //
 // The camera draws the world a second time, so it only runs while you're
-// reversing, small (384 x 216), and only with what's within 90 m behind you.
+// reversing, small (384 x 216 at most), and only with what's within 90 m
+// behind you. Each vehicle has its own design of it (car/rearcam.js).
 
 const GUIDE_MASK = 0x10000000; // the guide lines show only in the rear camera
 const SHOW_FOR = 2; // seconds it all stays up after you stop reversing
@@ -16,12 +18,12 @@ const RANGE = 1.6; // metres: the sensors pick things up nearer than this
 const RINGS = [1.6, 1.0, 0.5]; // ...lighting green, then amber, then red
 const STOP = 0.3; // a steady tone nearer than this
 const FAR = 90; // the camera only draws things this near
+// The guide lines, in metres behind: each piece its own colour (from the design).
 const GUIDES = [
-  [0, 1, new Color3(1, 0.2, 0.15)],
-  [1, 2, new Color3(1, 0.82, 0.1)],
-  [2, 3, new Color3(0.25, 1, 0.35)],
+  [0, 1],
+  [1, 2],
+  [2, 3],
 ];
-const LINE = 0.08; // guide line width (m)
 const STEPS = 6; // pieces per metre of guide line
 
 export class ParkingAid {
@@ -56,12 +58,12 @@ export class ParkingAid {
     this.rtt.uScale = -1;
     this.rtt.uOffset = 1;
 
-    // The guide lines: red to 1 m, amber to 2 m, green to 3 m.
-    this.guides = GUIDES.map(([, , colour], i) => {
+    // The guide lines: to 1 m, 2 m and 3 m, each its own colour (set with the design).
+    this.guides = GUIDES.map((_, i) => {
       const m = new Mesh(`rearGuide${i}`, scene);
       const mat = new StandardMaterial(`rearGuideMat${i}`, scene);
       mat.disableLighting = true;
-      mat.emissiveColor = colour;
+      mat.emissiveColor = new Color3(1, 1, 1);
       mat.diffuseColor = Color3.Black();
       mat.specularColor = Color3.Black();
       mat.backFaceCulling = false;
@@ -112,45 +114,124 @@ export class ParkingAid {
     const el = document.createElement("div");
     el.className = "park";
     el.hidden = true;
-    // Four columns (left to right across the back bumper), three rings each.
-    let bars = "";
-    for (let i = 0; i < 4; i++) {
-      const x = 14 + i * 16;
-      const sag = [0, 4, 4, 0][i];
-      for (let k = 0; k < 3; k++) bars += `<rect class="r${k}" data-i="${i}" data-k="${k}" x="${x}" y="${50 + sag + (2 - k) * 9}" width="13" height="6" rx="2"/>`;
-    }
-    el.innerHTML = `<div class="park-cam"><span>REAR</span></div>
-      <div class="park-sense">
-        <svg viewBox="0 0 92 90" width="100" height="98" aria-hidden="true">
-          <rect class="park-car" x="24" y="4" width="44" height="42" rx="9"/>
-          <rect class="park-glass" x="30" y="30" width="32" height="9" rx="3"/>
-          ${bars}
-        </svg>
-        <b class="park-dist">Clear</b>
-      </div>`;
+    el.innerHTML = `<div class="park-cam"><span class="park-label"></span><span class="park-strip"></span></div>
+      <div class="park-sense"><b class="park-dist">Clear</b></div>`;
     document.getElementById("hud").appendChild(el);
     this.el = el;
     this.frame = el.querySelector(".park-cam");
-    this.bars = [...el.querySelectorAll("svg rect[data-i]")];
+    this.labelEl = el.querySelector(".park-label");
+    this.stripEl = el.querySelector(".park-strip");
+    this.sense = el.querySelector(".park-sense");
     this.distEl = el.querySelector(".park-dist");
+    this.bars = [];
     this.shownBars = "";
     this.shownDist = "";
   }
 
-  // Use this vehicle: the camera goes on its back, the lines on the road behind it.
-  setCar(car) {
+  // The sensor picture: the car from above with the sensors' rings behind it,
+  // as bars, as arcs (a bigger, more detailed car for "above"), or three
+  // lights for the stuck-on kind.
+  _sensorSvg(kind) {
+    if (kind === "leds") {
+      const leds = [0, 1, 2].map((k) => `<circle class="r${k}" data-k="${k}" cx="${18 + k * 22}" cy="14" r="7"/>`).join("");
+      return `<svg viewBox="0 0 80 28" width="84" height="30" aria-hidden="true">${leds}</svg>`;
+    }
+    if (kind === "bars") {
+      // Four columns (left to right across the back bumper), three rings each.
+      let bars = "";
+      for (let i = 0; i < 4; i++) {
+        const x = 14 + i * 16;
+        const sag = [0, 4, 4, 0][i];
+        for (let k = 0; k < 3; k++) bars += `<rect class="r${k}" data-i="${i}" data-k="${k}" x="${x}" y="${50 + sag + (2 - k) * 9}" width="13" height="6" rx="2"/>`;
+      }
+      return `<svg viewBox="0 0 92 90" width="100" height="98" aria-hidden="true">
+          <rect class="park-car" x="24" y="4" width="44" height="42" rx="9"/>
+          <rect class="park-glass" x="30" y="30" width="32" height="9" rx="3"/>
+          ${bars}</svg>`;
+    }
+    // Arcs round the back: ring k between two radii, column i a quarter of
+    // the way round (from the left back corner to the right one).
+    const cx = 46;
+    const cy = 40;
+    const pt = (r, deg) => `${(cx + r * Math.cos((deg * Math.PI) / 180)).toFixed(1)} ${(cy + r * Math.sin((deg * Math.PI) / 180)).toFixed(1)}`;
+    let arcs = "";
+    for (let i = 0; i < 4; i++) {
+      const a0 = 150 - i * 30 - 2;
+      const a1 = a0 - 26;
+      for (let k = 0; k < 3; k++) {
+        const ri = [34, 26, 18][k];
+        const ro = ri + 6;
+        arcs += `<path class="r${k}" data-i="${i}" data-k="${k}" d="M${pt(ro, a0)} A${ro} ${ro} 0 0 0 ${pt(ro, a1)} L${pt(ri, a1)} A${ri} ${ri} 0 0 1 ${pt(ri, a0)} Z"/>`;
+      }
+    }
+    const big = kind === "above";
+    const car = big
+      ? `<rect class="park-car" x="28" y="0" width="36" height="46" rx="10"/>
+         <rect class="park-glass" x="32" y="8" width="28" height="9" rx="3"/>
+         <rect class="park-glass" x="32" y="33" width="28" height="7" rx="3"/>
+         <rect class="park-car" x="24" y="14" width="5" height="4" rx="1.5"/><rect class="park-car" x="63" y="14" width="5" height="4" rx="1.5"/>`
+      : `<rect class="park-car" x="30" y="4" width="32" height="40" rx="9"/>
+         <rect class="park-glass" x="34" y="31" width="24" height="7" rx="3"/>`;
+    return `<svg viewBox="0 0 92 90" width="${big ? 120 : 100}" height="${big ? 118 : 98}" aria-hidden="true">${car}${arcs}</svg>`;
+  }
+
+  // The camera's look in this vehicle (car/rearcam.js): the frame, the
+  // words on it, the sensor picture, the picture itself and the lines.
+  _applyDesign(d) {
+    this.design = d;
+    const f = this.frame;
+    f.style.width = `min(${d.width}px, ${d.width > 380 ? 50 : 40}vw)`;
+    f.style.aspectRatio = String(d.aspect);
+    f.style.borderWidth = `${d.border}px`;
+    f.style.borderColor = d.frameColour;
+    f.style.borderRadius = `${d.radius}px`;
+    f.className = `park-cam park-${d.kind} f-${d.font}${d.grain ? " grain" : ""}`;
+    this.labelEl.textContent = d.label ?? "";
+    this.labelEl.hidden = !d.label;
+    this.labelEl.style.color = d.kind === "super" ? d.accent : "";
+    this.stripEl.textContent = d.strip ?? "";
+    this.stripEl.hidden = !d.strip;
+    this.sense.style.order = d.sensorLeft ? "-1" : "1";
+    this.sense.className = `park-sense s-${d.sensor} k-${d.kind} f-${d.font}`;
+    this.sense.querySelector("svg")?.remove();
+    this.sense.insertAdjacentHTML("afterbegin", this._sensorSvg(d.sensor));
+    this.bars = [...this.sense.querySelectorAll("[data-k]")];
+    this.shownBars = "";
+    // The picture: its size (and so its shape), how sharp, its colour.
+    const [w, h] = d.view;
+    const size = this.rtt.getSize();
+    if (size.width !== w || size.height !== h) this.rtt.resize({ width: w, height: h });
+    this.rtt.updateSamplingMode(d.blocky ? Texture.NEAREST_SAMPLINGMODE : Texture.BILINEAR_SAMPLINGMODE);
+    this.screen.material.albedoColor.set(...d.tint);
+    this.cam.fov = d.fov;
+    // (Its projection made for the picture's own shape: left to itself the
+    // camera takes the screen's, and the picture would come out stretched.)
+    const engine = this.engine;
+    const reverse = engine.useReverseDepthBuffer;
+    this.proj ??= new Matrix();
+    const perspective = this.scene.useRightHandedSystem ? Matrix.PerspectiveFovRHToRef : Matrix.PerspectiveFovLHToRef;
+    perspective(d.fov, w / h, reverse ? this.cam.maxZ : this.cam.minZ, reverse ? this.cam.minZ : this.cam.maxZ, this.proj, true, engine.isNDCHalfZRange, 0, reverse);
+    this.cam.freezeProjectionMatrix(this.proj);
+    this.guides.forEach((m, i) => m.material.emissiveColor.copyFrom(Color3.FromHexString(d.lines[i])));
+    this.guideSteer = null;
+  }
+
+  // Use this vehicle (its garage entry gives the design): the camera goes on
+  // its back, the lines on the road behind it.
+  setCar(car, entry = null) {
     this.car = car;
     const g = car.geometry;
     this.rear = g.rear ?? g.rearZ - 0.95;
     this.halfWidth = g.halfWidth ?? g.halfTrack + 0.15;
     this.rearAxle = g.rearZ;
     this.wheelbase = g.frontZ - g.rearZ;
+    const d = rearcamDesign(entry);
     const height = g.height ?? 1.25;
     this.cam.parent = car.root;
-    this.cam.position.set(0, Math.min(1.6, Math.max(0.6, height * 0.55)), this.rear - 0.04);
-    this.cam.rotation.set(0.42, Math.PI, 0);
+    this.cam.position.set(0, Math.min(1.6, Math.max(0.6, height * d.high)), this.rear - 0.04);
+    this.cam.rotation.set(d.tilt, Math.PI, 0);
     for (const m of this.guides) m.parent = car.root;
-    this.guideSteer = null;
+    this._applyDesign(d);
   }
 
   // Each frame. `reversing`: going backwards or holding Reverse; `allowed`:
@@ -249,8 +330,10 @@ export class ParkingAid {
   // The guide lines on the road: where the back corners will go as you
   // reverse with the wheels as they're turned now (a curve round the point
   // the car turns about, on the line of its back wheels).
+  // (Some designs' lines stay straight whatever the wheels do.)
   _drawGuides() {
-    const steer = this.vehicle.steer;
+    const d = this.design;
+    const steer = d.bend ? this.vehicle.steer : 0;
     if (this.guideSteer !== null && Math.abs(steer - this.guideSteer) < 0.004) return;
     this.guideSteer = steer;
     const t = Math.tan(steer);
@@ -266,6 +349,7 @@ export class ParkingAid {
       return [R + px * cs + pz * sn, this.rearAxle - px * sn + pz * cs];
     };
     const Y = 0.03;
+    const LINE = d.lineWidth;
     GUIDES.forEach(([s0, s1], gi) => {
       const pos = [];
       const idx = [];
@@ -274,10 +358,13 @@ export class ParkingAid {
         pos.push(a[0], Y, a[1], b[0], Y, b[1], c2[0], Y, c2[1], d[0], Y, d[1]);
         idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
       };
-      for (const side of [-1, 1]) {
+      // Down each side (and the middle, for a tow bar), in pieces; every
+      // other piece left out for dashed lines.
+      for (const side of d.centre ? [-1, 0, 1] : [-1, 1]) {
         const x0 = side * this.halfWidth;
         const n = Math.round((s1 - s0) * STEPS);
         for (let k = 0; k < n; k++) {
+          if (d.dashed && k % 2 === 1) continue;
           const a = at(x0, s0 + (k / n) * (s1 - s0));
           const b = at(x0, s0 + ((k + 1) / n) * (s1 - s0));
           // Across the line, square to its way.
@@ -287,6 +374,7 @@ export class ParkingAid {
           quad([a[0] - ox, a[1] - oz], [a[0] + ox, a[1] + oz], [b[0] + ox, b[1] + oz], [b[0] - ox, b[1] - oz]);
         }
         // A short mark inwards where this colour ends.
+        if (!d.marks || side === 0) continue;
         const e = at(x0, s1);
         const i0 = at(x0 - side * 0.4, s1);
         quad([e[0], e[1] - LINE / 2], [e[0], e[1] + LINE / 2], [i0[0], i0[1] + LINE / 2], [i0[0], i0[1] - LINE / 2]);
@@ -310,7 +398,7 @@ export class ParkingAid {
     const canvas = this.engine.getRenderingCanvas();
     const cr = canvas.getBoundingClientRect();
     const fr = this.frame.getBoundingClientRect();
-    const b = 4; // the frame's border
+    const b = this.design.border; // the frame's border
     const x0 = ((fr.left + b - cr.left) / cr.width) * 2 - 1;
     const x1 = ((fr.right - b - cr.left) / cr.width) * 2 - 1;
     const y0 = 1 - ((fr.bottom - b - cr.top) / cr.height) * 2;
@@ -323,12 +411,14 @@ export class ParkingAid {
   }
 
   _drawUi() {
-    // Which rings are lit, as one string, so the page is only touched on a change.
+    // Which rings are lit, as one string, so the page is only touched on a
+    // change. (The three lights of the stuck-on kind: by the nearest.)
     let lit = "";
     for (let i = 0; i < 4; i++) for (let k = 0; k < 3; k++) lit += this.zones[i] < RINGS[k] ? "1" : "0";
+    for (let k = 0; k < 3; k++) lit += this.nearest < RINGS[k] ? "1" : "0";
     if (lit !== this.shownBars) {
       this.shownBars = lit;
-      this.bars.forEach((r) => r.classList.toggle("on", lit[+r.dataset.i * 3 + +r.dataset.k] === "1"));
+      this.bars.forEach((r) => r.classList.toggle("on", lit[r.dataset.i === undefined ? 12 + +r.dataset.k : +r.dataset.i * 3 + +r.dataset.k] === "1"));
     }
     const d = this.nearest;
     const feet = this.settings.units === "mph";
