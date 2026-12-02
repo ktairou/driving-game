@@ -8,6 +8,9 @@ const STEP = 1 / 120;
 
 // Arcade-leaning car physics: a "bicycle model" with tyre slip for the flat
 // movement, and the ground height under the four wheels for the up/down part.
+const LAUNCH_CHARGE = 0.9; // seconds holding Launch for a full charge
+const LAUNCH_BOOST = 1.35; // how much harder the car pulls after a launch
+
 export class Vehicle {
   constructor(car, world, colliders, spec = {}) {
     this.world = world;
@@ -111,6 +114,8 @@ export class Vehicle {
     this.vx = this.vz = this.vy = 0;
     this.yawRate = 0;
     this.steer = 0;
+    this.launchCharge = 0;
+    this.launchTime = 0;
     this.steerInput = 0;
     this.y = this.world.getHeight(x, z, y);
     this.grounded = true;
@@ -197,10 +202,38 @@ export class Vehicle {
     let brake = 0;
     // Out of fuel (or being filled up): the engine gives nothing, but the
     // brakes and steering still work and the car rolls on to a stop.
-    const throttle = this.engineOff ? 0 : input.throttle;
+    let throttle = this.engineOff ? 0 : input.throttle;
     const pedalBrake = input.brake;
+    // Launch: held at a standstill, the car is held on its brakes while the
+    // revs build (over LAUNCH_CHARGE seconds); let go and it sets off flat
+    // out by itself for a moment, pulling harder than usual for a few
+    // seconds (longer the fuller the charge), with the back wheels spinning.
+    const launchHeld = !!input.launch && !this.engineOff && this.grounded;
+    this.launchHold = launchHeld && speed < 1.5;
+    if (this.launchHold) {
+      this.launchCharge = Math.min(1, (this.launchCharge ?? 0) + dt / LAUNCH_CHARGE);
+      throttle = 0;
+      brake += 1;
+    } else if (this.launchCharge > 0) {
+      if (!launchHeld && this.launchCharge > 0.25) {
+        this.launchTime = 1.5 + 2 * this.launchCharge;
+        this.launchAuto = 1.2;
+      }
+      this.launchCharge = 0;
+    }
+    let boost = 1;
+    if (this.launchTime > 0) {
+      this.launchTime -= dt;
+      this.launchAuto -= dt;
+      // (Braking or reversing calls it off.)
+      if (pedalBrake > 0 || input.reverse > 0 || this.engineOff) this.launchTime = 0;
+      else {
+        if (this.launchAuto > 0) throttle = 1;
+        boost = LAUNCH_BOOST;
+      }
+    }
     if (throttle > 0) {
-      if (vLong > -0.8) drive = throttle * Math.min(this.maxDrive, this.power / Math.max(Math.abs(vLong), 1));
+      if (vLong > -0.8) drive = throttle * boost * Math.min(this.maxDrive, this.power / Math.max(Math.abs(vLong), 1));
       else brake += throttle;
     }
     // The brake only ever slows or holds the car; Reverse backs it up
@@ -261,7 +294,7 @@ export class Vehicle {
       // very powerful car pulls away (most cars only in the wet).
       const fast = smoothstep(3, 8, speed);
       const lock = clamp(((clamp(brake, 0, 1) * this.brakeForce) / (this.mass * G * this.grip) - 0.8) * 4, 0, 1) * smoothstep(16, 26, speed);
-      const spin = drive > 0 ? throttle * smoothstep(0.62, 0.8, this.maxDrive / (this.mass * G * this.grip)) * (1 - smoothstep(3, 16, vLong)) : 0;
+      const spin = drive > 0 ? throttle * smoothstep(0.62, 0.8, (this.maxDrive * boost) / (this.mass * G * this.grip)) * (1 - smoothstep(3, 16, vLong)) : 0;
       scrubF = Math.max(smoothstep(0.1, 0.3, Math.abs(slipF)) * fast, lock);
       scrubR = Math.max(smoothstep(0.1, 0.3, Math.abs(slipR)) * fast, lock, handbrake && speed > 2 ? 1 : 0, spin);
     }
@@ -367,7 +400,9 @@ export class Vehicle {
     if (geared > this.redline * 0.9 && this.gear < this.gears.length) this.gear++;
     else if (this.gear > 1 && wheelRpm * this.gears[this.gear - 2] * finalDrive < this.redline * 0.62) this.gear--;
     geared = wheelRpm * this.gears[this.gear - 1] * finalDrive;
-    const free = 900 + throttle * (this.grounded ? 1400 : 4000); // revs when slow / in the air
+    let free = 900 + throttle * (this.grounded ? 1400 : 4000); // revs when slow / in the air
+    // (Held for a launch: the revs climb and hang, fluttering a little.)
+    if (this.launchHold) free = this.redline * (0.45 + 0.3 * this.launchCharge + 0.02 * Math.sin(performance.now() / 45));
     this.rpm = lerp(this.rpm, clamp(Math.max(geared, free), 800, this.redline), 0.12);
     this.throttle = throttle;
 

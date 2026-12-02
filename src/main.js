@@ -615,6 +615,7 @@ async function start() {
     reverse: $("btn-reverse"),
     horn: $("btn-horn"),
     look: $("btn-look"),
+    launch: $("btn-launch"),
   });
   $("btn-camera").addEventListener("click", () => input.handlers.camera());
   $("btn-reset").addEventListener("click", () => mode === "drive" && resetCar());
@@ -1218,6 +1219,9 @@ async function start() {
     }
   };
 
+  const launchBtn = $("btn-launch");
+  let shownCharge = 0;
+
   // ---------- Per-frame game logic ----------
   let country = null;
   let splashing = false;
@@ -1302,6 +1306,13 @@ async function start() {
     carFx.add(car.root.computeWorldMatrix(true), playerFx, braking, car.body.computeWorldMatrix(true));
     carFx.end(daynight.night);
     tyres.update(dt, vehicle, 1 - 0.8 * daynight.night, weatherFx.x, mode === "drive");
+    // The Launch button fills as the revs build, and goes green when ready.
+    const charge = mode === "drive" && vehicle.launchHold ? vehicle.launchCharge : 0;
+    if (charge !== shownCharge) {
+      shownCharge = charge;
+      launchBtn.style.setProperty("--charge", charge.toFixed(2));
+      launchBtn.classList.toggle("ready", charge >= 1);
+    }
     const fuelWarning = fuel.update(dt, vehicle, mode === "drive");
     if (fuelWarning) toast(fuelWarning);
     // Just run out: remembered at once (so a reload keeps you empty), and any race is over.

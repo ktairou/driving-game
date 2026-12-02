@@ -179,6 +179,17 @@ button {
   background: rgba(255, 255, 255, 0.4);
 }
 
+/* Launch: fills up as the revs build (--charge, 0 to 1, set by main.js), and
+   turns green when it's ready to go. */
+.extra.launch {
+  background: linear-gradient(90deg, rgba(255, 176, 32, 0.75) calc(var(--charge, 0) * 100%), var(--glass) calc(var(--charge, 0) * 100%));
+}
+
+.extra.launch.ready {
+  background: rgba(52, 210, 106, 0.85);
+  color: #06210f;
+}
+
 /* Driver view with a cockpit: its dials sit where the speed panel and the
    Get out button usually are, so those move up (over the roof lining). */
 .hud-cockpit .speedo {

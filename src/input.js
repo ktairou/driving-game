@@ -16,10 +16,11 @@ export class Input {
     this.steerAnalog = false;
     this.horn = false; // held: H, or the Horn button
     this.lookBack = false; // held: B, or the Look back button
+    this.launch = false; // held at a standstill, then let go: L, or the Launch button (vehicle.js)
     this.footMode = false;
     this.stick = { x: 0, y: 0 };
     this.keys = new Set();
-    this.touch = { steer: 0, steering: false, gas: false, brake: false, reverse: false, horn: false, look: false, stickX: 0, stickY: 0 };
+    this.touch = { steer: 0, steering: false, gas: false, brake: false, reverse: false, horn: false, look: false, launch: false, stickX: 0, stickY: 0 };
     this.handlers = { camera: () => {}, reset: () => {}, any: () => {} };
   }
 
@@ -38,10 +39,10 @@ export class Input {
 
   // True while a thumb is on any driving control (used to cancel self-driving).
   get touching() {
-    return this.touch.steering || this.touch.gas || this.touch.brake || this.touch.reverse;
+    return this.touch.steering || this.touch.gas || this.touch.brake || this.touch.reverse || this.touch.launch;
   }
 
-  attachTouch({ steerZone, wheel, stick, stickKnob, gas, brake, reverse, horn, look }) {
+  attachTouch({ steerZone, wheel, stick, stickKnob, gas, brake, reverse, horn, look, launch }) {
     let steerId = null;
     let lastAngle = 0;
     let wheelAngle = 0;
@@ -133,6 +134,7 @@ export class Input {
     pedal(reverse, "reverse");
     if (horn) pedal(horn, "horn", false);
     if (look) pedal(look, "look", false);
+    if (launch) pedal(launch, "launch");
   }
 
   update() {
@@ -155,6 +157,7 @@ export class Input {
     this.handbrake = k.has("Space");
     this.horn = this.touch.horn || k.has("KeyH");
     this.lookBack = this.touch.look || k.has("KeyB");
+    this.launch = this.touch.launch || k.has("KeyL");
     // On foot: joystick, or keys (hold Shift to run).
     if (this.touch.steering) {
       this.stick.x = this.touch.stickX;
