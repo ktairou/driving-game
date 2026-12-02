@@ -960,7 +960,10 @@ async function prepare(car) {
     notes.push(`wheels squared up (degrees): ${wheels.map(at).join(", ")}`);
   }
 
-  const full = await build(car, pieces, FULL, notes, "full", finalBounds.min[2]);
+  // (`detail` in cars.json: that many times the usual triangles for the one
+  // you drive, for a model that looks rough at the usual budget.)
+  const k = car.detail ?? 1;
+  const full = await build(car, pieces, { ...FULL, body: FULL.body * k, wheel: FULL.wheel * k, interior: FULL.interior * k }, notes, "full", finalBounds.min[2]);
   const lod = await build(car, pieces, LOD, notes, "lod", finalBounds.min[2]);
   await io.write(path.join(outDir, `${car.id}.glb`), full.doc);
   await io.write(path.join(outDir, `${car.id}_lod.glb`), lod.doc);

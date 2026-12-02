@@ -282,7 +282,12 @@ export const tmpV = new Vector3();
 // (they steer with wheel N but don't spin), and their tail lamps worked out
 // already (in the body's glTF extras).
 
+// (The build's stamp on each vehicle file's address: a browser that kept an
+// old copy fetches the new one after an upload. The file kind is named, as
+// the address no longer ends in it.)
+const STAMP = `?v=${typeof __BUILD__ === "undefined" ? "dev" : __BUILD__}`;
 const vehicleOptions = {
+  pluginExtension: ".glb",
   pluginOptions: { gltf: { createInstances: false, extensionOptions: { KHR_materials_transmission: { enabled: false } } } },
 };
 
@@ -353,7 +358,7 @@ const boundsOf = (meshes) => {
 // The driveable version, in the same shape loadCar gives (so everything that
 // works with the concept car works with these).
 export async function loadVehicle(scene, id, onProgress) {
-  const result = await ImportMeshAsync(`assets/vehicles/${id}.glb`, scene, {
+  const result = await ImportMeshAsync(`assets/vehicles/${id}.glb${STAMP}`, scene, {
     ...vehicleOptions,
     onProgress: (e) => e.lengthComputable && onProgress?.(e.loaded / e.total),
   });
@@ -496,7 +501,7 @@ function knownLamps(result) {
 // ready to be drawn many times at once. Also gives its size. `file` is a
 // lighter copy where there is one (the real cars' <id>_lod).
 export async function loadVehicleLod(scene, id, file = id) {
-  const result = await ImportMeshAsync(`assets/vehicles/${file}.glb`, scene, vehicleOptions);
+  const result = await ImportMeshAsync(`assets/vehicles/${file}.glb${STAMP}`, scene, vehicleOptions);
   const gltfRoot = result.meshes[0];
   const parts = result.meshes.filter((m) => m.getTotalVertices() > 0);
   const materials = new Set(parts.map((m) => m.material).filter(Boolean));

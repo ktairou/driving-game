@@ -27,6 +27,7 @@
     "  colours: optional { regular expression: \"#rrggbb\" } to repaint parts (a placeholder paint, say)",
     "  keep: optional box (in the model's own units) outside which everything is dropped",
     "  maxHeight: optional height in metres above which every triangle is cut away (an aerial joined to the roof)",
+    "  detail: optional, times the usual triangle budget for the car you drive (a model that looks rough at the usual one)",
     "  stackedWheel: optional, for a model that saves its wheel once at the middle: { keep: regex of the wheel's node path, drop: regex of other wheels stacked there, at: the four wheel centres [x, y, z] in the model's units } (the -x ones are turned round)",
     "  credit: the Sketchfab page it came from (CC BY 4.0 unless license says otherwise); original:",
     "        the first upload, when the file says it is a copy of someone else's model"
@@ -1470,7 +1471,8 @@
         "\\|auto_3\\|": "#1b1c1e",
         "\\|Color_B07_1\\|": "#b3161b"
       },
-      "flip": true
+      "flip": true,
+      "detail": 2.2
     },
     {
       "id": "vauxhall-corsa-2016",
@@ -1539,7 +1541,8 @@
           ]
         ]
       },
-      "maxHeight": 1.5
+      "maxHeight": 1.5,
+      "detail": 2.2
     },
     {
       "id": "vauxhall-zafira-2015",
@@ -1574,7 +1577,8 @@
       "parts": {
         "tail": "^red-material\\|"
       },
-      "maxHeight": 1.66
+      "maxHeight": 1.66,
+      "detail": 2.2
     },
     {
       "id": "renault-captur-2015",
@@ -1644,7 +1648,8 @@
             -1.38
           ]
         ]
-      }
+      },
+      "detail": 2.2
     }
   ]
 }
