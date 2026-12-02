@@ -23,6 +23,9 @@ const WHEEL_Z = -14; // the wheel's plane, from the footprint's middle
 const FEET = { x: 32, z: 30 }; // where the A-frame's legs stand
 const TURN = (Math.PI * 2) / 600; // radians a second: one turn in ten minutes
 const FAR = 3200; // further than this, the wheel isn't turned (it's too small to see move)
+const RIDE_TURN = (Math.PI * 2) / 100; // ...but with you aboard it goes round in 100 seconds
+const BOARD = 30; // you can get on within this many metres of the platform
+const RIDERS = 12; // pods with people standing in them
 
 // A tube from p to q, `sides` faces round, radius r0 at p and r1 at q.
 function tube(g, p, q, r0, r1 = r0, sides = 6) {
@@ -187,13 +190,89 @@ export class LondonEye {
       this.meshes.push(m);
     }
     this.casters = [wheel, pod, frameMesh];
+
+    // People riding: three plain figures standing in every few pods (one
+    // shape, drawn once per pod with people in it).
+    const figures = [];
+    for (const [fx, fz, h] of [[-0.6, -1.4, 1.7], [0.5, 0.2, 1.55], [-0.2, 1.9, 1.75]]) {
+      const body = MeshBuilder.CreateCapsule("eyeRider", { height: h, radius: 0.24, tessellation: 6, subdivisions: 1, capSubdivisions: 3 }, scene);
+      body.position.set(fx, -1.5 + h / 2, fz);
+      figures.push(body);
+    }
+    const riders = Mesh.MergeMeshes(figures, true, true);
+    riders.name = "londonEyeRiders";
+    riders.material = plainMaterial(scene, "eyeRiders", rgb(0.16, 0.17, 0.2), { metallic: 0, roughness: 0.9 });
+    riders.position.set(...this.hub);
+    riders.isPickable = false;
+    this.riderPods = Array.from({ length: RIDERS }, (_, k) => Math.floor((k * PODS) / RIDERS) + 1);
+    this.riderMatrices = new Float32Array(16 * RIDERS);
+    for (let i = 0; i < RIDERS; i++) Matrix.IdentityReadOnly.copyToArray(this.riderMatrices, i * 16);
+    riders.thinInstanceSetBuffer("matrix", this.riderMatrices, 16, false);
+    this.riders = riders;
+    this.meshes.push(riders);
+    this.ground = ground;
+    this.offset = 0; // extra turn from rides (it goes faster with you aboard)
+    this.ride = null; // { pod, turned }: the pod you're in and how far it has come
+    this.last = performance.now() / 1000;
+    this.angle = null;
+    this._place(0);
+    riders.thinInstanceRefreshBoundingInfo(false);
   }
 
   // Turns the wheel to where it is now (call every frame; `x, z` is where you are).
   update(x, z) {
     if (!this.lm) return;
+    const now = performance.now() / 1000;
+    const dt = Math.min(0.1, now - this.last);
+    this.last = now;
+    if (this.ride) {
+      this.offset += (RIDE_TURN - TURN) * dt;
+      this.ride.turned += RIDE_TURN * dt;
+    }
     if (Math.hypot(x - this.lm.x, z - this.lm.z) > FAR && this.angle !== null) return;
-    this._place((performance.now() / 1000) * TURN);
+    this._place(now * TURN + this.offset);
+  }
+
+  // Can you get on from (x, z)? (On foot, by the boarding platform.)
+  canBoard(x, z) {
+    return !!this.lm && !this.ride && Math.hypot(x - this.lm.x, z - (this.lm.z + WHEEL_Z)) < BOARD;
+  }
+
+  // Get on: into the pod nearest the bottom of the wheel.
+  board() {
+    let pod = 0;
+    let low = Infinity;
+    for (let i = 0; i < PODS; i++) {
+      const y = Math.sin(this.angle + (i / PODS) * Math.PI * 2);
+      if (y < low && !this.riderPods.includes(i)) {
+        low = y;
+        pod = i;
+      }
+    }
+    this.ride = { pod, turned: 0 };
+  }
+
+  // Get off (any time): back at the foot of the platform's steps. Returns where.
+  leave() {
+    this.ride = null;
+    return { x: this.lm.x, z: this.lm.z + WHEEL_Z - 12.5, heading: Math.PI };
+  }
+
+  // Once round: the ride is over.
+  get rideDone() {
+    return !!this.ride && this.ride.turned >= Math.PI * 2;
+  }
+
+  // How far round the ride is, 0 to 1.
+  get rideShare() {
+    return this.ride ? Math.min(1, this.ride.turned / (Math.PI * 2)) : 0;
+  }
+
+  // Where your head is in your pod.
+  rideEye() {
+    const a = this.angle + (this.ride.pod / PODS) * Math.PI * 2;
+    // (At the pod's town end, in front of the ring it hangs in, so the ring doesn't frame the view.)
+    return [this.hub[0] + Math.cos(a) * POD_R, this.hub[1] + Math.sin(a) * POD_R + 0.2, this.hub[2] - 2.6];
   }
 
   _place(angle) {
@@ -209,5 +288,12 @@ export class LondonEye {
       m[i * 16 + 14] = 0;
     }
     this.pod.thinInstanceBufferUpdated("matrix");
+    if (!this.riders) return;
+    const r = this.riderMatrices;
+    this.riderPods.forEach((p, k) => {
+      r[k * 16 + 12] = m[p * 16 + 12];
+      r[k * 16 + 13] = m[p * 16 + 13];
+    });
+    this.riders.thinInstanceBufferUpdated("matrix");
   }
 }

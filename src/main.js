@@ -648,6 +648,8 @@ async function start() {
 
   // ---------- Getting out and swapping cars ----------
   const setMode = (m) => {
+    // (Whisked off somewhere while riding the London Eye: you're off it.)
+    if (londonEye.ride && m !== "foot") londonEye.leave();
     mode = m;
     const foot = m === "foot";
     input.footMode = foot;
@@ -660,6 +662,8 @@ async function start() {
     chase._first = true;
   };
   let nearbyCar = null;
+  let eyeYaw = Math.PI; // which way you look from a pod (south, over the town, to begin with)
+  let eyePitch = -0.12;
   const refuel = new Refuel(scene, world, people);
 
   // ---------- Out of fuel: calling for help ----------
@@ -716,6 +720,28 @@ async function start() {
     });
   });
   $("btn-fuel-skip").addEventListener("click", () => refuel.skip());
+  // The London Eye: get on (on foot, by its platform), and off again any time.
+  const leaveEye = () => {
+    const at = londonEye.leave();
+    const p = people.player;
+    p.x = at.x;
+    p.z = at.z;
+    p.y = world.getHeight(at.x, at.z);
+    p.heading = at.heading;
+    p.hidden = false;
+    chase.footYaw = at.heading;
+    chase._first = true;
+    eyeYaw = Math.PI;
+  };
+  $("btn-ride").addEventListener("click", () => {
+    if (mode !== "foot") return;
+    if (londonEye.ride) leaveEye();
+    else if (londonEye.canBoard(people.player.x, people.player.z)) {
+      londonEye.board();
+      people.player.hidden = true;
+      toast("Drag the stick to look around");
+    }
+  });
   $("btn-action").addEventListener("click", async () => {
     if (swapping) return;
     if (mode === "drive") {
@@ -1281,11 +1307,22 @@ async function start() {
       const fx = Math.sin(vehicle.heading);
       const fz = Math.cos(vehicle.heading);
       const own = vehicle.hitOffsets.map((o) => ({ x: vehicle.x + fx * o, z: vehicle.z + fz * o, r: vehicle.hitRadius + 0.2 }));
-      people.movePlayer(dt, input.stick.x, input.stick.y, chase.yaw, colliders, [...dynamicCars, ...own]);
-      // Which car could you get into?
-      const p = people.player;
-      const t = traffic.nearest(p.x, p.z, 3.6);
-      nearbyCar = own.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < c.r + 1.8) ? "own" : t;
+      if (londonEye.ride) {
+        // Riding the London Eye: the stick looks around; once round, you're let off.
+        eyeYaw += input.stick.x * 1.6 * dt;
+        eyePitch = Math.max(-1.1, Math.min(0.5, eyePitch - input.stick.y * 1.1 * dt));
+        nearbyCar = null;
+        if (londonEye.rideDone) {
+          leaveEye();
+          toast("Thanks for riding the London Eye");
+        }
+      } else {
+        people.movePlayer(dt, input.stick.x, input.stick.y, chase.yaw, colliders, [...dynamicCars, ...own]);
+        // Which car could you get into?
+        const p = people.player;
+        const t = traffic.nearest(p.x, p.z, 3.6);
+        nearbyCar = own.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < c.r + 1.8) ? "own" : t;
+      }
     }
     const me = playerPos();
     race.update(dt);
@@ -1416,12 +1453,23 @@ async function start() {
   // drive in the Driver view: not on foot or at the pump, whatever the camera
   // button last picked.
   let cockpitHud = false;
+  const eyeTarget = chase.camera.position.clone();
   const moveCamera = (dt) => {
     if (photo.active) photo.update(dt);
     else if (finishShow.filming) finishShow.film(dt);
     else if (mode === "drive") chase.update(dt, vehicle);
     else if (mode === "fuel") refuel.camera(chase.camera);
-    else chase.followPerson(dt, people.player);
+    else if (londonEye.ride) {
+      // From inside your pod.
+      const cam = chase.camera;
+      const [ex, ey, ez] = londonEye.rideEye();
+      cam.minZ = 0.1;
+      cam.fov = 1.05;
+      cam.position.set(ex, ey, ez);
+      const c = Math.cos(eyePitch);
+      eyeTarget.set(ex + Math.sin(eyeYaw) * c, ey + Math.sin(eyePitch), ez + Math.cos(eyeYaw) * c);
+      cam.setTarget(eyeTarget);
+    } else chase.followPerson(dt, people.player);
     // (Hidden while you look behind, as the head turns away from it.)
     const inSeat = mode === "drive" && chase.inDriverSeat && !finishShow.filming;
     cabin.setShown(inSeat && !chase.lookingBack && !photo.active);
@@ -1495,6 +1543,11 @@ async function start() {
     if (!fuelBtn.hidden) fuelBtn.textContent = fuel.electric ? "Charge" : "Fill up";
     // Out of fuel: the Call for help card (not at a pump, where Fill up shows instead).
     rescue.hud(fuel.empty && mode !== "fuel" && fuelBtn.hidden);
+    // The London Eye: Ride (on foot by its platform) / Get off (aboard).
+    const rideBtn = $("btn-ride");
+    const canRide = mode === "foot" && (!!londonEye.ride || londonEye.canBoard(people.player.x, people.player.z));
+    rideBtn.hidden = !canRide;
+    if (canRide) rideBtn.textContent = londonEye.ride ? `Get off · ${Math.round(londonEye.rideShare * 100)}%` : "Ride the London Eye";
     // Get out (when stopped) / Get in (next to a car).
     const action = $("btn-action");
     if (mode === "fuel") action.hidden = true;
