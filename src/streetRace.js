@@ -102,7 +102,7 @@ export class StreetRace {
     this.panelUi.markLevel(this.level);
     const best = this.bestText(r);
     this.panelUi.show({
-      what: `${r.name}, ${(r.length / 1000).toFixed(1)} km. Race three cars there. Drive through every gate on the way. Wait for the green light, then go!`,
+      what: `${r.name}, ${(r.length / 1000).toFixed(1)} km. Race three cars${r.id.startsWith("track-") ? "" : " there"}. Drive through every gate on the way. Wait for the green light, then go!`,
       best: best ? `Your ${best.replace("Best", "best:").replace(" · ", " in the ")}` : "No best time here yet.",
     });
   }

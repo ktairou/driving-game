@@ -89,14 +89,14 @@ export function startAt(x, z) {
 
 const FONT = "Segoe UI, Helvetica, Arial, sans-serif";
 
-// Top half "STREET RACE" (the start gates), bottom half "FINISH" (the last
+// Top half "RACE START" (the start gates: street races and race tracks alike), bottom half "FINISH" (the last
 // gate of a race), each with chequered ends.
 function bannerTexture(scene) {
   const W = 512;
   const H = 256;
   const t = new DynamicTexture("streetBanner", { width: W, height: H }, scene, true);
   const c = t.getContext();
-  for (const [y0, text] of [[0, "STREET RACE"], [128, "FINISH"]]) {
+  for (const [y0, text] of [[0, "RACE START"], [128, "FINISH"]]) {
     c.fillStyle = "#101418";
     c.fillRect(0, y0, W, 128);
     const q = 16;

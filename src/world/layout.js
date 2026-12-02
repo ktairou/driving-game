@@ -324,6 +324,18 @@ export const STREET_RACES = [
   { id: "street-pyramids", name: "Pyramids to Abu Simbel", island: "egypt", x: -25.55, z: -2688.65, heading: -2.9505, start: [-19.7, -2659.23], via: [[-231.35, -3216.96]], finish: [494.67, -2230.15], runout: [286.38, -2115.73], length: 2796 },
   { id: "street-statue-of-liberty", name: "Statue of Liberty to Mount Rushmore", island: "usa", x: -2189.8, z: 350.36, heading: -0.5859, start: [-2174.08, 324.82], via: [[-2352.46, 452.8], [-2614.96, -163.84]], finish: [-3305.57, 203.53], runout: [-3159.38, 391.17], length: 2452 },
   { id: "street-empire-state-building", name: "Empire State Building to Hollywood sign", island: "usa", x: -2820.52, z: 310.16, heading: 0.0233, start: [-2820.64, 280.16], via: [[-2640.84, 697.27]], finish: [-2834.61, -518], runout: [-2594.79, -518.76], length: 3250 },
+  // (Lap races on the race tracks, RACE_TRACKS above: three times round.)
+  { id: "track-egypt-3", name: "Desert Circuit · 3 laps", island: "egypt", x: 151.27, z: -2368.53, heading: 1.5609, start: [121.27, -2368.55], via: [[241.58, -2245.07], [44.86, -2196.22], [121.27, -2368.55], [241.58, -2245.07], [44.86, -2196.22], [121.27, -2368.55], [241.58, -2245.07], [44.86, -2196.22]], finish: [159.27, -2368.43], runout: [319.32, -2331.67], length: 2990 },
+];
+
+// Race tracks: a closed loop of road of its own (`points`, in world
+// coordinates, joined up end to start) with a short `link` from a public road
+// to it. No traffic drives on them. Places found by tools/plan-track.mjs
+// (clear of every road, town, landmark, station and strip, on gentle ground)
+// and frozen here. Each has a lap race in STREET_RACES below (made by
+// tools/plan-track.mjs --race), run the way the points go.
+export const RACE_TRACKS = [
+  { id: "track-egypt", name: "Desert Circuit", island: "egypt", points: [[31.6, -2363.1], [101.6, -2368.1], [181.6, -2368.1], [261.6, -2365.6], [311.6, -2343.1], [326.6, -2298.1], [301.6, -2255.6], [251.6, -2243.1], [206.6, -2263.1], [171.6, -2293.1], [131.6, -2288.1], [116.6, -2248.1], [141.6, -2208.1], [101.6, -2183.1], [41.6, -2198.1], [1.6, -2243.1], [-8.4, -2308.1], [1.6, -2348.1]], link: [[97.3, -2114], [94.5, -2182.6]] },
 ];
 
 // Deck heights above the sea. Tower Bridge sits lower, like the real one, so

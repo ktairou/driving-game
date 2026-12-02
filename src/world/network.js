@@ -1,5 +1,5 @@
 import { clamp, lerp, smoothstep } from "../noise.js";
-import { ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, ROAD_HALF_WIDTH, BRIDGE_DECK } from "./layout.js";
+import { RACE_TRACKS, ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, ROAD_HALF_WIDTH, BRIDGE_DECK } from "./layout.js";
 import { motorwayWidths, MOTORWAY_HW } from "./motorway.js";
 
 // A motorway crossing a road goes over it on a bridge (a flyover): its
@@ -398,6 +398,34 @@ export class RoadNetwork {
       const road = this._add({ id: m.id, name: m.name, island: m.island, closed: false, points, heights: h, bridge, drive, style: null, motorway: true, hws, flyover, signs: m.signs ?? null });
       if (startJ) this.junctions.push({ road, end: 0, other: startJ.road, at: startJ.at });
       if (endJ) this.junctions.push({ road, end: n - 1, other: endJ.road, at: endJ.at });
+    }
+
+    // Race tracks (layout.js): each a closed loop of road, gentler than a
+    // public road (6 %), and a link to it from a public road. Style "drag",
+    // like the strips: no traffic, no lights where the link leaves the road.
+    for (const t of RACE_TRACKS) {
+      const points = buildCurve(t.points, ROAD_SAMPLE_STEP, true);
+      const h = points.map(([x, z]) => Math.max(world.baseHeight(x, z), 2.5));
+      smoothHeights(h, true, 30, 6);
+      limitGrade(h, true, 0.06, new Set());
+      const drive = world.islandById(t.island).def.drive;
+      const track = this._add({ id: t.id, name: t.name, island: t.island, closed: true, points, heights: h, bridge: points.map(() => false), drive, style: "drag", track: t });
+      const lp = buildCurve(t.link, ROAD_SAMPLE_STEP, false);
+      const n = lp.length;
+      const lh = lp.map(([x, z]) => Math.max(world.baseHeight(x, z), 2.5));
+      smoothHeights(lh, false, 22, 4);
+      const startJ = this._snap(lp[0]);
+      const at = this._nearestOn(track, lp[n - 1]);
+      for (let i = 0; i < n; i++) {
+        if (startJ) lh[i] = lerp(startJ.road.heights[startJ.at], lh[i], smoothstep(0, 25, i));
+        lh[i] = lerp(h[at], lh[i], smoothstep(0, 25, n - 1 - i));
+      }
+      limitGrade(lh, false, 0.085, new Set([0, n - 1]));
+      const link = this._add({ id: `${t.id}-link`, island: t.island, closed: false, points: lp, heights: lh, bridge: lp.map(() => false), drive, style: "drag", linkOf: t });
+      if (startJ) this.junctions.push({ road: link, end: 0, other: startJ.road, at: startJ.at });
+      this.junctions.push({ road: link, end: n - 1, other: track, at });
+      t.road = track;
+      t.linkRoad = link;
     }
 
     // Places where two roads cross (e.g. an avenue across a main street).

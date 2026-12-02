@@ -894,7 +894,7 @@ async function start() {
       // there, and your best medal; a speed trap your best speed.)
       const best = p.strip ? [race.bestText(p.strip), race.brakeText(p.strip)].filter(Boolean).join(" · ") : p.street ? street.bestText(p.street) : p.trap ? speedTraps.bestText(p.trap) : "";
       const medal = p.strip || p.street ? settings.races[(p.strip ?? p.street).id]?.medal : null;
-      const what = p.street ? `Street race, ${(p.street.length / 1000).toFixed(1)} km · ` : "";
+      const what = p.street ? `${p.street.id.startsWith("track-") ? "Race track" : "Street race"}, ${(p.street.length / 1000).toFixed(1)} km · ` : "";
       button(list, `${p.name}<small>${what}${km < 1 ? "Under 1 km away" : `${km.toFixed(1)} km away`}${best ? ` · ${best}` : ""}${medal ? `<i class="medal-dot ${medal}"></i>` : ""}</small>`, () => {
         pickDestination(p.x, p.z, p.station?.name ?? p.strip?.name ?? p.name, p.station ?? null);
         bigmap.centreOn(p.x, p.z);
