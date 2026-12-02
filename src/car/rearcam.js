@@ -7,8 +7,11 @@ import { satnavDesign } from "./satnav.js";
 // edge-to-edge picture in a Tesla, a small wide-angle one framed in the
 // maker's colour in a supercar, gold lines in a luxury car, a tall wide view
 // in an off-roader, and in a car older than cameras a cheap stuck-on one,
-// small, grainy and a little green. Each model then gets its own touches
-// (frame size, which side the sensor picture is, a shade), so no two match.
+// small, grainy and a little green. Within a kind, each make has its own
+// way of doing it (line colours, whether they bend, the words, the sensor
+// picture, the frame tinted with its colour), and each model its own
+// touches (frame size, line width, which side the sensor picture is), so no
+// two vehicles have quite the same one.
 //
 // For each kind:
 //   width: the frame's width (px, at most 40% of the screen); aspect: its
@@ -71,24 +74,86 @@ function kindOf(entry) {
   return "everyday";
 }
 
+// A colour part way (t) towards another, both "#rrggbb".
+function mix(a, b, t) {
+  const pa = parseInt(a.slice(1), 16);
+  const pb = parseInt(b.slice(1), 16);
+  const ch = (n, s) => (n >> s) & 255;
+  const c = [16, 8, 0].map((s) => Math.round(ch(pa, s) + (ch(pb, s) - ch(pa, s)) * t));
+  return `#${((1 << 24) | (c[0] << 16) | (c[1] << 8) | c[2]).toString(16).slice(1)}`;
+}
+
+// What a make may choose within a kind (picked by the make), and the words
+// a model may have on its picture (picked by the model).
+const PALETTES = [
+  [RED, AMBER, AMBER],
+  [RED, AMBER, GREEN],
+  [RED, WHITE, WHITE],
+];
+const STRIPS = ["Check surroundings for safety", "Check surroundings directly", "Always check around the vehicle"];
+const LABELS = {
+  everyday: [null, "R", "REAR CAMERA"],
+  early: ["REAR", "REAR VIEW", null],
+  german: [null, "R"],
+  tesla: [null],
+  super: ["R"],
+  luxury: ["REAR VIEW", "REVERSE"],
+  rugged: ["REAR · WIDE", "WIDE VIEW", "REAR"],
+  aftermarket: ["CAM1", "CAM 2", "AV1", "REAR CAM"],
+};
+// The everyday makes, each its own way (the plain cars are picked as above):
+// line colours, whether they bend, the sensor picture, the words along the
+// bottom, and its colour (for those the sat nav has none of its own for).
+const EVERYDAY = {
+  Renault: { lines: [RED, AMBER, AMBER], bend: true, sensor: "arcs", strip: 0, colour: "#ffcc33" },
+  Vauxhall: { lines: [RED, AMBER, GREEN], bend: false, sensor: "bars", strip: 1, colour: "#e2231a" },
+  Mini: { lines: [RED, WHITE, WHITE], bend: true, sensor: "arcs", strip: 2 },
+  Nissan: { lines: [RED, AMBER, AMBER], bend: false, sensor: "bars", strip: 0 },
+  Chevrolet: { lines: [RED, AMBER, GREEN], bend: true, sensor: "arcs", strip: 2 },
+  Dodge: { lines: [RED, WHITE, WHITE], bend: false, sensor: "bars", strip: 1 },
+};
+// The stuck-on kind's picture: greenish, bluish or yellowish.
+const TINTS = [
+  [0.82, 1.05, 0.82],
+  [0.86, 0.93, 1.08],
+  [1.06, 0.98, 0.82],
+];
+
 export function rearcamDesign(entry) {
   const id = entry?.id ?? "car";
-  const h = hash(`rear:${id}`);
+  const h = hash(`rear:${id}`); // (this model)
+  const mh = hash(`make:${entry?.brand ?? id}`); // (its make)
   const kind = kindOf(entry);
   const K = KINDS[kind];
   // The maker's colour (the same as its sat nav's).
-  const accent = satnavDesign(entry).accent;
-  const service = satnavDesign(entry).label;
-  return {
-    kind,
-    ...K,
-    accent,
-    // (Each model a little different: a touch wider or narrower, the sensor
-    // picture on one side or the other.)
-    width: Math.round(K.width * (0.92 + ((h >>> 3) % 5) * 0.04)),
-    frameColour: K.frameColour ?? accent,
-    lines: K.lines.map((c) => c ?? accent),
-    sensorLeft: (h & 1) === 1,
-    label: kind === "fleet" ? (service ?? "REAR") : (K.label ?? null),
-  };
+  const nav = satnavDesign(entry);
+  const own = kind === "everyday" ? EVERYDAY[entry?.brand] : null;
+  const accent = own?.colour ?? nav.accent;
+  const d = { kind, ...K, accent };
+  // The make's way of doing it.
+  if (kind === "everyday" || kind === "early" || kind === "fleet") {
+    d.lines = PALETTES[mh % 3];
+    d.sensor = ["bars", "arcs"][(mh >>> 6) & 1];
+  }
+  if (kind === "everyday") {
+    d.bend = ((mh >>> 2) & 1) === 1;
+    d.strip = STRIPS[(mh >>> 3) % 3];
+    if (own) Object.assign(d, { lines: own.lines, bend: own.bend, sensor: own.sensor, strip: STRIPS[own.strip] });
+  }
+  if (kind === "rugged") d.sensor = ["bars", "arcs"][(mh >>> 6) & 1];
+  if (kind === "german") d.lines = [RED, mix(WHITE, accent, 0.35), mix(WHITE, accent, 0.35)];
+  if (kind === "tesla") d.lines = [accent, accent, mix(accent, WHITE, 0.45)];
+  if (kind === "aftermarket") {
+    d.tint = TINTS[(h >>> 7) % 3];
+    d.dashed = ((h >>> 11) & 1) === 0;
+  }
+  // The model's touches.
+  const labels = LABELS[kind];
+  d.label = kind === "fleet" ? (nav.label ?? "REAR") : labels ? labels[(h >>> 5) % labels.length] : (K.label ?? null);
+  d.width = Math.round(K.width * (0.92 + ((h >>> 3) % 5) * 0.04));
+  d.lineWidth = +(K.lineWidth * [0.85, 1, 1.15][(h >>> 13) % 3]).toFixed(3);
+  d.sensorLeft = (h & 1) === 1;
+  d.frameColour = K.frameColour ? mix(K.frameColour, accent, 0.22) : accent;
+  d.lines = d.lines.map((c) => c ?? accent);
+  return d;
 }
