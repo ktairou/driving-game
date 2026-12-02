@@ -1460,7 +1460,15 @@
         "tail": "\\|auto_9\\|"
       },
       "colours": {
-        "\\|Color_M01\\|": "#a7abb0"
+        "\\|Color_M01\\|": "#a7abb0",
+        "\\|auto_5\\|": "#121212",
+        "\\|auto_2\\|": "#a4a7ab",
+        "\\|auto_10\\|": "#1b1c1e",
+        "\\|auto_11\\|": "#252628",
+        "\\|Color_M08\\|": "#1b1c1e",
+        "\\|auto_1\\|": "#1b1c1e",
+        "\\|auto_3\\|": "#1b1c1e",
+        "\\|Color_B07_1\\|": "#b3161b"
       },
       "flip": true
     },
@@ -1493,7 +1501,17 @@
         "drop": "\\|invis\\|"
       },
       "colours": {
-        "\\|corsa_paint\\|": "#f4f4f1"
+        "\\|corsa_paint\\|": "#f4f4f1",
+        "\\|tire_01a\\|": "#121212",
+        "\\|corsa_silver_rough": "#b4b7bb",
+        "\\|corsa_(interior_leather|leather_black|carpet|stitches|seatbelt|speaker|gauges_analog|needle|steersymbs|bootscreen|intsymbs)\\|": "#252628",
+        "\\|corsa_mechanical_covet\\|": "#1b1c1e",
+        "\\|corsa_perfo\\|": "#101011",
+        "\\|corsa_main\\|": "#1b1c1e",
+        "\\|ibishu_engine\\|": "#3a3b3d",
+        "\\|corsa_(red|reflector_red|runbrake|brake|darkred)\\|": "#b3161b",
+        "\\|corsa_(yellow|signal_[A-Z_a-z]+)\\|": "#ff9a1a",
+        "\\|corsa_(screw|doortags)\\|": "#1b1c1e"
       },
       "stackedWheel": {
         "keep": "/corsa_wheel_vaux2/|/corsa_tire/",
@@ -1550,7 +1568,8 @@
       },
       "colours": {
         "^body-material\\|": "#111214",
-        "^wire_227152152-material\\|": "#ececec"
+        "^wire_227152152-material\\|": "#ececec",
+        "^interior-material\\|": "#3a3b3e"
       },
       "parts": {
         "tail": "^red-material\\|"
@@ -1590,7 +1609,16 @@
       },
       "colours": {
         "Paint-material": "#e6dcc3",
-        "plastikaroof": "#141414"
+        "plastikaroof": "#141414",
+        "\\|jant\\.0\\|": "#121212",
+        "\\|plastika\\|": "#1b1c1e",
+        "^red-material\\|": "#a4a7ab",
+        "\\|m8_redgrey\\|": "#b3161b",
+        "\\|crv_plastic\\|": "#252628",
+        "\\|dash\\|": "#252628",
+        "\\|dashboard\\.3\\|": "#252628",
+        "\\|captur_(taillight|chmsl|brakelight_[RL]|rearfoglight)\\|": "#b3161b",
+        "\\|captur_signal_[RL]\\|": "#ff9a1a"
       },
       "stackedWheel": {
         "keep": "/captur_wheels/|/jant\\.001/",

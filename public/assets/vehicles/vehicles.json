@@ -1899,8 +1899,8 @@
    1.48,
    2.18
   ],
-  "tris": 39075,
-  "lodTris": 7501,
+  "tris": 39093,
+  "lodTris": 7500,
   "trisBefore": 687854,
   "textureMB": 0,
   "lodTextureMB": 0,
@@ -1959,12 +1959,12 @@
    1.6,
    2.17
   ],
-  "tris": 38990,
-  "lodTris": 7444,
+  "tris": 38451,
+  "lodTris": 7435,
   "trisBefore": 632324,
   "textureMB": 0,
   "lodTextureMB": 0,
-  "tailLamps": 3,
+  "tailLamps": 4,
   "flip": false,
   "wheelbase": 2.59,
   "wheelRadius": 0.309
