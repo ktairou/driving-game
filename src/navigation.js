@@ -265,6 +265,19 @@ export class AutoDriver {
     return Infinity;
   }
 
+  // Is a parked car out in the road (one left there), not at the kerb in a
+  // parking space? Kerbside spaces are outside the lanes: never in our way,
+  // never gone round. (Worked out once: parked cars don't move.)
+  _inRoad(c) {
+    if (c._inRoad === undefined) {
+      const nr = this.world.network.nearest(c.x, c.z, c.y);
+      const [rx, rz] = nr.road.points[nr.index];
+      const [tx, tz] = nr.road.tangents[nr.index];
+      c._inRoad = Math.abs((c.x - rx) * tz - (c.z - rz) * tx) < LANE_OFFSET + 1.1;
+    }
+    return c._inRoad;
+  }
+
   // Is there a parked car in our lane just ahead that we should go round
   // (and nothing coming the other way)? Keeps going round it until it's
   // well behind.
@@ -277,21 +290,29 @@ export class AutoDriver {
       const rz = c.z - v.z;
       return { along: rx * fx + rz * fz, side: rx * fz - rz * fx };
     };
+    // (Something coming the other way in the road ahead of us.)
+    const oncoming = (ahead, wide) =>
+      traffic.cars.some((o) => {
+        if (!o.moving || Math.sin(o.yaw) * fx + Math.cos(o.yaw) * fz > -0.5) return false;
+        const r = rel(o);
+        return r.along > -5 && r.along < ahead && Math.abs(r.side) < wide;
+      });
     if (this.passCar) {
       if (!traffic.cars.includes(this.passCar) || rel(this.passCar).along < -9) this.passCar = null;
+      // One coming the other way before we've really started: back into our
+      // lane behind it, and let that one by.
+      else if (rel(this.passCar).along > 6 && oncoming(35, 4)) this.passCar = null;
       else return true;
     }
     for (const c of traffic.cars) {
-      if (c.moving) continue;
+      if (c.moving || !this._inRoad(c)) continue;
       const { along, side } = rel(c);
-      if (along < 4 || along > 28 || Math.abs(side) > 1.6) continue;
-      const oncoming = traffic.cars.some((o) => {
-        if (!o.moving || Math.sin(o.yaw) * fx + Math.cos(o.yaw) * fz > -0.5) return false;
-        const r = rel(o);
-        return r.along > -5 && r.along < 80 && Math.abs(r.side) < 7;
-      });
-      if (!oncoming) this.passCar = c;
-      return !oncoming;
+      // (In our way: the same room as in drive().)
+      const room = v.hitRadius + (c.type?.halfWidth ?? 1) * 0.95;
+      if (along < 1.5 || along > 28 || Math.abs(side) >= room) continue;
+      const coming = oncoming(120, 7);
+      if (!coming) this.passCar = c;
+      return !coming;
     }
     return false;
   }
@@ -337,6 +358,54 @@ export class AutoDriver {
       this.phaseFrom = { x: v.x, z: v.z, still: 0 };
     }
     return { steer: 0, steerAngle: -side * FULL_LOCK, throttle: 0, brake: 0, reverse: v.forwardSpeed > -2.5 ? 0.6 : 0, handbrake: false, steerAnalog: true };
+  }
+
+  // A car coming the other way, stopped or creeping, with us in its way by its own rule
+  // (traffic.js: within 1.8 m of its line, ahead of it): it's waiting for us.
+  _waitingFor(v, traffic) {
+    if (!traffic) return null;
+    const fx = Math.sin(v.heading);
+    const fz = Math.cos(v.heading);
+    for (const c of traffic.cars) {
+      if (!c.moving || c.racing || c.rescue || c.speed > 1.5 || Math.abs(c.y - v.y) > 3) continue;
+      const cfx = Math.sin(c.yaw);
+      const cfz = Math.cos(c.yaw);
+      if (cfx * fx + cfz * fz > -0.3) continue;
+      const rx = v.x - c.x;
+      const rz = v.z - c.z;
+      const along = rx * cfx + rz * cfz;
+      if (along > 0 && along < 14 && Math.abs(rx * cfz - rz * cfx) < 2.2) return c;
+    }
+    return null;
+  }
+
+  // Letting a car that's waiting for us go by: straight back out of its way
+  // (a few metres at most), then wait for it to pass (a while at most).
+  _yield(v, dt, traffic) {
+    this.modeTime += dt;
+    if (!this.phaseFrom) this.phaseFrom = { x: v.x, z: v.z };
+    const c = this.yieldCar;
+    const there = c && traffic?.cars.includes(c);
+    let inItsWay = false;
+    let gone = !there;
+    if (there) {
+      const cfx = Math.sin(c.yaw);
+      const cfz = Math.cos(c.yaw);
+      const rx = v.x - c.x;
+      const rz = v.z - c.z;
+      const along = rx * cfx + rz * cfz;
+      inItsWay = along > 0 && along < 16 && Math.abs(rx * cfz - rz * cfx) < 2.4;
+      gone = along < -3 || Math.hypot(rx, rz) > 25;
+    }
+    const moved = Math.hypot(v.x - this.phaseFrom.x, v.z - this.phaseFrom.z);
+    if (inItsWay && moved < 7 && this.modeTime < 5 && this.clearance(v, -1, 2, traffic) > 0.5) {
+      return { steer: 0, steerAngle: 0, throttle: 0, brake: 0, reverse: v.forwardSpeed > -2 ? 0.5 : 0, handbrake: false, steerAnalog: true };
+    }
+    if (!gone && this.modeTime < 12) return HOLD;
+    this.mode = "drive";
+    this.yieldCar = null;
+    this.stuck = 0;
+    return HOLD;
   }
 
   // Backs away from whatever we ran into, swinging the nose towards the road.
@@ -415,6 +484,21 @@ export class AutoDriver {
     this.lastImpact = v.impact;
     if (this.mode === "unstick") return this._unstick(v, err, dt, traffic);
     if (this.mode === "turn") return this._turn(v, err, dt, traffic);
+    if (this.mode === "yield") return this._yield(v, dt, traffic);
+    // A car coming the other way that has stopped for us (we're in its way,
+    // pulling out of a junction or going round something, say): back out of
+    // its way and let it by, or the two of us would wait for each other.
+    const waiting = speed < 1 ? this._waitingFor(v, traffic) : null;
+    this.waitedOn = waiting ? (this.waitedOn ?? 0) + dt : 0;
+    if (this.waitedOn > 1) {
+      this.mode = "yield";
+      this.yieldCar = waiting;
+      this.modeTime = 0;
+      this.phaseFrom = null;
+      this.waitedOn = 0;
+      this.passCar = null;
+      return HOLD;
+    }
     // Pointing the wrong way (say, parked facing the other way): turn round
     // in the road rather than trying to swing round in one go.
     if (Math.abs(err) > 1.75 && speed < 4) {
@@ -448,8 +532,13 @@ export class AutoDriver {
     }
     const redStop = this.lights ? this.lights.stopAhead(v.x, v.z, v.heading, speed) : Infinity;
     if (redStop < 75) target = Math.min(target, Math.max(0, (redStop - 1) * 0.55));
-    // Don't run into a car going the same way in front. (Cars crossing or
-    // coming the other way are ignored, or two drivers could wait for each other.)
+    // Don't run into a car going the same way in front (or parked in our way).
+    // (Cars crossing or coming the other way are ignored, or two drivers
+    // could wait for each other.) It's in the way unless there's room to go
+    // by it without the two touching. One we're going
+    // round slows us to a crawl until we've moved over far enough (too close
+    // to it to get round: back up a little and try again).
+    let backUp = false;
     if (traffic) {
       const fx = Math.sin(v.heading);
       const fz = Math.cos(v.heading);
@@ -457,15 +546,33 @@ export class AutoDriver {
         const rx = c.x - v.x;
         const rz = c.z - v.z;
         const along = rx * fx + rz * fz;
-        if (c === this.passCar || Math.abs(c.y - v.y) > 3) continue; // going round it, or on another level
+        if (Math.abs(c.y - v.y) > 3 || (!c.moving && !this._inRoad(c))) continue; // (on another level, or parked at the kerb)
+        const side = Math.abs(rx * fz - rz * fx);
+        // (Nearer than the two bump circles side by side: vehicle.js hitRadius, traffic.js colliders().)
+        const room = v.hitRadius + (c.type?.halfWidth ?? 1) * 0.95;
+        if (c === this.passCar) {
+          if (side < room && along > 0) {
+            if (along > 3) target = Math.min(target, 2.5);
+            else backUp = true;
+          }
+          continue;
+        }
         const sameWay = !c.moving || Math.sin(c.yaw) * fx + Math.cos(c.yaw) * fz > 0.5;
         // (Further ahead the faster we go, and never faster than we could stop from.)
         const look = Math.max(30, 16 + speed * 3);
-        if (sameWay && along > 0 && along < look && Math.abs(rx * fz - rz * fx) < 1.5) {
-          target = Math.min(target, Math.sqrt(2 * 5 * Math.max(0, along - 8)));
-          if (along < 30) target = Math.min(target, Math.max(0, (along - 8) * 0.7));
+        if (sameWay && along > 0 && along < look && side < room) {
+          // (Further back from one that's parked: room to pull out round it.)
+          const stopAt = c.moving ? 8 : 12;
+          target = Math.min(target, Math.sqrt(2 * 5 * Math.max(0, along - stopAt)));
+          if (along < 30) target = Math.min(target, Math.max(0, (along - stopAt) * 0.7));
         }
       }
+    }
+    if (backUp && speed < 1.5) {
+      this.mode = "unstick";
+      this.modeTime = 0;
+      this.phaseFrom = null;
+      return HOLD;
     }
     // Anything about to cross our path (at a junction, say): give way.
     if (traffic && speed > 0.5) {
