@@ -26,6 +26,7 @@ import { CarFx, fxKind } from "./car/carFx.js";
 import { TyreFx } from "./car/tyres.js";
 import { TrafficLights, speedLimitAt } from "./world/trafficLights.js";
 import { planStations, buildStations, stationApproach } from "./world/stations.js";
+import { planHome, buildHome, atHome } from "./world/home.js";
 import { LandmarkModels } from "./world/landmarkModels.js";
 import { LondonEye } from "./world/londonEye.js";
 import { Fuel, Refuel, pumpSpotAt, NEARLY_EMPTY } from "./fuel.js";
@@ -138,6 +139,8 @@ async function start() {
   const colliders = new Colliders();
   // Fuel stations are planned before the ground is built, so it can be levelled under them.
   const stations = planStations(world);
+  // ...and so is your house's plot.
+  const home = planHome(world);
   // ...and so are the drag strips (levelled, and kept free of trees).
   const strips = planDragStrips(world);
   // ...and the speed traps (no trees on their poles).
@@ -157,6 +160,7 @@ async function start() {
   const town = await buildTown(scene, world, colliders);
   const landmarks = buildLandmarks(scene, world, colliders);
   const stationParts = buildStations(scene, world, colliders, stations);
+  const homeParts = buildHome(scene, world, colliders, home);
   const dragParts = buildDragStrips(scene, world, colliders, strips);
   const trapParts = buildSpeedTraps(scene, world, colliders, traps, townCameras);
   const gateParts = buildStreetRaces(scene, world, colliders, streetRaces);
@@ -192,7 +196,8 @@ async function start() {
   const fuel = new Fuel(settings.fuel);
   fuel.electric = !!carEntry.electric;
   fuel.auto = settings.fuelMode === "auto";
-  vehicle.place(SPAWN.x, SPAWN.z, SPAWN.heading);
+  // You start at home, on the drive, nose to the road.
+  vehicle.place(home.park.x, home.park.z, home.park.heading);
 
   setProgress(0.7, "Filling the roads…");
   const lod = await loadCarLod(scene);
@@ -238,7 +243,7 @@ async function start() {
   chase.update(0, vehicle);
 
   const csm = createShadows(scene, sky.light, chase.camera, preset);
-  for (const m of [...car.shadowMeshes, ...town.casters, ...nature.casters, ...cover.casters, ...road.casters, ...landmarks.casters, ...londonEye.casters, ...traffic.types.map((t) => t.mesh), ...lights.casters, ...stationParts.casters, ...parks.casters, ...flags.casters, ...dragParts.casters, ...trapParts.casters, ...gateParts.casters]) csm.addShadowCaster(m, false);
+  for (const m of [...car.shadowMeshes, ...town.casters, ...nature.casters, ...cover.casters, ...road.casters, ...landmarks.casters, ...londonEye.casters, ...traffic.types.map((t) => t.mesh), ...lights.casters, ...stationParts.casters, ...homeParts.casters, ...parks.casters, ...flags.casters, ...dragParts.casters, ...trapParts.casters, ...gateParts.casters]) csm.addShadowCaster(m, false);
   // Only what's near you is put through the shadow pass. Left to itself it
   // works through every caster on the whole map, for every cascade, every
   // frame: about a third of the frame's time on an iPad's setting. The near
@@ -272,7 +277,7 @@ async function start() {
   }
   // Real landmark models load as you get near them.
   landmarkModels.onLoaded = (meshes) => meshes.forEach((m) => csm.addShadowCaster(m, false));
-  landmarkModels.update(SPAWN.x, SPAWN.z);
+  landmarkModels.update(home.park.x, home.park.z);
   // Tower Bridge is nearly a kilometre long, and the shadow maps draw every
   // caster however far off it is, so each stretch of it casts only while
   // you're near enough for its shadow to show (checked once a second).
@@ -285,7 +290,7 @@ async function start() {
       for (const m of part.meshes) near ? csm.addShadowCaster(m, false) : csm.removeShadowCaster(m, false);
     }
   };
-  castNear(SPAWN.x, SPAWN.z);
+  castNear(home.park.x, home.park.z);
 
 
   // ---------- Camera effects ----------
@@ -865,7 +870,12 @@ async function start() {
   const renderPlaces = () => {
     const box = $("places");
     box.innerHTML = "";
-    button(row(box, "place-quick"), `Nearest fuel station<small>Fill up or charge</small>`, () => {
+    const quick = row(box, "place-quick");
+    button(quick, `Home<small>Your house and garage</small>`, () => {
+      pickDestination(home.roadX, home.roadZ, "Home");
+      bigmap.centreOn(home.x, home.z);
+    });
+    button(quick, `Nearest fuel station<small>Fill up or charge</small>`, () => {
       const s = nearestStation();
       if (!s) return;
       pickDestination(s.x, s.z, s.name, s);
@@ -1102,6 +1112,8 @@ async function start() {
     garagePanel.hidden = false;
   });
   $("btn-garage-close").addEventListener("click", () => (garagePanel.hidden = true));
+  // At home, stopped on the drive: the garage opens from there too.
+  $("btn-home").addEventListener("click", () => $("btn-garage").click());
 
   // ---------- Settings panel ----------
   const panel = $("settings");
@@ -1543,6 +1555,8 @@ async function start() {
     if (!fuelBtn.hidden) fuelBtn.textContent = fuel.electric ? "Charge" : "Fill up";
     // Out of fuel: the Call for help card (not at a pump, where Fill up shows instead).
     rescue.hud(fuel.empty && mode !== "fuel" && fuelBtn.hidden);
+    // At home on the drive, stopped: Open garage.
+    $("btn-home").hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && atHome(home, vehicle.x, vehicle.z));
     // The London Eye: Ride (on foot by its platform) / Get off (aboard).
     const rideBtn = $("btn-ride");
     const canRide = mode === "foot" && (!!londonEye.ride || londonEye.canBoard(people.player.x, people.player.z));
@@ -1584,7 +1598,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, get edgeBlur() { return edgeBlur; } };
   }
 }
 

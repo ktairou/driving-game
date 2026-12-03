@@ -328,6 +328,10 @@ export const STREET_RACES = [
   { id: "track-egypt-3", name: "Desert Circuit · 3 laps", island: "egypt", x: 151.27, z: -2368.53, heading: 1.5609, start: [121.27, -2368.55], via: [[241.58, -2245.07], [44.86, -2196.22], [121.27, -2368.55], [241.58, -2245.07], [44.86, -2196.22], [121.27, -2368.55], [241.58, -2245.07], [44.86, -2196.22]], finish: [159.27, -2368.43], runout: [319.32, -2331.67], length: 2990 },
 ];
 
+// Your house (world/home.js): the road and the sample along it that its plot
+// stands beside. Found by home.js searchHome and frozen here.
+export const HOME = { road: "britainNorthHills", index: 236 };
+
 // Race tracks: a closed loop of road of its own (`points`, in world
 // coordinates, joined up end to start) with a short `link` from a public road
 // to it. No traffic drives on them. Places found by tools/plan-track.mjs
