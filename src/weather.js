@@ -242,7 +242,8 @@ export class Weather {
     if (vehicle) vehicle.gripScale = c.grip;
 
     for (const [p, amount] of [[this.rain, c.rain], [this.snow, c.flakes]]) {
-      const on = amount > 0.03;
+      // (Not indoors: main.js sets `indoors` while you're inside your house.)
+      const on = amount > 0.03 && !this.indoors;
       p.mesh.setEnabled(on);
       if (!on) continue;
       p.material.setVector3("cameraPos", camera.globalPosition);

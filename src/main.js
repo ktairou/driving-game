@@ -161,6 +161,8 @@ async function start() {
   const landmarks = buildLandmarks(scene, world, colliders);
   const stationParts = buildStations(scene, world, colliders, stations);
   const homeParts = buildHome(scene, world, colliders, home);
+  // (The rooms are lit by their own lamp, never the sun.)
+  home.parts = homeParts;
   const dragParts = buildDragStrips(scene, world, colliders, strips);
   const trapParts = buildSpeedTraps(scene, world, colliders, traps, townCameras);
   const gateParts = buildStreetRaces(scene, world, colliders, streetRaces);
@@ -242,6 +244,7 @@ async function start() {
   scene.activeCamera = chase.camera;
   chase.update(0, vehicle);
 
+  sky.light.excludedMeshes.push(...homeParts.inside.meshes);
   const csm = createShadows(scene, sky.light, chase.camera, preset);
   for (const m of [...car.shadowMeshes, ...town.casters, ...nature.casters, ...cover.casters, ...road.casters, ...landmarks.casters, ...londonEye.casters, ...traffic.types.map((t) => t.mesh), ...lights.casters, ...stationParts.casters, ...homeParts.casters, ...parks.casters, ...flags.casters, ...dragParts.casters, ...trapParts.casters, ...gateParts.casters]) csm.addShadowCaster(m, false);
   // Only what's near you is put through the shadow pass. Left to itself it
@@ -655,6 +658,10 @@ async function start() {
   const setMode = (m) => {
     // (Whisked off somewhere while riding the London Eye: you're off it.)
     if (londonEye.ride && m !== "foot") londonEye.leave();
+    if (homeParts.inside.on && m !== "foot") {
+      homeParts.inside.leave();
+      weather.indoors = false;
+    }
     mode = m;
     const foot = m === "foot";
     input.footMode = foot;
@@ -738,6 +745,29 @@ async function start() {
     chase._first = true;
     eyeYaw = Math.PI;
   };
+  // Your house: in through the front door (on foot, on the porch) and out again.
+  const leaveHouse = () => {
+    homeParts.inside.leave();
+    weather.indoors = false;
+    const p = people.player;
+    p.x = homeParts.door.x;
+    p.z = homeParts.door.z;
+    p.y = world.getHeight(p.x, p.z);
+    p.heading = homeParts.door.heading;
+    p.hidden = false;
+    chase.footYaw = p.heading;
+    chase._first = true;
+  };
+  $("btn-house").addEventListener("click", () => {
+    if (mode !== "foot" || londonEye.ride) return;
+    if (homeParts.inside.on) leaveHouse();
+    else if (homeParts.nearDoor(people.player.x, people.player.z)) {
+      homeParts.inside.enter();
+      weather.indoors = true;
+      people.player.hidden = true;
+      toast("Push the stick to walk, sideways to turn");
+    }
+  });
   $("btn-ride").addEventListener("click", () => {
     if (mode !== "foot") return;
     if (londonEye.ride) leaveEye();
@@ -1257,6 +1287,7 @@ async function start() {
     }
   };
 
+  let homeDusk = -1;
   const launchBtn = $("btn-launch");
   let shownCharge = 0;
 
@@ -1319,7 +1350,11 @@ async function start() {
       const fx = Math.sin(vehicle.heading);
       const fz = Math.cos(vehicle.heading);
       const own = vehicle.hitOffsets.map((o) => ({ x: vehicle.x + fx * o, z: vehicle.z + fz * o, r: vehicle.hitRadius + 0.2 }));
-      if (londonEye.ride) {
+      if (homeParts.inside.on) {
+        // Indoors at home: the stick walks you about the room.
+        homeParts.inside.walk(dt, input.stick.x, input.stick.y);
+        nearbyCar = null;
+      } else if (londonEye.ride) {
         // Riding the London Eye: the stick looks around; once round, you're let off.
         eyeYaw += input.stick.x * 1.6 * dt;
         eyePitch = Math.max(-1.1, Math.min(0.5, eyePitch - input.stick.y * 1.1 * dt));
@@ -1383,6 +1418,13 @@ async function start() {
     daynight.update(dt);
     damage.update(dt, vehicle, daynight.night);
     nightLights.update(daynight.night, braking, me, traffic.cars);
+    // Your house's windows and lamps come on at dusk.
+    const dusk = Math.min(1, Math.max(0, (daynight.night - 0.2) / 0.35));
+    if (Math.abs(dusk - homeDusk) > 0.01) {
+      homeDusk = dusk;
+      homeParts.glass.emissiveColor.set(1.5 * dusk, 1.1 * dusk, 0.55 * dusk);
+      homeParts.lamp.emissiveColor.set(2.2 * dusk, 1.8 * dusk, 1.1 * dusk);
+    }
     londonEye.update(me.x, me.z);
     landmarkTimer -= dt;
     if (landmarkTimer <= 0) {
@@ -1471,7 +1513,16 @@ async function start() {
     else if (finishShow.filming) finishShow.film(dt);
     else if (mode === "drive") chase.update(dt, vehicle);
     else if (mode === "fuel") refuel.camera(chase.camera);
-    else if (londonEye.ride) {
+    else if (homeParts.inside.on) {
+      // Through your own eyes, indoors.
+      const cam = chase.camera;
+      const { eye, ahead } = homeParts.inside.view();
+      cam.minZ = 0.05;
+      cam.fov = 1.15;
+      cam.position.set(...eye);
+      eyeTarget.set(...ahead);
+      cam.setTarget(eyeTarget);
+    } else if (londonEye.ride) {
       // From inside your pod.
       const cam = chase.camera;
       const [ex, ey, ez] = londonEye.rideEye();
@@ -1555,6 +1606,11 @@ async function start() {
     if (!fuelBtn.hidden) fuelBtn.textContent = fuel.electric ? "Charge" : "Fill up";
     // Out of fuel: the Call for help card (not at a pump, where Fill up shows instead).
     rescue.hud(fuel.empty && mode !== "fuel" && fuelBtn.hidden);
+    // At your front door: Go inside; indoors by the door: Go outside.
+    const houseBtn = $("btn-house");
+    const canHouse = mode === "foot" && !londonEye.ride && (homeParts.inside.on || homeParts.nearDoor(people.player.x, people.player.z));
+    houseBtn.hidden = !canHouse;
+    if (canHouse) houseBtn.textContent = homeParts.inside.on ? "Go outside" : "Go inside";
     // At home on the drive, stopped: Open garage.
     $("btn-home").hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && atHome(home, vehicle.x, vehicle.z));
     // The London Eye: Ride (on foot by its platform) / Get off (aboard).
