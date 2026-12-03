@@ -330,7 +330,7 @@ export const STREET_RACES = [
 
 // Your house (world/home.js): the road and the sample along it that its plot
 // stands beside. Found by home.js searchHome and frozen here.
-export const HOME = { road: "britainNorthHills", index: 236 };
+export const HOME = { road: "britainNorthHills", index: 302 };
 
 // Race tracks: a closed loop of road of its own (`points`, in world
 // coordinates, joined up end to start) with a short `link` from a public road

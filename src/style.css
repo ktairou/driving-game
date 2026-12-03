@@ -455,6 +455,29 @@ button {
   }
 }
 
+/* Indoors at home: a short column of buttons for what you can do here. */
+.house-actions {
+  position: absolute;
+  left: 50%;
+  bottom: calc(92px + var(--safe-b));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 10px;
+  align-items: center;
+}
+
+.house-actions button {
+  padding: 12px 26px;
+  border-radius: 999px;
+  background: #f3f5f7;
+  color: #11161d;
+  font-weight: 700;
+  font-size: 16px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+}
+
 .fuel-action {
   bottom: calc(150px + var(--safe-b));
 }

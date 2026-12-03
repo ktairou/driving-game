@@ -759,15 +759,46 @@ async function start() {
     chase._first = true;
   };
   $("btn-house").addEventListener("click", () => {
-    if (mode !== "foot" || londonEye.ride) return;
-    if (homeParts.inside.on) leaveHouse();
-    else if (homeParts.nearDoor(people.player.x, people.player.z)) {
+    if (mode !== "foot" || londonEye.ride || homeParts.inside.on) return;
+    if (homeParts.nearDoor(people.player.x, people.player.z)) {
       homeParts.inside.enter();
       weather.indoors = true;
       people.player.hidden = true;
       toast("Push the stick to walk, sideways to turn");
     }
   });
+  // Indoors: the buttons for what you can do where you stand (sit, lie down,
+  // the TV, the stairs...). Some need the rest of the game: going out, the
+  // garage, and sleeping, which moves the clock on to seven in the morning.
+  let houseShown = "";
+  const houseAct = (id) => {
+    const did = homeParts.inside.act(id);
+    if (did === "outside") leaveHouse();
+    else if (did === "garage") $("btn-garage").click();
+    else if (did === "sleep") {
+      daynight.hour = 7;
+      daynight.update(0);
+      settings.hour = daynight.hour;
+      saveSettings(settings);
+      homeParts.inside.act("stand");
+      toast("Good morning. It's seven o'clock");
+    } else if (did?.toast) toast(did.toast);
+  };
+  const houseHud = () => {
+    const box = $("house-actions");
+    const acts = mode === "foot" && homeParts.inside.on ? homeParts.inside.actions() : [];
+    const key = acts.map((a) => `${a.id}|${a.label}`).join(";");
+    if (key === houseShown) return;
+    houseShown = key;
+    box.hidden = !acts.length;
+    box.innerHTML = "";
+    for (const a of acts) {
+      const b = document.createElement("button");
+      b.textContent = a.label;
+      b.addEventListener("click", () => houseAct(a.id));
+      box.appendChild(b);
+    }
+  };
   $("btn-ride").addEventListener("click", () => {
     if (mode !== "foot") return;
     if (londonEye.ride) leaveEye();
@@ -1352,7 +1383,7 @@ async function start() {
       const own = vehicle.hitOffsets.map((o) => ({ x: vehicle.x + fx * o, z: vehicle.z + fz * o, r: vehicle.hitRadius + 0.2 }));
       if (homeParts.inside.on) {
         // Indoors at home: the stick walks you about the room.
-        homeParts.inside.walk(dt, input.stick.x, input.stick.y);
+        homeParts.inside.update(dt, input.stick.x, input.stick.y);
         nearbyCar = null;
       } else if (londonEye.ride) {
         // Riding the London Eye: the stick looks around; once round, you're let off.
@@ -1424,6 +1455,7 @@ async function start() {
       homeDusk = dusk;
       homeParts.glass.emissiveColor.set(1.5 * dusk, 1.1 * dusk, 0.55 * dusk);
       homeParts.lamp.emissiveColor.set(2.2 * dusk, 1.8 * dusk, 1.1 * dusk);
+      homeParts.inside.setNight(dusk);
     }
     londonEye.update(me.x, me.z);
     landmarkTimer -= dt;
@@ -1608,9 +1640,8 @@ async function start() {
     rescue.hud(fuel.empty && mode !== "fuel" && fuelBtn.hidden);
     // At your front door: Go inside; indoors by the door: Go outside.
     const houseBtn = $("btn-house");
-    const canHouse = mode === "foot" && !londonEye.ride && (homeParts.inside.on || homeParts.nearDoor(people.player.x, people.player.z));
-    houseBtn.hidden = !canHouse;
-    if (canHouse) houseBtn.textContent = homeParts.inside.on ? "Go outside" : "Go inside";
+    houseBtn.hidden = !(mode === "foot" && !londonEye.ride && !homeParts.inside.on && homeParts.nearDoor(people.player.x, people.player.z));
+    houseHud();
     // At home on the drive, stopped: Open garage.
     $("btn-home").hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && atHome(home, vehicle.x, vehicle.z));
     // The London Eye: Ride (on foot by its platform) / Get off (aboard).
