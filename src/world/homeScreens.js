@@ -4,8 +4,8 @@ import { driveLog } from "../drives.js";
 // The screens in your house: the TVs (living room, main bedroom, cinema),
 // the running machine's display, the study's computer and the bedroom's
 // laptop. Each has its own picture, drawn in code, and the TVs each have their
-// own channels, one of them "My drives": your last drives played back as a
-// moving map. A screen is only redrawn while you're in its room.
+// own channels, one of them "My drives": your last drives played back, your
+// car driving them again in 3D (replay.js; a moving map if that's missing). A screen is only redrawn while you're in its room.
 //
 // Most channels are drawn in a 256 x 144 picture (on the cinema's wide screen
 // that sits in the middle, black either side, like a film); "wide" ones fill
@@ -13,6 +13,12 @@ import { driveLog } from "../drives.js";
 
 const DESIGN_W = 256;
 const DESIGN_H = 144;
+
+// "My drives" in 3D (replay.js), set by main.js; without it, the moving map.
+let replay = null;
+export function setReplay(r) {
+  replay = r;
+}
 
 // ---- Channels ----
 
@@ -529,6 +535,10 @@ export function makeScreen(scene, name, W, H, channels, roads, always = false) {
   const scr = {
     name,
     mat,
+    width: W,
+    height: H,
+    planes: [], // the meshes showing it (homeInside.js), for the 3D replay to take over
+    rp: null, // where the 3D replay is up to: { i: which drive, t: seconds in }
     channels,
     channel: 0,
     on: always,
@@ -567,6 +577,8 @@ export function makeScreen(scene, name, W, H, channels, roads, always = false) {
     tick(dt) {
       if (!scr.on) return;
       scr.t += dt;
+      // (My drives: your car driving them again, in 3D, while there are any.)
+      if (channels[scr.channel] === "My drives" && replay?.play(scr, dt)) return;
       if ((scr.due -= dt) <= 0) {
         scr.due = CHANNELS[channels[scr.channel]][2];
         scr.draw();
@@ -584,6 +596,13 @@ export function makeScreen(scene, name, W, H, channels, roads, always = false) {
     },
     get channelName() {
       return channels[scr.channel];
+    },
+    // On My drives with more than one drive: skip to the next.
+    get canSkipDrive() {
+      return !!replay && channels[scr.channel] === "My drives" && driveLog.list().length > 1;
+    },
+    nextDrive() {
+      replay?.next(scr);
     },
   };
   scr.draw();

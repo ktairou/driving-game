@@ -6,6 +6,8 @@ import { setupSky, createShadows } from "./sky.js";
 import { World } from "./world/world.js";
 import { Colliders } from "./world/colliders.js";
 import { driveLog } from "./drives.js";
+import { DriveReplay } from "./replay.js";
+import { setReplay } from "./world/homeScreens.js";
 import { buildTerrain, weatherFx } from "./world/terrain.js";
 import { buildRoad } from "./world/road.js";
 import { planRoadworks } from "./world/roadworks.js";
@@ -198,6 +200,10 @@ async function start() {
   applyPaint(car, paint);
   const vehicle = new Vehicle(car, world, colliders, carEntry.spec);
   const damage = new CarDamage(scene, car);
+  // "My drives" on the TVs at home: your car driving them again, in 3D.
+  const replay = new DriveReplay(scene, world);
+  replay.setCar(car);
+  setReplay(replay);
   vehicle.onImpact = (hit) => damage.hit(hit);
   const fuel = new Fuel(settings.fuel);
   fuel.electric = !!carEntry.electric;
@@ -357,6 +363,7 @@ async function start() {
     vehicle.sync();
     playerFx = playerKind(car);
     damage.setCar(car);
+    replay.setCar(car);
     nightLights.setCar(car);
     audio.setEngine(entry.sound);
     // (Before the old vehicle goes: the cockpit kit hangs off its body.)
@@ -1471,7 +1478,7 @@ async function start() {
       }
     }
     // (Where you drive, for "My drives" on the TVs at home.)
-    driveLog.update(dt, vehicle.x, vehicle.z, mode === "drive");
+    driveLog.update(dt, vehicle.x, vehicle.z, mode === "drive", vehicle);
     const me = playerPos();
     race.update(dt);
     street.update(dt);
@@ -1764,7 +1771,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, shops, enterShop, leaveShop, houseAct, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

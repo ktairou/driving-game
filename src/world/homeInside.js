@@ -731,6 +731,7 @@ export function buildInside(scene, F) {
       p.rotation.y = Math.atan2(-fv[0], -fv[1]);
       p.material = scr.mat;
       p.isPickable = false;
+      scr.planes.push(p);
       P.screens.push(p);
       P.tvs.push({ rect, scr });
     };
@@ -1214,7 +1215,7 @@ export function buildInside(scene, F) {
       const out = [];
       // (The TV's buttons always fit: places to sit fill what room is left.)
       const tv = tvHere();
-      const tvButtons = tv ? (tv.on ? 2 : 1) : 0;
+      const tvButtons = tv ? (tv.on ? (tv.canSkipDrive ? 3 : 2) : 1) : 0;
       if (st.pose) {
         out.push({ id: "stand", label: st.pose.kind === "lie" ? "Get up" : "Stand up" });
         if (st.pose.sleep) out.push({ id: "sleep", label: "Sleep until morning" });
@@ -1230,6 +1231,7 @@ export function buildInside(scene, F) {
       if (tv) {
         out.push({ id: "tv", label: tv.on ? "TV off" : "TV on" });
         if (tv.on) out.push({ id: "channel", label: `Next channel (${tv.channelName})` });
+        if (tv.on && tv.canSkipDrive) out.push({ id: "nextDrive", label: "Next drive" });
       }
       return out;
     },
@@ -1241,9 +1243,9 @@ export function buildInside(scene, F) {
         return null;
       }
       if (id === "sleep") return "sleep";
-      if (id === "tv" || id === "channel") {
+      if (id === "tv" || id === "channel" || id === "nextDrive") {
         const tv = tvHere();
-        if (tv) id === "tv" ? tv.toggle() : tv.next();
+        if (tv) id === "tv" ? tv.toggle() : id === "channel" ? tv.next() : tv.nextDrive();
         return null;
       }
       const [, fs, is] = id.split(":");
