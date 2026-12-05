@@ -5,6 +5,7 @@ import { PRESETS, LEVELS, loadSettings, saveSettings, startingLevel } from "./qu
 import { setupSky, createShadows } from "./sky.js";
 import { World } from "./world/world.js";
 import { Colliders } from "./world/colliders.js";
+import { driveLog } from "./drives.js";
 import { buildTerrain, weatherFx } from "./world/terrain.js";
 import { buildRoad } from "./world/road.js";
 import { planRoadworks } from "./world/roadworks.js";
@@ -1417,6 +1418,8 @@ async function start() {
         nearbyCar = own.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < c.r + 1.8) ? "own" : t;
       }
     }
+    // (Where you drive, for "My drives" on the TVs at home.)
+    driveLog.update(dt, vehicle.x, vehicle.z, mode === "drive");
     const me = playerPos();
     race.update(dt);
     street.update(dt);

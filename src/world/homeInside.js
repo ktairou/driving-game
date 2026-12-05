@@ -1,3 +1,4 @@
+import { makeScreen } from "./homeScreens.js";
 import { Color3, DynamicTexture, HemisphericLight, Mesh, MeshBuilder, PBRMaterial, PointLight, StandardMaterial, Texture, Vector3, Vector4, VertexBuffer } from "@babylonjs/core";
 
 // ---------- Inside your house ----------------------------------------------------
@@ -356,114 +357,14 @@ export function buildInside(scene, F) {
     return m;
   };
 
-  // ---------- The TVs ----------
-  const tvTex = new DynamicTexture("homeTv", { width: 256, height: 144 }, scene, false);
-  const tvMat = new StandardMaterial("homeTvMat", scene);
-  tvMat.disableLighting = true;
-  // (The picture is drawn top down; on the screen it would come out upside down.)
-  tvTex.vScale = -1;
-  tvTex.vOffset = 1;
-  tvMat.emissiveTexture = tvTex;
-  tvMat.diffuseColor = Color3.Black();
-  tvMat.specularColor = Color3.Black();
-  tvMat.fogEnabled = false;
-  const CHANNELS = ["Race day", "Weather", "Music", "Kingsford News"];
-  const tv = { on: false, channel: 0, t: 0, due: 0 };
-  const drawTv = () => {
-    const g = tvTex.getContext();
-    const W = 256;
-    const H = 144;
-    const t = tv.t;
-    if (!tv.on) {
-      g.fillStyle = "#050506";
-      g.fillRect(0, 0, W, H);
-      tvTex.update(false);
-      return;
-    }
-    if (tv.channel === 0) {
-      // Cars going round an oval, with a lap board.
-      g.fillStyle = "#2f7d3a";
-      g.fillRect(0, 0, W, H);
-      g.strokeStyle = "#3a3d42";
-      g.lineWidth = 22;
-      g.beginPath();
-      g.ellipse(128, 78, 88, 40, 0, 0, Math.PI * 2);
-      g.stroke();
-      g.strokeStyle = "#f1f1f1";
-      g.lineWidth = 1;
-      g.setLineDash([6, 6]);
-      g.beginPath();
-      g.ellipse(128, 78, 88, 40, 0, 0, Math.PI * 2);
-      g.stroke();
-      g.setLineDash([]);
-      [["#e02020", 1.0, 0], ["#2060e0", 0.93, 2], ["#f0c020", 0.97, 4], ["#f4f4f4", 0.9, 5.2]].forEach(([col, sp, ph], k) => {
-        const a = t * sp * 1.4 + ph;
-        g.fillStyle = col;
-        g.fillRect(128 + Math.cos(a) * (84 + (k % 2) * 8) - 5, 78 + Math.sin(a) * (37 + (k % 2) * 6) - 3, 10, 6);
-      });
-      g.fillStyle = "rgba(0,0,0,0.6)";
-      g.fillRect(6, 6, 92, 20);
-      g.fillStyle = "#fff";
-      g.font = "bold 13px sans-serif";
-      g.fillText(`LAP ${1 + (Math.floor((t * 1.4) / (Math.PI * 2)) % 20)} / 20`, 12, 21);
-    } else if (tv.channel === 1) {
-      // A weather map: four countries, each with a sun or a cloud.
-      g.fillStyle = "#1c4f8a";
-      g.fillRect(0, 0, W, H);
-      g.fillStyle = "#fff";
-      g.font = "bold 14px sans-serif";
-      g.fillText("WEATHER", 10, 20);
-      [["Britain", 128, 70, 14], ["France", 200, 66, 19], ["USA", 50, 70, 24], ["Egypt", 128, 118, 33]].forEach(([name, x, y, deg], k) => {
-        g.fillStyle = "#3c9a52";
-        g.beginPath();
-        g.ellipse(x, y, 30, 15, 0, 0, Math.PI * 2);
-        g.fill();
-        const sunny = (Math.floor(t / 6) + k) % 3 !== 0;
-        g.fillStyle = sunny ? "#ffd23a" : "#dfe4ea";
-        g.beginPath();
-        g.arc(x - 14, y - 4 + Math.sin(t * 2 + k) * 1.5, sunny ? 7 : 9, 0, Math.PI * 2);
-        g.fill();
-        g.fillStyle = "#fff";
-        g.font = "bold 11px sans-serif";
-        g.fillText(`${name} ${deg + ((Math.floor(t / 6) + k) % 4)}°`, x - 8, y + 4);
-      });
-    } else if (tv.channel === 2) {
-      // Music: bars that jump about.
-      g.fillStyle = "#12091f";
-      g.fillRect(0, 0, W, H);
-      for (let k = 0; k < 24; k++) {
-        const h = 16 + 90 * Math.abs(Math.sin(t * (2 + (k % 5) * 0.7) + k * 1.3)) * (0.5 + 0.5 * Math.sin(t * 0.9 + k));
-        g.fillStyle = `hsl(${(k * 15 + t * 40) % 360}, 85%, 58%)`;
-        g.fillRect(8 + k * 10, H - 12 - Math.abs(h), 7, Math.abs(h));
-      }
-      g.fillStyle = "#fff";
-      g.font = "bold 13px sans-serif";
-      g.fillText("♪ Now playing", 10, 20);
-    } else {
-      // News: a presenter's desk, a headline and a line of words that runs along the bottom.
-      g.fillStyle = "#7a1420";
-      g.fillRect(0, 0, W, H);
-      g.fillStyle = "#f3d9b0";
-      g.beginPath();
-      g.arc(70, 62, 16, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = "#223";
-      g.fillRect(44, 80, 52, 40);
-      g.fillStyle = "#fff";
-      g.font = "bold 14px sans-serif";
-      g.fillText("KINGSFORD NEWS", 112, 44);
-      g.font = "12px sans-serif";
-      g.fillText(["New race track opens", "London Eye: longer queues", "Traffic: lighter today", "Desert Circuit record falls"][Math.floor(t / 5) % 4], 112, 66);
-      g.fillStyle = "#111";
-      g.fillRect(0, H - 22, W, 22);
-      g.fillStyle = "#ffd23a";
-      g.font = "bold 12px sans-serif";
-      const line = "Motorway road works continue  ·  Sunny spells in Britain  ·  New cars seen on the roads  ·  ";
-      g.fillText(line + line, 6 - ((t * 38) % 520), H - 7);
-    }
-    tvTex.update(false);
-  };
-  drawTv();
+  // ---------- The screens (homeScreens.js): each its own picture ----------
+  const roads = F.roads ?? [];
+  const scrLiving = makeScreen(scene, "homeTvLiving", 256, 144, ["Race day", "My drives", "Kingsford News", "Weather", "Music"], roads);
+  const scrBedroom = makeScreen(scene, "homeTvBedroom", 256, 144, ["Ocean life", "Kingsford News", "My drives", "Weather", "Music"], roads);
+  const scrCinema = makeScreen(scene, "homeCinema", 512, 160, ["The Coast Road", "My drives", "Race day", "Ocean life"], roads);
+  const scrGym = makeScreen(scene, "homeGymScreen", 256, 106, ["Treadmill"], roads, true);
+  const scrStudy = makeScreen(scene, "homeStudyScreen", 256, 144, ["Desktop"], roads, true);
+  const scrLaptop = makeScreen(scene, "homeLaptop", 256, 150, ["Laptop"], roads, true);
 
   // ---------- The floors ----------
   const floors = [];
@@ -477,7 +378,7 @@ export function buildInside(scene, F) {
   for (let f = 0; f < 3; f++) {
     const K = kit(scene, at, base + f * S, yaw, rollSign);
     const { box, cyl, ball } = K;
-    const P = { f, y: base + f * S, walk: [], holes: [], blocks: [], spots: [], screens: [], tvRooms: [], doorMeshes: [] };
+    const P = { f, y: base + f * S, walk: [], holes: [], blocks: [], spots: [], screens: [], tvs: [], doorMeshes: [] };
     const block = (u, w, su, sw) => P.blocks.push([u - su / 2 - BODY, u + su / 2 + BODY, w - sw / 2 - BODY, w + sw / 2 + BODY]);
     // A thing that stands on the floor and is in the way.
     const thing = (key, col, u, w, y, su, sy, sw, tile = 0) => {
@@ -820,18 +721,24 @@ export function buildInside(scene, F) {
       box("satin", shade(C.walnut, 0.7), u, w, 0.3, 0.46, 0.005, 0.43);
       lampOn(room, u, w, 0.5, 0.28);
     };
-    const tvSet = (u, w, wide, y, face) => {
-      // A slim black TV on the wall or a stand, its screen showing the house's channel.
-      const facePlusU = face === "+u";
-      const fu = facePlusU ? 1 : -1;
-      box("gloss", C.black, u, w, y, 0.05, wide * 0.5625 + 0.04, wide + 0.04);
-      const p = MeshBuilder.CreatePlane("homeScreen", { width: wide, height: wide * 0.5625 }, scene);
-      const [x, z] = at(u + fu * 0.027, w);
-      p.position.set(x, P.y + y + 0.02 + (wide * 0.5625) / 2, z);
-      p.rotation.y = facePlusU ? yaw + Math.PI : yaw;
-      p.material = tvMat;
+    // A screen showing `scr`'s picture, facing `face`, its middle `yMid` up; it plays while you're in `rect`.
+    const screenAt = (u, w, yMid, wide, tall, face, scr, rect) => {
+      const p = MeshBuilder.CreatePlane("homeScreen", { width: wide, height: tall }, scene);
+      const fv = { "+u": [F.tx, F.tz], "-u": [-F.tx, -F.tz], "+w": [F.nx, F.nz], "-w": [-F.nx, -F.nz] }[face];
+      const [x, z] = at(u, w);
+      p.position.set(x, P.y + yMid, z);
+      // (A plane is seen from its -z side: turn that to face out.)
+      p.rotation.y = Math.atan2(-fv[0], -fv[1]);
+      p.material = scr.mat;
       p.isPickable = false;
       P.screens.push(p);
+      P.tvs.push({ rect, scr });
+    };
+    const tvSet = (u, w, wide, y, face, scr) => {
+      // A slim black TV on the wall or a stand, with its own channels.
+      const fu = face === "+u" ? 1 : -1;
+      box("gloss", C.black, u, w, y, 0.05, wide * 0.5625 + 0.04, wide + 0.04);
+      screenAt(u + fu * 0.027, w, y + 0.02 + (wide * 0.5625) / 2, wide, wide * 0.5625, face, scr, R.right);
     };
     for (const [u, w] of [[-7.4, -3.4], [-7.4, 3.4], [6, -3.4], [9.5, -3.4], [6, 3.4], [9.5, 3.4], [0, -4.6], [0, -1.4]]) if (!(f === 0 && u < 0 && w < 0)) downlight(u, w);
 
@@ -978,8 +885,7 @@ export function buildInside(scene, F) {
       // Living room: the TV on the wall over a low unit, an L-shaped sofa facing it, a rug and low table, a fireplace and armchairs, books, a lamp, plants.
       thing("satin", C.walnut, UI - 0.24, 0, 0, 0.46, 0.48, 2.6);
       for (const dw of [-0.65, 0.65]) box("satin", shade(C.walnut, 0.8), UI - 0.475, dw, 0.08, 0.006, 0.32, 1.24);
-      tvSet(UI - 0.05, 0, 2.0, 0.95, "-u");
-      P.tvRooms.push(R.right);
+      tvSet(UI - 0.05, 0, 2.0, 0.95, "-u", scrLiving);
       rug(8.9, 0, 3.8, 3.0, C.rugRed);
       sofa(6.95, 0, 3.2, 0.95, "+u", C.sofa, C.sofaSeat, true, false, true);
       sofa(7.48, -2.08, 2.0, 0.95, "+w", C.sofa, C.sofaSeat, true, false, true);
@@ -1059,6 +965,7 @@ export function buildInside(scene, F) {
       table(-11.38, 3.4, 0.6, 1.4, 0.75, C.ash, C.charcoal);
       box("satin", C.charcoal, -11.4, 3.4, 0.75, 0.3, 0.02, 0.4);
       box("gloss", C.black, -11.5, 3.4, 0.77, 0.02, 0.24, 0.38);
+      screenAt(-11.5 + 0.011, 3.4, 0.89, 0.34, 0.2, "+u", scrLaptop, R.lb);
       chair(-10.7, 3.4, "-u", C.sofaSeat, C.charcoal);
       wardrobe(-3.39, 3.3, 2.4, "-u");
       shelves(-4.8, WI - 0.18, 1.6, 0.34, 1.8, "-w", 4);
@@ -1073,8 +980,7 @@ export function buildInside(scene, F) {
       thing("satin", C.walnut, 6.9, 0, 0, 0.45, 0.55, 1.8);
       box("satin", C.black, 6.95, 0, 0.55, 0.2, 0.04, 0.3);
       box("satin", C.black, 6.95, 0, 0.59, 0.05, 0.12, 0.06);
-      tvSet(6.95, 0, 1.6, 0.67, "+u");
-      P.tvRooms.push(R.right);
+      tvSet(6.95, 0, 1.6, 0.67, "+u", scrBedroom);
       wardrobe(10.22, WI - 0.31, 2.9, "-w");
       table(10.2, -6.45, 1.2, 0.45, 0.75, C.walnut);
       mirror(10.2, -WI, 0.8, 0.9, 1.15, "+w");
@@ -1095,6 +1001,7 @@ export function buildInside(scene, F) {
       box("matte", C.charcoal, -9.2, -4.6, 0.2, 0.55, 0.02, 1.6);
       for (const du of [-0.36, 0.36]) box("metal", C.steel, -9.2 + du, -5.45, 0.2, 0.05, 1.05, 0.05);
       box("gloss", C.black, -9.2, -5.48, 1.2, 0.7, 0.32, 0.12);
+      screenAt(-9.2, -5.48 + 0.061, 1.36, 0.62, 0.26, "+w", scrGym, R.lf);
       box("metal", C.steel, -9.2, -5.38, 1.0, 0.8, 0.04, 0.04);
       thing("satin", C.black, -6.3, -2.3, 0.38, 0.32, 0.1, 1.3);
       for (const dw of [-0.55, 0.55]) box("metal", C.steel, -6.3, -2.3 + dw, 0, 0.3, 0.38, 0.05);
@@ -1113,6 +1020,7 @@ export function buildInside(scene, F) {
       // Study: a desk under the window with a screen and a chair, a wall of books, a sofa, a picture.
       table(-8.5, 6.2, 1.8, 0.75, 0.75, C.walnut, C.charcoal);
       box("gloss", C.black, -8.5, 6.38, 0.95, 0.9, 0.5, 0.03);
+      screenAt(-8.5, 6.38 - 0.016, 1.2, 0.82, 0.46, "-w", scrStudy, R.lb);
       box("satin", C.charcoal, -8.5, 6.4, 0.75, 0.25, 0.2, 0.06);
       box("satin", C.charcoal, -8.5, 6.0, 0.75, 0.45, 0.02, 0.15);
       chair(-8.5, 5.4, "+w", C.charcoal, C.charcoal);
@@ -1130,14 +1038,7 @@ export function buildInside(scene, F) {
       box("matte", C.panel, 3 + PART_T / 2 + pan / 2, (-WI + rightDoor[0] - 0.08) / 2, 0, pan, CEIL, rightDoor[0] - 0.08 + WI);
       box("matte", C.panel, 3 + PART_T / 2 + pan / 2, (WI + rightDoor[1] + 0.08) / 2, 0, pan, CEIL, WI - rightDoor[1] - 0.08);
       box("satin", C.black, UI - 0.06, 0, 0.45, 0.06, 2.4, 7.4);
-      const sp = MeshBuilder.CreatePlane("homeScreen", { width: 7.2, height: 2.25 }, scene);
-      const [sx, sz] = at(UI - 0.095, 0);
-      sp.position.set(sx, P.y + 0.5 + 1.125, sz);
-      sp.rotation.y = yaw;
-      sp.material = tvMat;
-      sp.isPickable = false;
-      P.screens.push(sp);
-      P.tvRooms.push(R.right);
+      screenAt(UI - 0.095, 0, 0.5 + 1.125, 7.2, 2.25, "-u", scrCinema, R.right);
       box("satin", C.walnut, 6.0, 0, 0, 2.0, 0.3, 8.0);
       block(6.0, 0, 2.0, 8.0);
       for (let k = 0; k < 8; k++) box(glowKey("right"), C.white, 7.0, -3.5 + k, 0.12, 0.01, 0.03, 0.18);
@@ -1226,10 +1127,14 @@ export function buildInside(scene, F) {
     L.glow.emissiveColor.set(on ? 1.7 : 0.02, on ? 1.5 : 0.02, on ? 1.1 : 0.02);
     setFill(L.f);
   };
-  const tvHere = () => {
+  // The screens in the room you're in; the TV among them (one with buttons), if any.
+  const screensHere = () => {
     const P = floors[floorNow()];
-    return P.tvRooms.some((r) => inRect(r, st.pose ? st.pose.u : st.u, st.pose ? st.pose.w : st.w));
+    const u = st.pose ? st.pose.u : st.u;
+    const w = st.pose ? st.pose.w : st.w;
+    return P.tvs.filter((e) => inRect(e.rect, u, w)).map((e) => e.scr);
   };
+  const tvHere = () => screensHere().find((s) => !s.always) ?? null;
   const goTo = (f, u, w, look) => {
     st.h = f * S;
     st.eyeH = st.h + EYE;
@@ -1268,13 +1173,7 @@ export function buildInside(scene, F) {
     setNight() {},
     // Each frame: the stick walks (up and down) and turns (sideways); sitting or lying, it looks about.
     update(dt, stickX, stickY) {
-      if (tv.on && tvHere()) {
-        tv.t += dt;
-        if ((tv.due -= dt) <= 0) {
-          tv.due = 0.1;
-          drawTv();
-        }
-      }
+      for (const scr of screensHere()) scr.tick(dt);
       // Doors open as you come up to them, and swing shut behind you.
       const f = floorNow();
       for (const d of doors) {
@@ -1313,6 +1212,9 @@ export function buildInside(scene, F) {
     // What you can do right now: up to three [{ id, label }].
     actions() {
       const out = [];
+      // (The TV's buttons always fit: places to sit fill what room is left.)
+      const tv = tvHere();
+      const tvButtons = tv ? (tv.on ? 2 : 1) : 0;
       if (st.pose) {
         out.push({ id: "stand", label: st.pose.kind === "lie" ? "Get up" : "Stand up" });
         if (st.pose.sleep) out.push({ id: "sleep", label: "Sleep until morning" });
@@ -1322,12 +1224,12 @@ export function buildInside(scene, F) {
           .map((p, i) => ({ p, i, d: Math.hypot(p.u - st.u, p.w - st.w) }))
           .filter((o) => o.d < o.p.r && Math.abs(st.h - P.f * S) < 0.3)
           .sort((a, b) => a.d - b.d)
-          .slice(0, 2);
+          .slice(0, Math.min(2, 3 - tvButtons));
         for (const o of near) out.push({ id: `spot:${floorNow()}:${o.i}`, label: o.p.id === "light" ? (lights[o.p.room].on ? "Lights off" : "Lights on") : o.p.label });
       }
-      if (tvHere()) {
-        if (out.length < 3) out.push({ id: "tv", label: tv.on ? "TV off" : "TV on" });
-        if (tv.on && out.length < 3) out.push({ id: "channel", label: `Next channel (${CHANNELS[tv.channel]})` });
+      if (tv) {
+        out.push({ id: "tv", label: tv.on ? "TV off" : "TV on" });
+        if (tv.on) out.push({ id: "channel", label: `Next channel (${tv.channelName})` });
       }
       return out;
     },
@@ -1339,14 +1241,9 @@ export function buildInside(scene, F) {
         return null;
       }
       if (id === "sleep") return "sleep";
-      if (id === "tv") {
-        tv.on = !tv.on;
-        drawTv();
-        return null;
-      }
-      if (id === "channel") {
-        tv.channel = (tv.channel + 1) % CHANNELS.length;
-        drawTv();
+      if (id === "tv" || id === "channel") {
+        const tv = tvHere();
+        if (tv) id === "tv" ? tv.toggle() : tv.next();
         return null;
       }
       const [, fs, is] = id.split(":");

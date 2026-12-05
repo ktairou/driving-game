@@ -589,7 +589,7 @@ export function buildHome(scene, world, colliders, s) {
   const door = { x: dx, z: dz, heading: Math.atan2(-s.nx, -s.nz) };
   // The rooms, inside the house itself (homeInside.js): its middle, its frame, and its ground floor's height.
   const [hx, hz] = s.at(HU, HW);
-  const inside = buildInside(scene, { x: hx, z: hz, tx: s.tx, tz: s.tz, nx: s.nx, nz: s.nz, y: s.y + 0.22, yaw });
+  const inside = buildInside(scene, { x: hx, z: hz, tx: s.tx, tz: s.tz, nx: s.nx, nz: s.nz, y: s.y + 0.22, yaw, roads: world.network.roads });
 
   // Swimming (main.js): walk in down the steps, or jump in from the side; out
   // again up the steps, or by the ladder. In the shallow end you wade; deeper,
