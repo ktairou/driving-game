@@ -39,7 +39,10 @@ const el = (tag, cls, text) => {
   return e;
 };
 
-export function createHud({ id, name, getStats, setTraffic, restart }) {
+// The playable previews (play-ui.js) also pass: loop (test length, s), label
+// (what the test is, for the result), trafficButton (false: hidden), barTop
+// (buttons top right, clear of the driving controls) and onFinish.
+export function createHud({ id, name, getStats, setTraffic, restart, loop = LOOP, label = `${LOOP} second drive`, trafficButton = true, barTop = false, onFinish }) {
   let traffic = Number(params.get("traffic")) || TRAFFIC_LEVELS[0];
   let t0 = performance.now();
   let last = 0;
@@ -54,10 +57,11 @@ export function createHud({ id, name, getStats, setTraffic, restart }) {
   const lines = el("pre", "pv-lines", "Loading…");
   panel.append(title, lines);
 
-  const bar = el("div", "pv-bar");
+  const bar = el("div", barTop ? "pv-bar pv-bar-top" : "pv-bar");
   const back = el("a", "pv-btn", "All previews");
   back.href = "./index.html";
   const trafficBtn = el("button", "pv-btn", "");
+  trafficBtn.hidden = !trafficButton;
   const runBtn = el("button", "pv-btn pv-go", "Run test");
   bar.append(back, trafficBtn, runBtn);
 
@@ -91,11 +95,12 @@ export function createHud({ id, name, getStats, setTraffic, restart }) {
       test = null;
       runBtn.textContent = "Run test";
       runBtn.disabled = trafficBtn.disabled = false;
-      card.replaceChildren(el("h2", null, "Test didn't finish"), el("p", null, "Keep this page on screen for the whole 30 seconds, then try again."));
+      card.replaceChildren(el("h2", null, "Test didn't finish"), el("p", null, `Keep this page on screen for the whole ${loop} seconds, then try again.`));
       const close = el("button", "pv-btn", "Close");
       close.onclick = () => (card.hidden = true);
       card.append(close);
       card.hidden = false;
+      onFinish?.();
       return;
     }
     const total = f.reduce((s, v) => s + v, 0);
@@ -124,7 +129,7 @@ export function createHud({ id, name, getStats, setTraffic, restart }) {
     card.replaceChildren(
       el("h2", null, `${name}: result`),
       el("p", "pv-big", `${Math.round(r.avg)} fps`),
-      el("p", null, `Average over the 30 second drive, with ${traffic} cars.`),
+      el("p", null, trafficButton ? `Average over the ${label}, with ${traffic} cars.` : `Average over the ${label}.`),
       el("p", null, `Slowest 1% of frames: ${Math.round(r.low1)} fps. Worst single frame: ${Math.round(r.worst)} ms.`),
       el("p", null, `Work per frame: ${r.work} ms. Download: ${r.mb} MB. Ready in ${r.load} s.`),
       el("p", "pv-note", "Saved on this device. The front page lists every result."),
@@ -139,6 +144,7 @@ export function createHud({ id, name, getStats, setTraffic, restart }) {
     row.append(again, close, home);
     card.append(row);
     card.hidden = false;
+    onFinish?.();
   };
 
   // ----- Every frame -----
@@ -146,7 +152,7 @@ export function createHud({ id, name, getStats, setTraffic, restart }) {
   const hud = {
     traffic: () => traffic,
     // Seconds into the loop.
-    time: () => ((performance.now() - t0) / 1000) % LOOP,
+    time: () => ((performance.now() - t0) / 1000) % loop,
     ready() {
       loadedAt = performance.now();
       t0 = performance.now();
@@ -165,7 +171,7 @@ export function createHud({ id, name, getStats, setTraffic, restart }) {
       if (test) {
         test.frames.push(dt);
         test.work.push(work);
-        const left = LOOP - (now - test.start) / 1000;
+        const left = loop - (now - test.start) / 1000;
         runBtn.textContent = `Testing… ${Math.max(0, Math.ceil(left))}`;
         if (left <= 0) finishTest();
       }

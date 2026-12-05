@@ -11,8 +11,14 @@ const SHOTS = {
   f: new URL("../shots/f.jpg", import.meta.url).href,
   g: new URL("../shots/g.jpg", import.meta.url).href,
   h: new URL("../shots/h.jpg", import.meta.url).href,
+  pa: new URL("../shots/pa.jpg", import.meta.url).href,
+  pg: new URL("../shots/pg.jpg", import.meta.url).href,
+  ph: new URL("../shots/ph.jpg", import.meta.url).href,
 };
 const PREVIEWS = [
+  { id: "pa", name: "Play · A Babylon.js", line: "Drive to the house, get out and walk in. Doors, lights, TV and upstairs. The game's engine." },
+  { id: "pg", name: "Play · G three.js", line: "The same drive and house, full realistic, in three.js." },
+  { id: "ph", name: "Play · H PlayCanvas", line: "The same drive and house, full realistic, in PlayCanvas." },
   { id: "a", name: "A · The game today", line: "The game as it is now (Medium): detailed surfaces, real shadows, glow and smoothing effects." },
   { id: "b", name: "B · Realistic, light", line: "Same cars and pictures. Soft patches instead of real shadows, and no extra effects." },
   { id: "c", name: "C · Realistic, light (three.js)", line: "B's recipe in three.js, to see if another engine is faster." },

@@ -42,9 +42,11 @@ export class Geo {
   flat(x0, z0, x1, z1, y, t) {
     this.quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], [0, 1, 0], [[x0 / t, z0 / t], [x1 / t, z0 / t], [x1 / t, z1 / t], [x0 / t, z1 / t]]);
   }
-  // A box with no bottom. `ao` darkens the walls near the ground (a cheap
-  // stand-in for the shadow a wall casts at its foot).
-  box(x0, y0, z0, x1, y1, z1, t, ao = false) {
+  // A box, with no bottom unless `bottom` (a ceiling seen from below). `ao`
+  // darkens the walls near the ground (a cheap stand-in for the shadow a
+  // wall casts at its foot).
+  box(x0, y0, z0, x1, y1, z1, t, ao = false, bottom = false) {
+    if (bottom) this.quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], [[x0 / t, z0 / t], [x1 / t, z0 / t], [x1 / t, z1 / t], [x0 / t, z1 / t]]);
     const lo = ao && y0 < 0.5 ? 0.62 : 1;
     const sh = [lo, lo, 1, 1];
     const u = (v) => v / t;
@@ -59,8 +61,10 @@ export class Geo {
 // The whole street: ground, roads, pavements, markings and buildings.
 // Returns a Map of key -> { kind, geo }. With `merge`, one shape per kind
 // (fewest draw calls); without, one per object (as the game draws today).
-// `wallKind(building, k)` can repaint walls (the cartoon look).
-export function buildStreet({ merge, wallKind = (b) => b.kind }) {
+// `wallKind(building, k)` can repaint walls (the cartoon look). The playable
+// previews leave some buildings out (`keep`) and drop the west kerb for a
+// drive (`westGap`: [z0, z1]).
+export function buildStreet({ merge, wallKind = (b) => b.kind, keep = () => true, westGap = null }) {
   const geos = new Map();
   const geo = (kind, obj = "") => {
     const key = merge ? kind : `${kind}#${obj}`;
@@ -73,7 +77,11 @@ export function buildStreet({ merge, wallKind = (b) => b.kind }) {
   const pave = (x0, z0, x1, z1, obj) => geo("pavers", obj).box(x0, -0.05, z0, x1, KERB, z1, tile("pavers"));
   const ZS0 = SIDE.z - ROAD_HALF;
   const ZS1 = SIDE.z + ROAD_HALF;
-  pave(-ROAD_HALF - PAVE, MAIN.z0, -ROAD_HALF, MAIN.z1, "pw");
+  if (westGap) {
+    pave(-ROAD_HALF - PAVE, MAIN.z0, -ROAD_HALF, westGap[0], "pw");
+    pave(-ROAD_HALF - PAVE, westGap[1], -ROAD_HALF, MAIN.z1, "pw2");
+    geo("pavers", "pwgap").flat(-ROAD_HALF - PAVE, westGap[0], -ROAD_HALF, westGap[1], 0.02, tile("pavers"));
+  } else pave(-ROAD_HALF - PAVE, MAIN.z0, -ROAD_HALF, MAIN.z1, "pw");
   pave(ROAD_HALF, MAIN.z0, ROAD_HALF + PAVE, ZS0, "pe1");
   pave(ROAD_HALF, ZS1, ROAD_HALF + PAVE, MAIN.z1, "pe2");
   pave(ROAD_HALF + PAVE, ZS0 - PAVE, SIDE.x1, ZS0, "ps1");
@@ -85,6 +93,7 @@ export function buildStreet({ merge, wallKind = (b) => b.kind }) {
   for (let z = ZS0 + 0.2; z < SIDE.z - 0.2; z += 0.9) paint.flat(SIDE.x0 + 0.4, z, SIDE.x0 + 0.7, z + 0.5, 0.012, 4);
   // Buildings: walls, a roof slab, and windows on every side.
   BUILDINGS.forEach((b, k) => {
+    if (!keep(b)) return;
     const x0 = b.x - b.w / 2;
     const x1 = b.x + b.w / 2;
     const z0 = b.z - b.d / 2;
