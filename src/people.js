@@ -243,6 +243,26 @@ export class People {
     this._tmp = { place: new Matrix(), out: new Matrix(), q: new Quaternion(), v: new Vector3(), s: new Vector3() };
   }
 
+  // Shops (shops.js): `n` people who stand in the shop you go into (the
+  // shopkeeper and customers), hidden till then; and the doors along each
+  // pavement, for walkers to pop into now and then. Call before load().
+  addShops(n, shops) {
+    const crowd = [];
+    for (let i = 0; i < n; i++) {
+      const p = this._make({ kind: "fixed", x: 0, z: 0 });
+      p.moving = false;
+      p.hidden = true;
+      crowd.push(p);
+    }
+    for (const p of this.people) {
+      if (p.kind !== "pavement" || p.spot.doors) continue;
+      const sp = p.spot;
+      sp.doors = shops.filter((s) => Math.abs(s.nz) > 0.9 && Math.abs(s.z - sp.z) < 4.5 && s.x > sp.x0 && s.x < sp.x1);
+    }
+    for (const p of this.people) if (p.kind === "pavement") p.nextShop = 10 + this.rand() * 60;
+    return crowd;
+  }
+
   _make(o) {
     const rand = this.rand;
     const p = {
@@ -349,7 +369,7 @@ export class People {
 
   // Bumpers for the car: one small circle per visible person.
   colliders() {
-    return this.people.filter((p) => !p.hidden && p.kind !== "player").map((p) => ({ x: p.x, z: p.z, r: 0.35, person: p }));
+    return this.people.filter((p) => !p.hidden && p.kind !== "player" && p.kind !== "fixed").map((p) => ({ x: p.x, z: p.z, r: 0.35, person: p }));
   }
 
   update(dt, car) {
@@ -357,7 +377,13 @@ export class People {
     this.clock += dt;
     const rand = this.rand;
     for (const p of this.people) {
-      if (p.kind === "player" || p.hidden) continue;
+      // In a shop for a while (out of sight), then back out of the door.
+      if (p.inShop > 0) {
+        p.inShop -= dt;
+        if (p.inShop <= 0) p.hidden = false;
+        continue;
+      }
+      if (p.kind === "player" || p.kind === "fixed" || p.hidden) continue;
       const nat = this.natural[p.sex];
       // Startled by a horn: a few quick steps out of the car's way.
       if (p.dodge > 0) {
@@ -368,6 +394,35 @@ export class People {
         p.z += p.dodgeZ * 2.2 * dt;
         p.heading = turnTowards(p.heading, Math.atan2(p.dodgeX, p.dodgeZ), 10 * dt);
         if (p.kind !== "pavement") p.y = this.world.getHeight(p.x, p.z, p.y);
+        continue;
+      }
+      // Popping into a shop: over to its door and in; later, back to the pavement.
+      if (p.trip) {
+        const t = p.trip;
+        const tx = t.phase === "in" ? t.door.x + t.door.nx * 0.15 : t.door.x;
+        const tz = t.phase === "in" ? t.door.z + t.door.nz * 0.15 : t.backZ;
+        const dx = tx - p.x;
+        const dz = tz - p.z;
+        const d = Math.hypot(dx, dz);
+        p.moving = true;
+        p.speed = nat.walk * p.rate;
+        if (d < 0.12) {
+          if (t.phase === "in") {
+            t.phase = "out";
+            p.hidden = true;
+            p.inShop = 10 + rand() * 25;
+            p.heading = Math.atan2(t.door.nx, t.door.nz);
+          } else {
+            p.trip = null;
+            p.nextShop = 40 + rand() * 80;
+          }
+        } else {
+          const step = Math.min(d, p.speed * dt);
+          p.x += (dx / d) * step;
+          p.z += (dz / d) * step;
+          p.heading = turnTowards(p.heading, Math.atan2(dx, dz), 6 * dt);
+        }
+        p.y = p.spot.y;
         continue;
       }
       if (p.pause > 0) {
@@ -392,6 +447,11 @@ export class People {
           }
           p.heading = turnTowards(p.heading, p.dirX > 0 ? Math.PI / 2 : -Math.PI / 2, 4 * dt);
           p.y = p.spot.y;
+          // Now and then, a shop door just here: go in.
+          if (!p.jogger && p.spot.doors?.length && (p.nextShop -= dt) <= 0) {
+            const door = p.spot.doors.find((s) => Math.abs(s.x - p.x) < 0.6);
+            if (door) p.trip = { door, phase: "in", backZ: p.z };
+          }
         } else {
           // Carry on round from wherever they are now (they may have been knocked aside).
           p.radius = Math.max(p.minRadius, Math.hypot(p.x - p.lm.x, p.z - p.lm.z));

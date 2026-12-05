@@ -379,5 +379,20 @@ export async function buildTown(scene, world, colliders) {
     m.isPickable = false;
     if (m !== lamp && m !== head) m.freezeWorldMatrix();
   }
-  return { meshes, casters, pavementSpots, lampSpots, lampGlow: glow, parks, roofs };
+  // The shops you can walk into (shops.js): each one's door on the street,
+  // the way out from it (n, towards the road), its name and the town's style.
+  const shops = [];
+  for (const st of streets) {
+    for (const u of st.units) {
+      if (u.type !== "shop" && u.type !== "archShop") continue;
+      const w = u.wall;
+      // (A shop's door is at the right of its 7 m front, facades.js; an arched shop opens in the middle.)
+      let s = u.type === "shop" ? u.start + (u.unitLen * 5.875) / 7 : (u.a + u.b) / 2;
+      if (s < u.a + 0.4 || s > u.b - 0.4) s = (u.a + u.b) / 2;
+      const x = w.p[0] + w.dx * s;
+      const z = w.p[1] + w.dz * s;
+      shops.push({ name: u.text, style: st.style, x, z, nx: w.n[0], nz: w.n[2], y: u.y, sz: st.sz });
+    }
+  }
+  return { meshes, casters, pavementSpots, lampSpots, lampGlow: glow, parks, roofs, shops };
 }

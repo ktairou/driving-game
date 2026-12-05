@@ -14,6 +14,7 @@ import { buildTown } from "./world/town.js";
 import { buildLandmarks } from "./world/landmarks.js";
 import { buildNature } from "./world/nature.js";
 import { buildXmas } from "./world/xmas.js";
+import { buildShops } from "./world/shops.js";
 import { buildGroundCover } from "./world/groundCover.js";
 import { updateWind } from "./world/wind.js";
 import { buildParks } from "./world/parks.js";
@@ -241,13 +242,16 @@ async function start() {
   let playerFx = playerKind(car);
   const tyres = new TyreFx(scene, world, preset.smoke);
   const people = new People(scene, world, town.pavementSpots, preset, false);
+  // The shops you can walk into, with a shopkeeper and customers inside.
+  const shops = buildShops(scene, town.shops);
+  shops.setCrowd(people.addShops(3, town.shops));
 
   const chase = new ChaseCamera(scene, world, car, settings.cameraMode);
   chase.camera.maxZ = preset.viewDistance;
   scene.activeCamera = chase.camera;
   chase.update(0, vehicle);
 
-  sky.light.excludedMeshes.push(...homeParts.inside.meshes);
+  sky.light.excludedMeshes.push(...homeParts.inside.meshes, ...shops.meshes);
   const csm = createShadows(scene, sky.light, chase.camera, preset);
   for (const m of [...car.shadowMeshes, ...town.casters, ...nature.casters, ...cover.casters, ...road.casters, ...landmarks.casters, ...londonEye.casters, ...traffic.types.map((t) => t.mesh), ...lights.casters, ...stationParts.casters, ...homeParts.casters, ...parks.casters, ...flags.casters, ...dragParts.casters, ...trapParts.casters, ...gateParts.casters]) csm.addShadowCaster(m, false);
   // Only what's near you is put through the shadow pass. Left to itself it
@@ -666,6 +670,10 @@ async function start() {
       weather.indoors = false;
     }
     if (homeParts.pool.swimming && m !== "foot") homeParts.pool.stop(people.player);
+    if (shops.on && m !== "foot") {
+      shops.leave();
+      weather.indoors = false;
+    }
     mode = m;
     const foot = m === "foot";
     input.footMode = foot;
@@ -762,8 +770,40 @@ async function start() {
     chase.footYaw = p.heading;
     chase._first = true;
   };
+  // A shop in town: in through its door, and out again onto the pavement.
+  let shopLightsSet = false;
+  const enterShop = (s) => {
+    // (Only the shop's own lamps light it: no street lamps or headlights
+    // through the walls. They light the people in it too.)
+    if (!shopLightsSet) {
+      shopLightsSet = true;
+      for (const l of scene.lights) if (!shops.lights.includes(l)) l.excludedMeshes.push(...shops.meshes);
+    }
+    for (const l of shops.lights) l.includedOnlyMeshes = [...shops.meshes, ...people.meshList];
+    shops.enter(s);
+    weather.indoors = true;
+    people.player.hidden = true;
+    toast(`Welcome to ${s.name}`);
+  };
+  const leaveShop = () => {
+    const at = shops.leave();
+    weather.indoors = false;
+    const p = people.player;
+    p.x = at.x;
+    p.z = at.z;
+    p.y = world.surfaceHeight(at.x, at.z);
+    p.heading = at.heading;
+    p.hidden = false;
+    chase.footYaw = at.heading;
+    chase._first = true;
+  };
   $("btn-house").addEventListener("click", () => {
-    if (mode !== "foot" || londonEye.ride || homeParts.inside.on) return;
+    if (mode !== "foot" || londonEye.ride || homeParts.inside.on || shops.on) return;
+    const s = shops.near(people.player.x, people.player.z);
+    if (s) {
+      enterShop(s);
+      return;
+    }
     if (homeParts.nearDoor(people.player.x, people.player.z)) {
       homeParts.inside.enter();
       weather.indoors = true;
@@ -776,6 +816,12 @@ async function start() {
   // garage, and sleeping, which moves the clock on to seven in the morning.
   let houseShown = "";
   const houseAct = (id) => {
+    if (id.startsWith("shop:")) {
+      const did = shops.act(id);
+      if (did === "outside") leaveShop();
+      else if (did?.toast) toast(did.toast);
+      return;
+    }
     if (id.startsWith("pool")) {
       homeParts.pool.act(id, people.player);
       chase._first = true;
@@ -795,7 +841,7 @@ async function start() {
   };
   const houseHud = () => {
     const box = $("house-actions");
-    const acts = mode !== "foot" || londonEye.ride ? [] : homeParts.inside.on ? homeParts.inside.actions() : homeParts.pool.actions(people.player);
+    const acts = mode !== "foot" || londonEye.ride ? [] : shops.on ? shops.actions() : homeParts.inside.on ? homeParts.inside.actions() : homeParts.pool.actions(people.player);
     const key = acts.map((a) => `${a.id}|${a.label}`).join(";");
     if (key === houseShown) return;
     houseShown = key;
@@ -1397,6 +1443,10 @@ async function start() {
         // Indoors at home: the stick walks you about the room.
         homeParts.inside.update(dt, input.stick.x, input.stick.y);
         nearbyCar = null;
+      } else if (shops.on) {
+        // In a shop: the same.
+        shops.update(dt, input.stick.x, input.stick.y);
+        nearbyCar = null;
       } else if (londonEye.ride) {
         // Riding the London Eye: the stick looks around; once round, you're let off.
         eyeYaw += input.stick.x * 1.6 * dt;
@@ -1480,6 +1530,7 @@ async function start() {
       homeParts.inside.setNight(dusk);
       homeParts.setDusk(dusk);
       xmas.setDusk(dusk);
+      shops.setDusk(dusk);
     }
     londonEye.update(me.x, me.z);
     landmarkTimer -= dt;
@@ -1569,10 +1620,10 @@ async function start() {
     else if (finishShow.filming) finishShow.film(dt);
     else if (mode === "drive") chase.update(dt, vehicle);
     else if (mode === "fuel") refuel.camera(chase.camera);
-    else if (homeParts.inside.on) {
-      // Through your own eyes, indoors.
+    else if (homeParts.inside.on || shops.on) {
+      // Through your own eyes, indoors (at home, or in a shop).
       const cam = chase.camera;
-      const { eye, ahead } = homeParts.inside.view();
+      const { eye, ahead } = (shops.on ? shops : homeParts.inside).view();
       cam.minZ = 0.05;
       cam.fov = 1.15;
       cam.position.set(...eye);
@@ -1664,7 +1715,11 @@ async function start() {
     rescue.hud(fuel.empty && mode !== "fuel" && fuelBtn.hidden);
     // At your front door: Go inside; indoors by the door: Go outside.
     const houseBtn = $("btn-house");
-    houseBtn.hidden = !(mode === "foot" && !londonEye.ride && !homeParts.inside.on && homeParts.nearDoor(people.player.x, people.player.z));
+    // (By a shop's door in town: Go into the shop.)
+    const shopHere = mode === "foot" && !londonEye.ride && !homeParts.inside.on && !shops.on && !homeParts.pool.swimming ? shops.near(people.player.x, people.player.z) : null;
+    houseBtn.hidden = !(shopHere || (mode === "foot" && !londonEye.ride && !homeParts.inside.on && !shops.on && homeParts.nearDoor(people.player.x, people.player.z)));
+    const houseLabel = shopHere ? `Go into ${shopHere.name}` : "Go inside";
+    if (houseBtn.textContent !== houseLabel) houseBtn.textContent = houseLabel;
     houseHud();
     // At home on the drive, stopped: Open garage.
     $("btn-home").hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && atHome(home, vehicle.x, vehicle.z));
@@ -1709,7 +1764,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, shops, enterShop, leaveShop, houseAct, get edgeBlur() { return edgeBlur; } };
   }
 }
 
