@@ -437,6 +437,8 @@ export function buildDragStrips(scene, world, colliders, strips) {
 
     // --- The surface and its paint ---
     for (let u = 0; u < L; u += 20) flat(mats.asphalt, u, Math.min(L, u + 20), -outer, outer, LIFT);
+    // (Wheels rest on the drawn surface: surface.js.)
+    world.surface.addPad(...stripPoint(s, L / 2, 0), s.fx, s.fz, L / 2, outer, s.height + LIFT);
     for (const side of [-1, 1]) flat(mats.paint, 0, L, side * (HALF - 0.3), side * (HALF - 0.15), PAINT, [[0, 0], [0, 1], [1, 1], [1, 0]]);
     for (let k = 1; k < LANES; k++) {
       const w = -HALF + k * DRAG_STRIP.lane;

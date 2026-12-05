@@ -7,6 +7,7 @@ import { closedLane } from "./world/roadworks.js";
 import { speedLimitAt } from "./world/trafficLights.js";
 import { ISLANDS, LANE_OFFSET, ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP } from "./world/layout.js";
 import { fxKind } from "./car/carFx.js";
+import { carBox, boxOverlap } from "./car/boxes.js";
 
 export const CAR_COLOURS = [
   [0.75, 0.05, 0.04], [0.92, 0.92, 0.9], [0.06, 0.06, 0.07], [0.1, 0.22, 0.55], [0.55, 0.57, 0.6],
@@ -344,7 +345,7 @@ export class Traffic {
 
   addParked(x, z, yaw, colour, typeId) {
     const type = this.type(typeId) ?? this._pickType(true);
-    const car = { moving: false, x, z, y: this.world.getHeight(x, z), yaw, pitch: 0, colour, type };
+    const car = { moving: false, x, z, y: this.world.surfaceHeight(x, z), yaw, pitch: 0, colour, type };
     this.cars.push(car);
     return car;
   }
@@ -399,6 +400,7 @@ export class Traffic {
   }
 
   update(dt, player, camera) {
+    this._player = player;
     // A car you swapped out of is left where you stopped, maybe in the middle
     // of the road. Once you're well away it gets towed, so it can't hold
     // traffic up for ever.
@@ -496,7 +498,14 @@ export class Traffic {
         if (o.moving && Math.sin(o.yaw) * fx + Math.cos(o.yaw) * fz < 0.5) continue;
         gap = Math.min(gap, ahead(o.x, o.z, 1.5, o.type.length));
       }
-      if (player && Math.abs((player.y ?? car.y) - car.y) < 3) gap = Math.min(gap, ahead(player.x, player.z, 1.8, player.length ?? 4.6));
+      if (player && Math.abs((player.y ?? car.y) - car.y) < 3) {
+        // You: your middle and both ends (a car at an angle, or half in the
+        // lane, is seen by whichever end sticks out into its way).
+        const pl = player.length ?? 0.6;
+        const hx = Math.sin(player.heading ?? 0) * pl * 0.45;
+        const hz = Math.cos(player.heading ?? 0) * pl * 0.45;
+        for (const k of [0, 1, -1]) gap = Math.min(gap, ahead(player.x + hx * k, player.z + hz * k, 2.2, k ? 0 : pl));
+      }
       if (gap < 24) target = Math.min(target, Math.max(0, (gap - 2.4) * 0.8));
       // (No faster than it could stop from in the gap, braking gently.)
       if (gap < look) target = Math.min(target, Math.sqrt(2 * 5 * Math.max(0, gap - 2.4)));
@@ -525,6 +534,7 @@ export class Traffic {
       car.speed = car.speed + clamp(target - car.speed, -rate * dt, rate * dt);
 
       car.prevS = car.s;
+      car.prevRoad = car.road;
       car.s += (car.dir * car.speed * dt) / ROAD_SAMPLE_STEP;
       this._handleEnds(car);
       this._place(car, dt);
@@ -583,7 +593,9 @@ export class Traffic {
       const pw = road.closed ? ((prev % n) + n) % n : prev;
       for (const j of list) {
         const crossed = car.dir > 0 ? pw < j.at && w >= j.at : pw > j.at && w <= j.at;
-        if (crossed && this.rand() < 0.35) {
+        // (Not right beside you: it would jump onto the new road, perhaps into you.)
+        const nearYou = this._player && Math.abs(car.x - this._player.x) < 14 && Math.abs(car.z - this._player.z) < 14;
+        if (crossed && !nearYou && this.rand() < 0.35) {
           car.road = j.road;
           car.s = j.end;
           car.dir = j.end === 0 ? 1 : -1;
@@ -628,6 +640,24 @@ export class Traffic {
     }
     if (best) best.pullOver = 4;
     return best;
+  }
+
+  // Any moving car that drove into you this frame goes back to where it was
+  // and stops (cars are moved after you, so otherwise it would end the frame
+  // inside you and shove you along next frame).
+  keepOff(you) {
+    const me = carBox(you.x, you.z, you.heading, you.box.hl, you.box.hw, you.box.off);
+    for (const car of this.cars) {
+      if (!car.moving || car.racing || car.prevS === undefined) continue;
+      if (Math.abs(car.x - you.x) > 14 || Math.abs(car.z - you.z) > 14 || Math.abs(car.y - you.y) > 3) continue;
+      if (!boxOverlap(me, carBox(car.x, car.z, car.yaw, car.type.length / 2, car.type.halfWidth))) continue;
+      if (car.road === car.prevRoad) {
+        car.s = car.prevS;
+        this._place(car, 0);
+      }
+      car.speed = 0;
+      car.stopTimer = Math.max(car.stopTimer ?? 0, 2.5);
+    }
   }
 
   // Circles other things should bump into: a row of them along each vehicle.

@@ -327,6 +327,14 @@ export function buildHome(scene, world, colliders, s) {
   }
   box("red", G1 + 1.3, W0 + 0.8, 0, 0.42, 1.2, 0.42);
 
+  // What wheels and feet rest on (surface.js): the lawn, the drive, the paths, the door step, the pool terrace.
+  const pad = (u, w, su, sw, top) => world.surface.addPad(...s.at(u, w), s.tx, s.tz, su / 2, sw / 2, s.y + top);
+  pad(0, W0 + PLOT_W / 2 + 0.8, PLOT_U * 2 - 1.6, PLOT_W - 3.4, 0.05);
+  pad(DRIVE_U, W0 + 7, DRIVE_HALF * 2, 14, 0.09);
+  pad((DRIVE_U + DRIVE_HALF + HU) / 2 + 0.75, FRONT - 3.2, HU + 1.5 - DRIVE_U - DRIVE_HALF, 2.2, 0.08);
+  pad(HU, FRONT - 1.6, 4.4, 3.2, 0.08);
+  pad(HU, FRONT - 1.1, 5, 2.2, 0.22);
+  pad(PU, PW, 8.4, 15, 0.16);
   const meshes = K.merge(mats, "home");
   for (const m of meshes) m.receiveShadows = true;
   // Solid: the house, the garage, the canopy's columns, the pool (so you don't drive in), the walls.

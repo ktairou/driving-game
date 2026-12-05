@@ -738,7 +738,7 @@ async function start() {
     const p = people.player;
     p.x = at.x;
     p.z = at.z;
-    p.y = world.getHeight(at.x, at.z);
+    p.y = world.surfaceHeight(at.x, at.z);
     p.heading = at.heading;
     p.hidden = false;
     chase.footYaw = at.heading;
@@ -752,7 +752,7 @@ async function start() {
     const p = people.player;
     p.x = homeParts.door.x;
     p.z = homeParts.door.z;
-    p.y = world.getHeight(p.x, p.z);
+    p.y = world.surfaceHeight(p.x, p.z);
     p.heading = homeParts.door.heading;
     p.hidden = false;
     chase.footYaw = p.heading;
@@ -1328,8 +1328,10 @@ async function start() {
   let lastImpact = 0;
   let saveTimer = 20;
   let landmarkTimer = 0;
+  // A car you touch stops (and stays stopped while you're against it); one
+  // you hit hard waits a little longer before it drives on.
   vehicle.onBump = (o, speed) => {
-    if (o.car && o.car.moving && speed > 1) o.car.stopTimer = 3;
+    if (o.moving) o.stopTimer = Math.max(o.stopTimer ?? 0, speed > 6 ? 5 : 2.5);
   };
 
   let hornTimer = 0;
@@ -1356,6 +1358,7 @@ async function start() {
     audio.setHorn(hooting);
     chase.lookBack = mode === "drive" && input.lookBack;
     const dynamicCars = traffic.colliders();
+    vehicle.traffic = traffic.cars; // (bumped into as boxes, where they are now: car/boxes.js)
     let controls = IDLE;
     if (mode === "drive") {
       controls = input;
@@ -1416,6 +1419,8 @@ async function start() {
     const braking = mode === "drive" && (controls.brake > 0 || (controls.reverse > 0 && fwd > 0.8) || (controls.throttle > 0 && fwd < -0.8));
     carFx.begin();
     traffic.update(dt, mode === "foot" ? people.player : vehicle, chase.camera);
+    // (A car that has just driven into you backs off to where it was: it never pushes you along.)
+    if (mode !== "foot") traffic.keepOff(vehicle);
     rotation.update(dt, chase.camera.globalPosition.x, chase.camera.globalPosition.z);
     roadworks.update(dt, vehicle, mode === "drive");
     carFx.add(car.root.computeWorldMatrix(true), playerFx, braking, car.body.computeWorldMatrix(true));

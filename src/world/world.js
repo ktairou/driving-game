@@ -2,6 +2,7 @@ import { ISLANDS, ROAD_HALF_WIDTH, SEA_LEVEL } from "./layout.js";
 import { Island, SEA_FLOOR } from "./islands.js";
 import { RoadNetwork } from "./network.js";
 import { halfWidthAt } from "./motorway.js";
+import { Surface } from "./surface.js";
 
 const DECK_CELL = 24;
 // With roads on top of others (a motorway on a bridge over a road), the
@@ -19,6 +20,7 @@ export class World {
     for (const isl of this.islands) isl.buildGrid(this.network);
     this._indexBridges();
     this.slabs = []; // raised flat areas such as pavements, added by the towns
+    this.surface = new Surface(this); // what is drawn, for things resting on it (surface.js)
   }
 
   // Places kept free of trees and rocks: circles (fuel stations) and turned
@@ -118,6 +120,25 @@ export class World {
       if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1 && s.top > top && (y === undefined || s.top <= y + STEP_UP)) top = s.top;
     }
     return top;
+  }
+
+  // The drawn surface under (x, z), for things that rest on it: your car's
+  // wheels, you on foot, parked cars (surface.js). Roads as drawn, the
+  // terrain mesh as drawn, pads (drives, forecourts, strips), pavements.
+  // With `y`, as getHeight: nothing more than STEP_UP above it.
+  surfaceHeight(x, z, y) {
+    const r = this.surface.road(x, z, y, STEP_UP);
+    let top;
+    if (r?.core) top = r.h;
+    else {
+      const i = this.islandAt(x, z);
+      const g = i ? this.surface.terrain(i, x, z) : SEA_FLOOR;
+      top = r ? Math.max(r.h, g) : g;
+    }
+    for (const s of this.slabs) {
+      if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1 && s.top > top && (y === undefined || s.top <= y + STEP_UP)) top = s.top;
+    }
+    return this.surface.pad(x, z, y, STEP_UP, top);
   }
 
   getNormal(x, z, e = 1.5, y) {

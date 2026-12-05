@@ -1,0 +1,131 @@
+import { ROAD_HALF_WIDTH } from "./layout.js";
+import { halfWidthAt } from "./motorway.js";
+
+// The surface you actually see, for things that rest on it (your car's
+// wheels, you on foot, parked cars). The height grid (islands.js) is finer
+// than the drawn ground and a little below the drawn roads, so a car resting
+// on the grid looked sunk: 4 cm into every road, more into the home drive
+// and the drag strips, and up to a few tens of centimetres in dips, where the
+// drawn ground (a 6 m mesh) is higher than the 2 m grid under it.
+//
+// Here instead:
+//  - on a road: the road ribbon exactly as road.js draws it (flat across, at
+//    its centre line height plus LIFT, the gravel shoulder sloping 8 cm down
+//    over 1.6 m). Where roads overlap (junctions), the highest one: the one
+//    you see on top.
+//  - off the road: the drawn terrain mesh itself (terrain.js), triangle by
+//    triangle, including where it is tucked under the road edge.
+//  - pads (home drive and lawn, forecourts, drag strips): their tops.
+
+const LIFT = 0.04; // road.js: the road surface sits this far above its centre line heights
+const SHOULDER = 1.6; // road.js: gravel out to this past the edge...
+const SHOULDER_DROP = 0.075; // ...falling this much
+const STEP = 6; // terrain.js: metres between terrain mesh points
+const TUCK = 0.35; // terrain.js: mesh points near a road are pulled down this far
+const TUCK_NEAR = ROAD_HALF_WIDTH + 1.5;
+const CELL = 16; // road pieces are filed in squares this big
+
+export class Surface {
+  constructor(world) {
+    this.world = world;
+    this.cells = new Map();
+    this.pads = [];
+    for (const road of world.network.roads) {
+      const n = road.count;
+      const segs = road.closed ? n : n - 1;
+      for (let i = 0; i < segs; i++) {
+        const j = (i + 1) % n;
+        const a = road.points[i];
+        const b = road.points[j];
+        const hw = Math.max(halfWidthAt(road, i), halfWidthAt(road, j));
+        const seg = { ax: a[0], az: a[1], bx: b[0], bz: b[1], ha: road.heights[i] + LIFT, hb: road.heights[j] + LIFT, wa: halfWidthAt(road, i), wb: halfWidthAt(road, j) };
+        const reach = hw + SHOULDER + 0.2;
+        const gx0 = Math.floor((Math.min(a[0], b[0]) - reach) / CELL);
+        const gx1 = Math.floor((Math.max(a[0], b[0]) + reach) / CELL);
+        const gz0 = Math.floor((Math.min(a[1], b[1]) - reach) / CELL);
+        const gz1 = Math.floor((Math.max(a[1], b[1]) + reach) / CELL);
+        for (let gz = gz0; gz <= gz1; gz++) {
+          for (let gx = gx0; gx <= gx1; gx++) {
+            const k = gx * 100003 + gz;
+            let list = this.cells.get(k);
+            if (!list) this.cells.set(k, (list = []));
+            list.push(seg);
+          }
+        }
+      }
+    }
+  }
+
+  // The road surface under (x, z): { h, core } for the highest road whose
+  // drawn surface covers the point (`core`: on the asphalt, not the
+  // shoulder), or null. With `y`, none more than `stepUp` above it (a bridge
+  // overhead doesn't count).
+  road(x, z, y, stepUp) {
+    const list = this.cells.get(Math.floor(x / CELL) * 100003 + Math.floor(z / CELL));
+    if (!list) return null;
+    let core = null; // the highest asphalt over the point
+    let edge = null; // the highest shoulder
+    for (const s of list) {
+      const abx = s.bx - s.ax;
+      const abz = s.bz - s.az;
+      const len2 = abx * abx + abz * abz || 1e-6;
+      const t0 = ((x - s.ax) * abx + (z - s.az) * abz) / len2;
+      if (t0 < -0.02 || t0 > 1.02) continue;
+      const t = t0 < 0 ? 0 : t0 > 1 ? 1 : t0;
+      const hw = s.wa + (s.wb - s.wa) * t;
+      const d = Math.hypot(x - (s.ax + abx * t), z - (s.az + abz * t));
+      if (d > hw + SHOULDER) continue;
+      const on = d <= hw;
+      const h = s.ha + (s.hb - s.ha) * t - (on ? 0 : (SHOULDER_DROP * (d - hw)) / SHOULDER);
+      if (y !== undefined && h > y + stepUp) continue;
+      if (on) core = core === null ? h : Math.max(core, h);
+      else edge = edge === null ? h : Math.max(edge, h);
+    }
+    // (Where another road joins, road.js leaves its shoulder out: asphalt wins.)
+    if (core !== null) return { h: core, core: true };
+    return edge === null ? null : { h: edge, core: false };
+  }
+
+  // The drawn terrain mesh's height at (x, z) on an island (terrain.js:
+  // points every STEP metres, each cell cut corner to corner).
+  terrain(island, x, z) {
+    const fx = (x - island.minX) / STEP;
+    const fz = (z - island.minZ) / STEP;
+    const i = Math.floor(fx);
+    const j = Math.floor(fz);
+    const tx = fx - i;
+    const tz = fz - j;
+    const p = (ii, jj) => {
+      const px = island.minX + ii * STEP;
+      const pz = island.minZ + jj * STEP;
+      const h = island.getHeight(px, pz);
+      return island.getRoadDistance(px, pz) < TUCK_NEAR ? h - TUCK : h;
+    };
+    const h00 = p(i, j);
+    const h11 = p(i + 1, j + 1);
+    // (terrain.js: triangles (i,j)(i+1,j)(i+1,j+1) and (i,j)(i+1,j+1)(i,j+1).)
+    if (tx >= tz) {
+      const h10 = p(i + 1, j);
+      return h00 + tx * (h10 - h00) + tz * (h11 - h10);
+    }
+    const h01 = p(i, j + 1);
+    return h00 + tz * (h01 - h00) + tx * (h11 - h01);
+  }
+
+  // A flat top drawn over levelled ground (a drive, a forecourt, a strip):
+  // centre (x, z), half sizes hu along (ux, uz) and hw across it.
+  addPad(x, z, ux, uz, hu, hw, top) {
+    this.pads.push({ x, z, ux, uz, hu, hw, top, r: Math.hypot(hu, hw) });
+  }
+
+  pad(x, z, y, stepUp, top) {
+    for (const p of this.pads) {
+      const rx = x - p.x;
+      const rz = z - p.z;
+      if (Math.abs(rx) > p.r || Math.abs(rz) > p.r) continue;
+      if (Math.abs(rx * p.ux + rz * p.uz) > p.hu || Math.abs(rx * p.uz - rz * p.ux) > p.hw) continue;
+      if (p.top > top && (y === undefined || p.top <= y + stepUp)) top = p.top;
+    }
+    return top;
+  }
+}

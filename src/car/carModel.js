@@ -395,6 +395,19 @@ export async function loadVehicle(scene, id, onProgress) {
     for (const m of list) m.setParent(spin);
     wheels.push({ front: c.z > 0, left: c.x < 0, steer, spin, rest: c.clone(), offset: 0, radius: (max.y - min.y) / 2, key: k });
   }
+  // Stand the tyres on the ground: the lowest tyre's bottom at the car's own
+  // y = 0, where the physics puts the road. (Some models sit a little above
+  // or below their origin, so the car looked sunk in, or floating.)
+  if (wheels.length) {
+    const lift = -Math.min(...wheels.map((w) => w.rest.y - w.radius));
+    if (Math.abs(lift) > 0.005 && Math.abs(lift) < 0.5) {
+      body.position.y += lift;
+      for (const w of wheels) {
+        w.rest.y += lift;
+        w.steer.position.y += lift;
+      }
+    }
+  }
   // Brake calipers turn with their wheel's steering, but don't spin.
   for (const m of parts) {
     const k = /^caliper_(\d+)/.exec(m.name)?.[1];

@@ -1,6 +1,7 @@
 import { Quaternion } from "@babylonjs/core";
 import { clamp, lerp, smoothstep } from "../noise.js";
 import { WHEEL_RADIUS } from "./carModel.js";
+import { carBox, boxOverlap } from "./boxes.js";
 import { WORLD_LIMIT, SEA_LEVEL } from "../world/layout.js";
 
 const G = 9.81;
@@ -83,6 +84,8 @@ export class Vehicle {
       this.hitRadius = this.halfTrack * 0.98;
       this.hitOffsets = [this.a - 0.15, 0, -this.b + 0.1];
     }
+    // The box it is to other cars (boxes.js): bumper to bumper, side to side.
+    this.box = g.front !== undefined ? { hl: (g.front - g.rear) / 2, off: (g.front + g.rear) / 2, hw: g.halfWidth } : { hl: this.L / 2 + 0.7, off: (this.a - this.b) / 2, hw: this.halfTrack + 0.15 };
     this.power = spec.power ?? 300000; // W
     this.maxDrive = spec.maxDrive ?? 10500; // N
     this.brakeForce = 15000 * (this.mass / 1350);
@@ -117,7 +120,7 @@ export class Vehicle {
     this.launchCharge = 0;
     this.launchTime = 0;
     this.steerInput = 0;
-    this.y = this.world.getHeight(x, z, y);
+    this.y = this.world.surfaceHeight(x, z, y);
     this.grounded = true;
     this._updateTilt(true);
     this.sync();
@@ -131,7 +134,7 @@ export class Vehicle {
       // forward = (s, c), right = (c, -s)
       const x = this.x + s * lz + c * lx;
       const z = this.z + c * lz - s * lx;
-      pts.push(this.world.getHeight(x, z, this.y));
+      pts.push(this.world.surfaceHeight(x, z, this.y));
     }
     return pts; // FL, FR, RL, RR
   }
@@ -442,6 +445,7 @@ export class Vehicle {
       let other = null;
       // Moving things: other cars and people.
       for (const o of this.dynamic) {
+        if (o.car) continue; // (cars are boxes: below)
         // (Not something on another level: a car on a bridge above or below.)
         const oy = o.car?.y ?? o.person?.y;
         if (oy !== undefined && Math.abs(oy - this.y) > 3) continue;
@@ -497,6 +501,42 @@ export class Vehicle {
         this.scrapeAt = at;
       }
     }
+    // Other cars, as boxes (boxes.js), where they are now: pushed out of
+    // them, then out of any wall that push put us into.
+    const me = carBox(this.x, this.z, this.heading, this.box.hl, this.box.hw, this.box.off);
+    for (const o of this.traffic ?? []) {
+      if (Math.abs(o.x - this.x) > 14 || Math.abs(o.z - this.z) > 14) continue;
+      if (Math.abs(o.y - this.y) > 3) continue; // (on a bridge above or a road below)
+      const hit = boxOverlap(me, carBox(o.x, o.z, o.yaw, o.type.length / 2, o.type.halfWidth));
+      if (!hit) continue;
+      this.x += hit.nx * hit.depth;
+      this.z += hit.nz * hit.depth;
+      me.x += hit.nx * hit.depth;
+      me.z += hit.nz * hit.depth;
+      this.onBump?.(o, Math.hypot(this.vx, this.vz));
+      const rx = hit.cx - this.x;
+      const rz = hit.cz - this.z;
+      const r = this._impulse(rx, rz, hit.nx, hit.nz, o);
+      if (!r) continue;
+      const at = { x: hit.cx, y: this.y + 0.55, z: hit.cz, nx: hit.nx, nz: hit.nz, lx: rx * c - rz * s, lz: rx * s + rz * c, nlx: hit.nx * c - hit.nz * s, nlz: hit.nx * s + hit.nz * c, speed: r.into };
+      if (r.into > 2.5) {
+        this.impact = Math.max(this.impact, clamp(r.into / 15, 0, 1));
+        this.onImpact?.(at);
+      }
+      if (r.slide > 2 && r.slide / 20 > scrape) {
+        scrape = clamp(r.slide / 20, 0, 1);
+        this.scrapeAt = at;
+      }
+      for (const off of this.hitOffsets) {
+        const cx = this.x + s * off;
+        const cz = this.z + c * off;
+        const wall = this.colliders.resolveCircle(cx, cz, radius, this.y);
+        if (wall) {
+          this.x += wall.x - cx;
+          this.z += wall.z - cz;
+        }
+      }
+    }
     this.scrape = lerp(this.scrape, scrape, 0.25);
   }
 
@@ -547,7 +587,7 @@ export class Vehicle {
       w.steer.rotation.y = w.front ? this.steer : 0;
       w.spin.rotation.x = this.wheelSpin;
       const groundAt = this.wheelGround ? this.wheelGround[w.groundIndex ?? i] : this.y;
-      const target = this.grounded ? clamp(groundAt - planeAt(w.rest.z, w.rest.x), -0.1, 0.1) : -0.08;
+      const target = this.grounded ? clamp(groundAt - planeAt(w.rest.z, w.rest.x), -0.16, 0.16) : -0.08;
       w.offset = lerp(w.offset, target, 0.3);
       w.steer.position.y = w.rest.y + w.offset;
     });

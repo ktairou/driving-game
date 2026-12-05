@@ -448,7 +448,7 @@ export class People {
       const a = cameraYaw + Math.atan2(stickX, -stickY);
       let nx = p.x + Math.sin(a) * speed * dt;
       let nz = p.z + Math.cos(a) * speed * dt;
-      const h = this.world.getHeight(nx, nz, p.y);
+      const h = this.world.surfaceHeight(nx, nz, p.y);
       if (h > SEA_LEVEL + 0.15 && Math.abs(h - p.y) < 1.2) {
         const hit = colliders.resolveCircle(nx, nz, 0.35, p.y);
         if (hit) {
@@ -470,7 +470,7 @@ export class People {
       }
       p.heading = turnTowards(p.heading, a, 9 * dt);
     }
-    p.y = lerp(p.y, this.world.getHeight(p.x, p.z, p.y), 0.4);
+    p.y = lerp(p.y, this.world.surfaceHeight(p.x, p.z, p.y), 0.4);
     p.speed = speed;
   }
 

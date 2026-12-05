@@ -302,6 +302,7 @@ export function buildStations(scene, world, colliders, stations) {
 
     // Forecourt, with a painted box at each place to stop.
     flat(mats.pad, -PAD_U, PAD_U, EDGE, EDGE + PAD_W, 0.03);
+    world.surface.addPad(...s.at(0, EDGE + PAD_W / 2), s.tx, s.tz, PAD_U, PAD_W / 2, s.y + 0.03); // (wheels rest on it: surface.js)
     for (const sp of s.spots) {
       for (const [a, b] of [[-2.6, -2.48], [2.48, 2.6]]) flat(mats.line, sp.u + a, sp.u + b, sp.w - 1.5, sp.w + 1.5, 0.045, 1);
     }
