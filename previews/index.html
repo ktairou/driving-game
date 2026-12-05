@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en" class="gallery">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
+    <script>performance.setResourceTimingBufferSize(5000);</script>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta http-equiv="Cache-Control" content="no-cache" />
+    <title>Driving game: look previews</title>
+    <link rel="stylesheet" href="./src/preview.css" />
+    <style>
+      html.gallery,
+      html.gallery body {
+        overflow: auto;
+        height: auto;
+        background: #12161d;
+        -webkit-user-select: auto;
+        user-select: auto;
+      }
+      main {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 28px 20px 60px;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 28px;
+      }
+      .lead {
+        margin: 0 0 22px;
+        opacity: 0.8;
+        max-width: 720px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+        gap: 16px;
+      }
+      .card {
+        background: #1c222c;
+        border-radius: 16px;
+        overflow: hidden;
+        color: inherit;
+        text-decoration: none;
+        display: flex;
+        flex-direction: column;
+      }
+      .card img {
+        width: 100%;
+        aspect-ratio: 1180 / 820;
+        object-fit: cover;
+        display: block;
+        background: #2a3240;
+      }
+      .card .body {
+        padding: 14px 16px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        flex: 1;
+      }
+      .card h2 {
+        margin: 0;
+        font-size: 19px;
+      }
+      .card p {
+        margin: 0;
+        opacity: 0.85;
+      }
+      .score {
+        margin-top: auto;
+        padding-top: 8px;
+        font-weight: 700;
+      }
+      .score.none {
+        font-weight: 400;
+        opacity: 0.6;
+      }
+      .soon {
+        opacity: 0.55;
+      }
+      .chip {
+        display: inline-block;
+        font-size: 12px;
+        font-weight: 700;
+        padding: 3px 8px;
+        border-radius: 99px;
+        background: #3a4352;
+        margin-left: 6px;
+        vertical-align: 2px;
+      }
+      h3 {
+        margin: 34px 0 10px;
+        font-size: 20px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        background: #1c222c;
+        border-radius: 14px;
+        overflow: hidden;
+      }
+      th,
+      td {
+        padding: 12px 14px;
+        text-align: left;
+      }
+      th {
+        background: #252d39;
+        font-weight: 600;
+      }
+      tr + tr td {
+        border-top: 1px solid #2a3240;
+      }
+      .good {
+        color: #7ee0a1;
+      }
+      .ok {
+        color: #f3d36b;
+      }
+      .bad {
+        color: #ff8f80;
+      }
+      .muted {
+        opacity: 0.6;
+      }
+      .foot {
+        margin-top: 14px;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Pick a look</h1>
+      <p class="lead">The same street, drawn six ways. Open each one on this iPad, tap <b>Run test</b>, and come back here. The table at the bottom ranks them on this device.</p>
+      <div class="grid" id="cards"></div>
+      <h3>Results on this device</h3>
+      <div id="table"></div>
+      <div class="foot">
+        <button class="pv-btn" id="clear">Clear results</button>
+        <span class="muted">fps = pictures per second. 60 is the most an iPad screen shows; higher numbers only show up on a PC.</span>
+      </div>
+    </main>
+    <script type="module" src="./src/gallery.js"></script>
+  </body>
+</html>

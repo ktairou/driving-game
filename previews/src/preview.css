@@ -1,0 +1,115 @@
+/* Shared by every preview page and the front page. */
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #9fb4c8;
+  font: 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: #fff;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  outline: none;
+}
+
+.pv-panel {
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  padding: 10px 12px;
+  background: rgba(10, 14, 20, 0.62);
+  border-radius: 12px;
+  pointer-events: none;
+  min-width: 250px;
+}
+.pv-title {
+  font-weight: 700;
+  font-size: 16px;
+  margin-bottom: 4px;
+}
+.pv-lines {
+  margin: 0;
+  font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre;
+}
+
+.pv-bar {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  gap: 10px;
+}
+.pv-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 12px;
+  padding: 14px 18px;
+  min-height: 50px;
+  font: 600 16px/1 inherit;
+  font-family: inherit;
+  color: #fff;
+  background: rgba(10, 14, 20, 0.66);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+.pv-btn:disabled {
+  opacity: 0.7;
+}
+.pv-go {
+  background: #1f7a4a;
+}
+
+.pv-card {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(460px, 92vw);
+  padding: 22px 24px;
+  background: rgba(14, 18, 26, 0.92);
+  border-radius: 18px;
+}
+.pv-card h2 {
+  margin: 0 0 6px;
+  font-size: 19px;
+}
+.pv-card p {
+  margin: 6px 0;
+}
+.pv-big {
+  font-size: 46px;
+  font-weight: 800;
+  color: #7ee0a1;
+}
+.pv-note {
+  opacity: 0.75;
+  font-size: 14px;
+}
+.pv-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.pv-loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  background: #9fb4c8;
+}

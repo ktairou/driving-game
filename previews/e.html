@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
+    <script>performance.setResourceTimingBufferSize(5000);</script>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta http-equiv="Cache-Control" content="no-cache" />
+    <title>Preview E</title>
+    <link rel="stylesheet" href="./src/preview.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="loading" class="pv-loading">Loading preview E…</div>
+    <script type="module">
+      import { run } from "./src/babylon.js";
+      run("e").catch((e) => {
+        console.error(e);
+        document.getElementById("loading").textContent = "Couldn't load: " + e.message;
+      });
+    </script>
+  </body>
+</html>
