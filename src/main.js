@@ -13,6 +13,7 @@ import { Roadworks } from "./world/cones.js";
 import { buildTown } from "./world/town.js";
 import { buildLandmarks } from "./world/landmarks.js";
 import { buildNature } from "./world/nature.js";
+import { buildXmas } from "./world/xmas.js";
 import { buildGroundCover } from "./world/groundCover.js";
 import { updateWind } from "./world/wind.js";
 import { buildParks } from "./world/parks.js";
@@ -178,6 +179,7 @@ async function start() {
   await nextFrame();
   const nature = buildNature(scene, world, colliders, preset, parks.trees);
   const cover = buildGroundCover(scene, world, colliders, preset, nature.trunk);
+  const xmas = buildXmas(scene, world, colliders);
 
   setProgress(0.46, "Bringing the car round…");
   // The concept car, or one of the downloaded vehicles.
@@ -1477,6 +1479,7 @@ async function start() {
       homeParts.lamp.emissiveColor.set(2.2 * dusk, 1.8 * dusk, 1.1 * dusk);
       homeParts.inside.setNight(dusk);
       homeParts.setDusk(dusk);
+      xmas.setDusk(dusk);
     }
     londonEye.update(me.x, me.z);
     landmarkTimer -= dt;
@@ -1706,7 +1709,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, get edgeBlur() { return edgeBlur; } };
   }
 }
 
