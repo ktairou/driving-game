@@ -81,8 +81,9 @@ export class Surface {
       if (on) core = core === null ? h : Math.max(core, h);
       else edge = edge === null ? h : Math.max(edge, h);
     }
-    // (Where another road joins, road.js leaves its shoulder out: asphalt wins.)
-    if (core !== null) return { h: core, core: true };
+    // (Where another road joins, road.js leaves its shoulder out: asphalt wins.
+    // But not a road far below: the edge of a flyover over it is what you're on.)
+    if (core !== null && (edge === null || core >= edge - 0.3)) return { h: core, core: true };
     return edge === null ? null : { h: edge, core: false };
   }
 
