@@ -171,6 +171,10 @@ export class Vehicle {
   }
 
   _step(dt, input) {
+    // (Where it was, so a push through a wall can be undone: _keepOutOfWalls.)
+    const px = this.x;
+    const pz = this.z;
+    const ph = this.heading;
     const s = Math.sin(this.heading);
     const c = Math.cos(this.heading);
     // forward = (s, c), right = (c, -s)
@@ -359,6 +363,7 @@ export class Vehicle {
     }
 
     this._collide();
+    this._keepOutOfWalls(px, pz, ph);
 
     // --- Up and down ---------------------------------------------------------------
     this._updateTilt(false);
@@ -538,6 +543,37 @@ export class Vehicle {
       }
     }
     this.scrape = lerp(this.scrape, scrape, 0.25);
+  }
+
+  // Wall-pushing can't win against a shove: another car pressing you into a
+  // building could push your middle past its wall, and the wall then pushed
+  // you out on its far side, into the building, where you couldn't be seen.
+  // So if any of the car's bumper circles crossed a wall or post on its way
+  // this step, go back to where it was, bouncing off a little.
+  _keepOutOfWalls(px, pz, ph) {
+    const s0 = Math.sin(ph);
+    const c0 = Math.cos(ph);
+    const s1 = Math.sin(this.heading);
+    const c1 = Math.cos(this.heading);
+    for (const off of this.hitOffsets) {
+      const ax = px + s0 * off;
+      const az = pz + c0 * off;
+      const dx = this.x + s1 * off - ax;
+      const dz = this.z + c1 * off - az;
+      const len = Math.hypot(dx, dz);
+      if (len < 1e-4) continue;
+      const hit = this.colliders.rayDistance(ax, az, dx / len, dz / len, len, this.y);
+      // (0: it started inside something small; leave that to the usual push.)
+      if (hit > 0 && hit < len - 1e-4) {
+        this.x = px;
+        this.z = pz;
+        this.heading = ph;
+        this.vx *= -0.2;
+        this.vz *= -0.2;
+        this.yawRate *= 0.5;
+        return;
+      }
+    }
   }
 
   // A crash, worked out as a push at the point of contact: it stops the car

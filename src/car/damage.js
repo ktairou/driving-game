@@ -7,7 +7,11 @@ import { clamp, lerp } from "../noise.js";
 
 // Outside parts of your car that can be bent.
 const DENTABLE = /^car_(Paint|Panel|material2|Headlight|Brakelight|Signallight|Mirror|Glass|Mechanical|License)/;
-const MAX_DENT = 0.17; // no panel folds in further than this, however many hits
+// No panel folds in further than this, however many hits. (It was 0.17 m: deep
+// enough to push the outside of the car in behind its insides and the parts
+// under the paint, so bits of the car looked to vanish after a few bumps.)
+const MAX_DENT = 0.07;
+const DENT_FROM = 4; // m/s (about 15 km/h) into something before it dents at all
 const NORMAL_TILT = 1.6; // exaggerates how much a dent catches the light
 
 const hash = (x) => {
@@ -104,7 +108,7 @@ export class CarDamage {
   hit(hit) {
     const { speed } = hit;
     if (speed > 3.5) this._spray(hit, clamp(speed * 5, 12, 140));
-    if (speed < 2.5) return;
+    if (speed < DENT_FROM) return;
     this.damage = Math.min(1, this.damage + (speed / 24) ** 2);
     this._dent(hit.lx, 0.55, hit.lz, hit.nlx, hit.nlz, speed);
   }
@@ -121,7 +125,7 @@ export class CarDamage {
 
   // Pushes the panels in around (px, py, pz), along (dx, 0, dz), in car-body space.
   _dent(px, py, pz, dx, dz, speed) {
-    const depth = clamp((speed - 2) * 0.011, 0, 0.11);
+    const depth = clamp((speed - DENT_FROM) * 0.004, 0, 0.045);
     const R = clamp(0.35 + speed * 0.025, 0.35, 0.85);
     const R2 = R * R;
     const p = new Vector3();
@@ -141,7 +145,9 @@ export class CarDamage {
         if (d2 >= R2) continue;
         const t = 1 - d2 / R2;
         // Metal crumples unevenly, so vary the depth a little from place to place.
-        const crumple = 0.6 + 0.4 * hash(orig[i] * 7.1 + orig[i + 1] * 5.7 + orig[i + 2] * 13.3);
+        // (Only a little: neighbouring points pushed very differently fold
+        // the panel over itself, showing holes.)
+        const crumple = 0.85 + 0.15 * hash(orig[i] * 7.1 + orig[i + 1] * 5.7 + orig[i + 2] * 13.3);
         const push = Math.min(depth * t * t * crumple, MAX_DENT - moved[v]);
         if (push <= 0) continue;
         moved[v] += push;

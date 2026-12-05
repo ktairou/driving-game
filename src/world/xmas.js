@@ -104,8 +104,11 @@ export function buildXmas(scene, world, colliders) {
       if (isl.def.landmarks.some((lm) => Math.hypot(px - lm.x, pz - lm.z) < (lm.base ?? 30) / 2 + 12)) continue;
       const y = world.getHeight(px, pz);
       if (y < SEA_LEVEL + 1 || Math.abs(y - road.heights[i]) > 2.5) continue;
-      list.push({ x: px, y: y - 0.05, z: pz, yaw: (i * 2.399) % (Math.PI * 2), s: 0.85 + ((i * 7) % 5) * 0.07 });
-      colliders.addCircle(px, pz, 0.3);
+      const s = 0.85 + ((i * 7) % 5) * 0.07;
+      list.push({ x: px, y: y - 0.05, z: pz, yaw: (i * 2.399) % (Math.PI * 2), s });
+      // (As wide as the lowest branches at bonnet height, not just the trunk,
+      // so a car stops at the branches instead of driving into them.)
+      colliders.addCircle(px, pz, 1.2 * s);
     }
   }
   // ...and smaller ones down each town's main street, on the pavement by the
@@ -121,7 +124,7 @@ export function buildXmas(scene, world, colliders) {
         const z = sz + side * (ROAD_HALF_WIDTH + 1.4);
         if (world.network.isNearMeeting(x, z, 13) || colliders.resolveCircle(x, z, 0.9)) continue;
         list.push({ x, y: world.getHeight(x, z) - 0.02, z, yaw: (k * 1.7 + side) % (Math.PI * 2), s: 0.55 });
-        colliders.addCircle(x, z, 0.2);
+        colliders.addCircle(x, z, 0.7);
       }
     }
   }
