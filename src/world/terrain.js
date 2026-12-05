@@ -188,6 +188,68 @@ function groundMaterial(scene, name, desert) {
 // 0..1 into a byte, for the packed per-vertex ground data.
 const byte = (v) => Math.round(clamp(v, 0, 1) * 255);
 
+// Holes cut out of the ground (the pool at home: world.terrainHoles), so what
+// is dug below it shows. Each is a rectangle: centre (x, z), half sizes hu
+// along (ux, uz) and hw along (nx, nz). A ground triangle that reaches one is
+// cut exactly round it: the parts outside it are kept, as new triangles.
+const UP = [0, 1, 0];
+function holeNear(h, xs, zs) {
+  const r = Math.hypot(h.hu, h.hw);
+  return Math.min(...xs) < h.x + r && Math.max(...xs) > h.x - r && Math.min(...zs) < h.z + r && Math.max(...zs) > h.z - r;
+}
+// The polygon (points { x, z, b: weights of the triangle's three corners })
+// cut down to where ax * (x - hx) + az * (z - hz) + c >= 0.
+function clipPoly(poly, h, ax, az, c) {
+  const out = [];
+  const f = (p) => ax * (p.x - h.x) + az * (p.z - h.z) + c;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % poly.length];
+    const fp = f(p);
+    const fq = f(q);
+    if (fp >= 0) out.push(p);
+    if (fp >= 0 !== fq >= 0) {
+      const t = fp / (fp - fq);
+      out.push({ x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t, b: p.b.map((v, k) => v + (q.b[k] - v) * t) });
+    }
+  }
+  return out;
+}
+// The parts of a polygon outside a hole: four pieces that don't overlap
+// (beyond each long side, then beyond each short end between them).
+function outsideHole(poly, h) {
+  const { ux, uz, nx, nz, hu, hw } = h;
+  const pieces = [clipPoly(poly, h, -nx, -nz, -hw), clipPoly(poly, h, nx, nz, -hw)];
+  const mid = clipPoly(clipPoly(poly, h, nx, nz, hw), h, -nx, -nz, hw);
+  if (mid.length >= 3) pieces.push(clipPoly(mid, h, -ux, -uz, -hu), clipPoly(mid, h, ux, uz, -hu));
+  return pieces.filter((p) => p.length >= 3);
+}
+// Adds triangle (a, b, c) of `g` with the holes `hs` cut out of it.
+function addCutTriangle(g, mask, tri, hs) {
+  const P = g.positions;
+  let pieces = [tri.map((v, k) => ({ x: P[v * 3], z: P[v * 3 + 2], b: [k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0] }))];
+  for (const h of hs) pieces = pieces.flatMap((p) => outsideHole(p, h));
+  for (const poly of pieces) {
+    const ids = poly.map((pt) => {
+      const pos = [0, 0, 0];
+      const n = [0, 0, 0];
+      const m = [0, 0, 0, 0];
+      pt.b.forEach((w, k) => {
+        const v = tri[k];
+        for (let i = 0; i < 3; i++) {
+          pos[i] += P[v * 3 + i] * w;
+          n[i] += g.normals[v * 3 + i] * w;
+        }
+        for (let i = 0; i < 4; i++) m[i] += mask[v * 4 + i] * w;
+      });
+      const l = Math.hypot(n[0], n[1], n[2]) || 1;
+      mask.push(...m.map(Math.round));
+      return g.addVertex(pos, [n[0] / l, n[1] / l, n[2] / l], [pos[0] / GRASS_TILE, pos[2] / GRASS_TILE]);
+    });
+    for (let k = 1; k < ids.length - 1; k++) g.addTriangle(ids[0], ids[k], ids[k + 1], UP);
+  }
+}
+
 function buildIsland(scene, world, island, material) {
   const def = island.def;
   const desert = def.climate === "desert";
@@ -215,8 +277,8 @@ function buildIsland(scene, world, island, material) {
       // Per vertex, a byte each: road verge, macro colour drift (two scales,
       // stretched to use the whole range), forest density, and farmland (or,
       // in the desert, the dunes).
-      const mask = new Uint8Array((ni + 1) * (nj + 1) * 4);
-      let k = 0;
+      // (A plain list: cutting round a hole adds vertices.)
+      const mask = [];
       let above = false;
       for (let j = 0; j <= nj; j++) {
         for (let i = 0; i <= ni; i++) {
@@ -230,24 +292,33 @@ function buildIsland(scene, world, island, material) {
           g.addVertex([x, h, z], world.getNormal(x, z, STEP), [x / GRASS_TILE, z / GRASS_TILE]);
           const macro = 0.55 * fbm(island.noiseC, x / 140 + 5.1, z / 140 - 2.3, 3) + 0.45 * fbm(island.noiseC, x / 700 - 7.7, z / 700 + 3.1, 2);
           const forest = forestDensity(x, z);
-          mask[k++] = byte(1 - smoothstep(ROAD_HALF_WIDTH + 0.5, ROAD_HALF_WIDTH + 4.5, d));
-          mask[k++] = byte(0.5 + macro * 0.75);
-          mask[k++] = byte(forest);
-          mask[k++] = byte(desert ? island.dune(x, z) : farmland(x, z, forest));
+          mask.push(
+            byte(1 - smoothstep(ROAD_HALF_WIDTH + 0.5, ROAD_HALF_WIDTH + 4.5, d)),
+            byte(0.5 + macro * 0.75),
+            byte(forest),
+            byte(desert ? island.dune(x, z) : farmland(x, z, forest)),
+          );
         }
       }
       if (!above) continue; // all under the sea
       const row = ni + 1;
+      const x0 = island.minX + i0 * STEP;
+      const z0 = island.minZ + j0 * STEP;
+      const holes = (world.terrainHoles ?? []).filter((h) => holeNear(h, [x0, x0 + ni * STEP], [z0, z0 + nj * STEP]));
       for (let j = 0; j < nj; j++) {
         for (let i = 0; i < ni; i++) {
           const a = j * row + i;
-          g.addTriangle(a, a + 1, a + row + 1, [0, 1, 0]);
-          g.addTriangle(a, a + row + 1, a + row, [0, 1, 0]);
+          for (const tri of [[a, a + 1, a + row + 1], [a, a + row + 1, a + row]]) {
+            const P = g.positions;
+            const hs = holes.length ? holes.filter((h) => holeNear(h, tri.map((v) => P[v * 3]), tri.map((v) => P[v * 3 + 2]))) : holes;
+            if (hs.length) addCutTriangle(g, mask, tri, hs);
+            else g.addTriangle(tri[0], tri[1], tri[2], UP);
+          }
         }
       }
       const mesh = g.toMesh(`terrain_${def.id}_${cx}_${cz}`, scene);
       // Bytes, read by the shader as 0..1: a quarter of the memory of floats.
-      mesh.setVerticesBuffer(new VertexBuffer(scene.getEngine(), mask, "terrainMask", false, false, 4, false, 0, 4, VertexBuffer.UNSIGNED_BYTE, true));
+      mesh.setVerticesBuffer(new VertexBuffer(scene.getEngine(), new Uint8Array(mask), "terrainMask", false, false, 4, false, 0, 4, VertexBuffer.UNSIGNED_BYTE, true));
       mesh.material = material;
       mesh.receiveShadows = true;
       mesh.isPickable = false;
@@ -259,7 +330,8 @@ function buildIsland(scene, world, island, material) {
 }
 
 // Tileable ripple normal map, made from a handful of waves that wrap exactly.
-function waterNormals(scene) {
+// (Also the pool's at home.)
+export function waterNormals(scene) {
   const size = 256;
   const t = new DynamicTexture("waterNormals", { width: size, height: size }, scene, true, Texture.TRILINEAR_SAMPLINGMODE);
   const ctx = t.getContext();

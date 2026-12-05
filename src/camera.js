@@ -187,7 +187,8 @@ export class ChaseCamera {
     if (this._first) this.pos.copyFrom(want3);
     else this.pos = Vector3.Lerp(this.pos, want3, 1 - Math.exp(-dt * 6));
     cam.position.copyFrom(this.pos);
-    this.target.set(p.x, p.y + 1.45, p.z);
+    // (`look`: lower when lying in the water, swimming.)
+    this.target.set(p.x, p.y + (p.look ?? 1.45), p.z);
     cam.setTarget(this.target);
     cam.fov = lerp(cam.fov, 0.95, this._first ? 1 : 0.1);
     this._first = false;

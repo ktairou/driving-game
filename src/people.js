@@ -523,16 +523,21 @@ export class People {
       for (const g of Object.values(b.groups)) show ? g.play(true) : g.pause();
     }
     if (!show) return;
-    b.holder.position.set(p.x, p.y, p.z);
+    // (Swimming, pool in home.js: `pitch` lays you forward in the water, about
+    // your middle; `clip` and `clipRate` pick the moves.)
+    b.pitch = lerp(b.pitch ?? 0, p.pitch ?? 0, Math.min(1, this._dt * 5));
+    const back = Math.sin(b.pitch) * 0.9;
+    b.holder.position.set(p.x - Math.sin(p.heading) * back, p.y, p.z - Math.cos(p.heading) * back);
     b.holder.rotation.y = p.heading;
+    b.holder.rotation.x = b.pitch;
     const nat = this.natural[AVATARS[0][1]];
-    const target = p.speed < 0.05 ? "idle" : p.speed > 2.5 ? "run" : "walk";
+    const target = p.clip ?? (p.speed < 0.05 ? "idle" : p.speed > 2.5 ? "run" : "walk");
     const blend = Math.min(1, this._dt * 7);
     for (const [key, g] of Object.entries(b.groups)) {
       b.weights[key] += ((key === target ? 1 : 0) - b.weights[key]) * blend;
       g.weight = b.weights[key];
     }
-    b.groups.walk.speedRatio = clamp(p.speed / nat.walk, 0.5, 1.8);
-    b.groups.run.speedRatio = clamp(p.speed / nat.run, 0.7, 1.6);
+    b.groups.walk.speedRatio = p.clip ? (p.clipRate ?? 1) : clamp(p.speed / nat.walk, 0.5, 1.8);
+    b.groups.run.speedRatio = p.clip ? (p.clipRate ?? 1) : clamp(p.speed / nat.run, 0.7, 1.6);
   }
 }

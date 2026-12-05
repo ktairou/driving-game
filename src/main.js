@@ -662,6 +662,7 @@ async function start() {
       homeParts.inside.leave();
       weather.indoors = false;
     }
+    if (homeParts.pool.swimming && m !== "foot") homeParts.pool.stop(people.player);
     mode = m;
     const foot = m === "foot";
     input.footMode = foot;
@@ -772,6 +773,11 @@ async function start() {
   // garage, and sleeping, which moves the clock on to seven in the morning.
   let houseShown = "";
   const houseAct = (id) => {
+    if (id.startsWith("pool")) {
+      homeParts.pool.act(id, people.player);
+      chase._first = true;
+      return;
+    }
     const did = homeParts.inside.act(id);
     if (did === "outside") leaveHouse();
     else if (did === "garage") $("btn-garage").click();
@@ -786,7 +792,7 @@ async function start() {
   };
   const houseHud = () => {
     const box = $("house-actions");
-    const acts = mode === "foot" && homeParts.inside.on ? homeParts.inside.actions() : [];
+    const acts = mode !== "foot" || londonEye.ride ? [] : homeParts.inside.on ? homeParts.inside.actions() : homeParts.pool.actions(people.player);
     const key = acts.map((a) => `${a.id}|${a.label}`).join(";");
     if (key === houseShown) return;
     houseShown = key;
@@ -1397,8 +1403,14 @@ async function start() {
           leaveEye();
           toast("Thanks for riding the London Eye");
         }
+      } else if (homeParts.pool.swimming) {
+        // In the pool at home: wading and swimming (home.js).
+        const p = people.player;
+        if (homeParts.pool.swim(dt, input.stick.x, input.stick.y, chase.yaw, p) === "out") p.y = world.surfaceHeight(p.x, p.z, p.y + 1);
+        nearbyCar = null;
       } else {
         people.movePlayer(dt, input.stick.x, input.stick.y, chase.yaw, colliders, [...dynamicCars, ...own]);
+        homeParts.pool.check(people.player);
         // Which car could you get into?
         const p = people.player;
         const t = traffic.nearest(p.x, p.z, 3.6);
@@ -1461,6 +1473,7 @@ async function start() {
       homeParts.glass.emissiveColor.set(1.5 * dusk, 1.1 * dusk, 0.55 * dusk);
       homeParts.lamp.emissiveColor.set(2.2 * dusk, 1.8 * dusk, 1.1 * dusk);
       homeParts.inside.setNight(dusk);
+      homeParts.setDusk(dusk);
     }
     londonEye.update(me.x, me.z);
     landmarkTimer -= dt;
