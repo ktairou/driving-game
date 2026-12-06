@@ -188,7 +188,43 @@ function checks() {
   } catch (err) {
     out.push(`Sky: ? (${short(err)})`);
   }
+  try {
+    out.push(...carCheck(g));
+  } catch (err) {
+    out.push(`Your car: ? (${short(err)})`);
+  }
   if (preset) out.push(`Settings: ${JSON.stringify({ hour: settings.hour, weather: settings.weather, car: settings.car, scale: preset.scale })}`);
+  return out;
+}
+
+// Your car, part by part: anything not being drawn, and why. (After a bump,
+// parts of the car have been seen to vanish on an iPad.)
+function carCheck({ scene, car, damage, chase, mode, settings }) {
+  if (!car) return ["Your car: none"];
+  const active = new Set(scene.getActiveMeshes().data);
+  const finite = (m) => m.every(Number.isFinite);
+  const problems = [];
+  let shown = 0;
+  for (const m of car.meshes) {
+    const why = [];
+    if (m.isDisposed()) why.push("gone");
+    else {
+      if (!m.isEnabled()) why.push("off");
+      if (!m.isVisible) why.push("hidden");
+      if (m.visibility < 1) why.push(`see-through ${m.visibility.toFixed(2)}`);
+      if (!finite(m.computeWorldMatrix().m)) why.push("NOT A NUMBER (place)");
+      const pos = m.getVerticesData?.("position");
+      if (pos && !Array.prototype.every.call(pos, Number.isFinite)) why.push("NOT A NUMBER (shape)");
+      if (!m.isReady(true)) why.push("not ready");
+      if (mode === "drive" && m.isEnabled() && m.isVisible && !active.has(m)) why.push("not picked to draw");
+    }
+    if (why.length) problems.push(`${m.name}: ${why.join(", ")}`);
+    else shown++;
+  }
+  const bent = damage?.parts?.filter((p) => p.bent).length ?? 0;
+  const out = [`Your car: ${settings.car} · ${mode} · camera ${chase?.modeName ?? "?"} · ${car.meshes.length} parts, ${shown} drawn · dented ${bent} · damage ${Math.round((damage?.damage ?? 0) * 100)}%`];
+  for (const p of problems.slice(0, 12)) out.push(`  ${p}`);
+  if (problems.length > 12) out.push(`  +${problems.length - 12} more`);
   return out;
 }
 

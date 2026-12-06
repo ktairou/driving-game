@@ -1,5 +1,6 @@
 import { Vector3, Matrix, ParticleSystem, DynamicTexture, Color4 } from "@babylonjs/core";
 import { clamp, lerp } from "../noise.js";
+import { report } from "../report.js";
 
 // Crash damage you can see: panels dent where you hit, sparks fly when metal
 // hits or scrapes, and after a big enough knock the engine starts to smoke.
@@ -109,8 +110,15 @@ export class CarDamage {
     const { speed } = hit;
     if (speed > 3.5) this._spray(hit, clamp(speed * 5, 12, 140));
     if (speed < DENT_FROM) return;
+    // (A knock with a missing number in it would bend every panel out of
+    // existence: noted for the problem report and left alone.)
+    if (![hit.lx, hit.lz, hit.nlx, hit.nlz, speed].every(Number.isFinite)) {
+      report.add("error", `A bump with a bad number in it: ${JSON.stringify({ lx: hit.lx, lz: hit.lz, nlx: hit.nlx, nlz: hit.nlz, speed })}`);
+      return;
+    }
     this.damage = Math.min(1, this.damage + (speed / 24) ** 2);
-    this._dent(hit.lx, 0.55, hit.lz, hit.nlx, hit.nlz, speed);
+    const dented = this._dent(hit.lx, 0.55, hit.lz, hit.nlx, hit.nlz, speed);
+    report.add("info", `Bump at ${Math.round(speed * 2.237)} mph: ${dented.length ? `dented ${dented.join(", ")}` : "no dent"}`);
   }
 
   _spray(at, count) {
@@ -130,6 +138,7 @@ export class CarDamage {
     const R2 = R * R;
     const p = new Vector3();
     const d = new Vector3();
+    const dented = [];
     for (const part of this.parts) {
       Vector3.TransformCoordinatesFromFloatsToRef(px, py, pz, part.toLocal, p);
       Vector3.TransformNormalFromFloatsToRef(dx, 0, dz, part.toLocal, d);
@@ -175,8 +184,18 @@ export class CarDamage {
         }
         changed = true;
       }
-      if (changed) this._upload(part);
+      if (!changed) continue;
+      // (A bent shape that's come out broken goes back to how it was.)
+      if (!part.pos.every(Number.isFinite) || !part.nrm.every(Number.isFinite)) {
+        report.add("error", `${part.mesh.name} bent out of shape (bad numbers): put back`);
+        part.pos.set(part.orig);
+        part.nrm.set(part.origNrm);
+        part.moved.fill(0);
+      }
+      this._upload(part);
+      dented.push(part.mesh.name.replace(/^car_/, ""));
     }
+    return dented;
   }
 
   _upload(part) {

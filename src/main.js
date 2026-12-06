@@ -492,7 +492,7 @@ async function start() {
   autodriver.colliders = colliders;
   const mapImage = renderMapImage(world, town.parks);
   report.checkCanvas("The map picture", mapImage);
-  report.provide(() => ({ engine, scene, level, settings, preset, pipeline, daynight, mapImage }));
+  report.provide(() => ({ engine, scene, level, settings, preset, pipeline, daynight, mapImage, car, damage, chase, mode }));
   const minimap = new MiniMap($("minimap"), mapImage);
   // The cockpit seen from the driver's seat (dials, wheel, map screen...).
   const cabin = new Cabin(scene, { vehicle, fuel, damage, daynight, settings, minimap });

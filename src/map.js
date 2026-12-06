@@ -174,18 +174,30 @@ export function renderMapImage(world, parks = []) {
   for (const r of world.network.roads) if (r.motorway) drawRoad(r, 6.5, "#4f8ef7");
   // Drag strips: wide and dark.
   for (const r of world.network.roads) if (r.strip) drawRoad(r, 6, "#24282d");
-  // Country names
-  ctx.textAlign = "center";
-  ctx.font = "bold 34px -apple-system, Segoe UI, sans-serif";
+  // (The country names aren't in the picture: each map writes them on
+  // itself, the right way up however it's turned. See drawCountryNames.)
+  return canvas;
+}
+
+// The country names, on a map drawn in map pixels (the context already set up
+// for that), turned by `turn` (radians: how far the map is turned, so the
+// names can be turned back upright).
+function drawCountryNames(c, turn = 0) {
+  c.textAlign = "center";
+  c.textBaseline = "alphabetic";
+  c.font = "bold 34px -apple-system, Segoe UI, sans-serif";
   for (const isl of ISLANDS) {
     const [px, py] = toPx(isl.cx, isl.cz + isl.coast * 0.62);
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = "rgba(0,0,0,0.45)";
-    ctx.strokeText(isl.name.toUpperCase(), px, py);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(isl.name.toUpperCase(), px, py);
+    c.save();
+    c.translate(px, py);
+    if (turn) c.rotate(-turn);
+    c.lineWidth = 6;
+    c.strokeStyle = "rgba(0,0,0,0.45)";
+    c.strokeText(isl.name.toUpperCase(), 0, 0);
+    c.fillStyle = "#ffffff";
+    c.fillText(isl.name.toUpperCase(), 0, 0);
+    c.restore();
   }
-  return canvas;
 }
 
 function drawPin(ctx, x, y, colour) {
@@ -273,6 +285,7 @@ export class MiniMap {
     c.scale(1.7, 1.7);
     c.translate(-px, -py);
     c.drawImage(this.image, 0, 0);
+    drawCountryNames(c, -heading);
     drawRoute(c, route, progress);
     for (const s of FUEL) drawFuelBadge(c, ...toPx(s.x, s.z), 4.5);
     for (const s of RACES) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
@@ -318,6 +331,7 @@ export function drawNavMap(c, map, { cx, cy, zoom, northUp = false, route = "#2f
   c.scale(zoom, zoom);
   c.translate(-px, -py);
   c.drawImage(map.image, 0, 0);
+  drawCountryNames(c, northUp ? 0 : -st.heading);
   drawRoute(c, st.route, st.progress, route, 5);
   for (const s of FUEL) drawFuelBadge(c, ...toPx(s.x, s.z), 4.5);
   for (const s of RACES) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
@@ -407,6 +421,7 @@ export class BigMap {
     c.scale(this.zoom, this.zoom);
     c.translate(-this.cx, -this.cy);
     c.drawImage(this.image, 0, 0);
+    drawCountryNames(c);
     drawRoute(c, this.route, 0);
     c.restore();
     const screen = (x, z) => {

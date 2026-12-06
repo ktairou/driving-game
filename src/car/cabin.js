@@ -3,12 +3,17 @@ import { GeometryBuilder, normalize, cross, add, sub, scale } from "../geom.js";
 import { clamp, lerp, smoothstep } from "../noise.js";
 import { speedLimitAt } from "../world/trafficLights.js";
 import { STYLES, satnavDesign, drawSatnav } from "./satnav.js";
+import { cabinStyle } from "./cabinStyle.js";
+import { drawControls, drawDashcam } from "./cabinScreens.js";
 
 // The cockpit for the downloaded vehicles, which come with no interior: one kit
 // of parts built in code (dashboard, steering wheel, live dials, a sat nav
-// screen (satnav.js: each vehicle has its own),
+// screen (satnav.js: each vehicle has its own), heater controls and knobs, a
+// start button, a dashcam on the windscreen (cabinScreens.js draws those two),
 // pillars, roof lining, door tops and a mirror), shaped to each vehicle from
 // measurements of its own windows. It is shown only from the driver's seat.
+// How it looks (colours, dials, wheel, trim, night lights) depends on the kind
+// of vehicle: cabinStyle.js.
 
 const DEG = Math.PI / 180;
 // The cockpit is squeezed into this nearest sliver of the depth range (see Cabin).
@@ -47,15 +52,16 @@ const lit = (n) => 0.4 + 0.6 * Math.max(0, dot(n, LIGHT));
 // GeometryBuilder plus a colour per vertex. Every face is turned toward the
 // driver's eye, the only place the kit is ever seen from.
 class Kit extends GeometryBuilder {
-  constructor(eye) {
+  constructor(eye, flat = false) {
     super();
     this.eye = eye;
+    this.flat = flat; // (no baked shading: for the night lights)
     this.colours = [];
     this.colour = DASH;
   }
 
   addVertex(p, n, uv) {
-    const k = lit(n);
+    const k = this.flat ? 1 : lit(n);
     this.colours.push(this.colour[0] * k, this.colour[1] * k, this.colour[2] * k, 1);
     return super.addVertex(p, n, uv);
   }
@@ -104,6 +110,33 @@ class Kit extends GeometryBuilder {
         this.quad(add(add(fc, b), d), add(sub(fc, b), d), sub(sub(fc, b), d), sub(add(fc, b), d), colour);
       }
     }
+  }
+
+  // A short round knob or button: its back at c, standing out `depth` along n
+  // (toward the driver), radius r, `seg` sides.
+  cyl(c, n, r, depth, seg, side, cap) {
+    const u = rightOf(n);
+    const v = upOf(n);
+    const ring = (d) =>
+      Array.from({ length: seg }, (_, i) => {
+        const a = (i / seg) * Math.PI * 2;
+        return add(add(c, scale(n, d)), add(scale(u, Math.cos(a) * r), scale(v, Math.sin(a) * r)));
+      });
+    const back = ring(0);
+    const front = ring(depth);
+    for (let i = 0; i < seg; i++) {
+      const j = (i + 1) % seg;
+      // (Only the sides turned to the eye.)
+      const mid = scale(add(front[i], front[j]), 0.5);
+      if (dot(sub(mid, add(c, scale(n, depth))), sub(this.eye, mid)) < 0) continue;
+      this.quad(back[i], back[j], front[j], front[i], side);
+    }
+    this.colour = cap;
+    const top = add(c, scale(n, depth));
+    const nn = this.facing(top, n);
+    const centre = this.addVertex(top, nn, [0.5, 0.5]);
+    const idx = front.map((p) => this.addVertex(p, nn, [0, 0]));
+    for (let i = 0; i < seg; i++) this.addTriangle(centre, idx[i], idx[(i + 1) % seg], nn);
   }
 
   toMesh(name, scene) {
@@ -461,7 +494,21 @@ export class Cabin {
     this.face = document.createElement("canvas");
     this.face.width = 512;
     this.face.height = 256;
-    this.shownDials = { speed: -1, rev: -1, fuel: -1, gear: -1, warn: -1, mph: null, electric: null, top: 0, redline: 0 };
+    this.shownDials = { speed: -1, rev: -1, fuel: -1, gear: -1, warn: -1, mph: null, electric: null, top: 0, redline: 0, style: null };
+    this.style = cabinStyle(null);
+    // The heater controls under the screen, and the dashcam's little screen.
+    this.controls = new DynamicTexture("cabinControls", { width: 384, height: 96 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
+    this.controlsMat = glowMaterial(scene, "cabinControlsMat", this.controls);
+    this._blank(this.controls);
+    this.controlsLit = null;
+    this.dashcam = new DynamicTexture("cabinDashcam", { width: 192, height: 112 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
+    this.dashcamMat = glowMaterial(scene, "cabinDashcamMat", this.dashcam);
+    this._blank(this.dashcam);
+    this.recording = 0; // seconds the dashcam has been recording
+    // Soft lights along the dash and doors, glowing at night (lit kinds only).
+    this.ambientMat = glowMaterial(scene, "cabinAmbientMat", null);
+    this.ambientMat.albedoColor.set(0, 0, 0);
+    this.ambientLevel = -1;
     this.dialTimer = 0;
     this.screenTimer = 0;
     this.glow = -1;
@@ -495,6 +542,7 @@ export class Cabin {
   // body, and goes with it otherwise.
   setCar(car, entry = null) {
     this.design = satnavDesign(entry);
+    this.style = cabinStyle(entry, this.design.accent);
     this._makeScreen();
     this.odometer = 0;
     this.screenTimer = 0;
@@ -508,6 +556,9 @@ export class Cabin {
     if (car.cockpit) this._build(car.cockpit);
     this.shownDials.speed = -1;
     this.shownDials.top = 0;
+    this.controlsLit = null;
+    this.ambientLevel = -1;
+    this.recording = 0;
     this._apply();
   }
 
@@ -534,9 +585,15 @@ export class Cabin {
   // you sit there (the downloaded vehicles only; the concept car keeps its own).
   // A real car's own inside goes too: the kit is its cockpit, as in every
   // other vehicle (the two together would clash).
+  // (Some models make the glass roof out of the headlights' material, which
+  // glows at night: any "headlight" above the driver's eyes goes too.)
   _glass(car, visible) {
     if (!car.cockpit) return;
-    for (const m of car.meshes) if (/^car_(Glass|Interior)/.test(m.name)) m.isVisible = visible;
+    const eyeY = car.cockpit.eye.y;
+    for (const m of car.meshes) {
+      if (/^car_(Glass|Interior)/.test(m.name)) m.isVisible = visible;
+      else if (/^car_Headlight/.test(m.name) && m.getBoundingInfo().boundingBox.maximum.y > eyeY + 0.1) m.isVisible = visible;
+    }
   }
 
   // Every frame while shown.
@@ -557,7 +614,23 @@ export class Cabin {
       this.glow = glow;
       this.clusterMat.albedoColor.set(glow, glow, glow);
       this.screenMat.albedoColor.set(glow * 0.9, glow * 0.9, glow * 0.9);
+      this.controlsMat.albedoColor.set(glow * 0.85, glow * 0.85, glow * 0.85);
+      this.dashcamMat.albedoColor.set(glow * 0.8, glow * 0.8, glow * 0.8);
     }
+    // The night lights: a faint coloured line by day, glowing after dark.
+    const amb = Math.round(lerp(0.18, 1, lights) * 50) / 50;
+    if (amb !== this.ambientLevel) {
+      this.ambientLevel = amb;
+      this.ambientMat.albedoColor.set(amb, amb, amb);
+    }
+    // The heater controls' buttons light up with the headlights.
+    const backlit = lights > 0.3;
+    if (backlit !== this.controlsLit) {
+      this.controlsLit = backlit;
+      drawControls(this.controls.getContext(), this.style, { lit: backlit });
+      this.controls.update();
+    }
+    this.recording += dt;
     this.odometer += Math.abs(v.forwardSpeed) * dt;
     this.dialTimer -= dt;
     if (this.dialTimer <= 0) this._dials(lights > 0.3);
@@ -565,6 +638,7 @@ export class Cabin {
     if (this.screenTimer <= 0) {
       this.screenTimer = 0.25;
       this._screen();
+      this._dashcamScreen();
     }
   }
 
@@ -603,6 +677,11 @@ export class Cabin {
     // Height of a point d metres ahead that sits `deg` degrees below eye level.
     const yAt = (d, deg) => ey - d * tanD(deg);
     const kit = new Kit(E);
+    const St = this.style;
+    const DASH = St.dash;
+    const TRIM = St.trim;
+    // The night lights go in a mesh of their own (glowing, not shaded).
+    const glow = St.ambient ? new Kit(E, true) : null;
 
     // Side walls: the doors' inside faces, where the sills were measured.
     const wall = (s) => {
@@ -632,7 +711,9 @@ export class Cabin {
     const aL = aF + 2.5;
     const yL = yAt(dL, aL);
     const zL = ez + dL;
-    along([[fy, fz], [lerp(fy, yL, 0.55) + 0.01, lerp(fz, zL, 0.55)], [yL + 0.004, zL + 0.025], [yL - 0.012, zL], [yL - 0.04, zL + 0.006], [yL - 0.42, zL + 0.09]], xL, xR, 7, DASH);
+    // (Its top in the dash colour, its face below the lip in the lower one.)
+    along([[fy, fz], [lerp(fy, yL, 0.55) + 0.01, lerp(fz, zL, 0.55)], [yL + 0.004, zL + 0.025], [yL - 0.012, zL]], xL, xR, 7, DASH);
+    along([[yL - 0.012, zL], [yL - 0.04, zL + 0.006], [yL - 0.42, zL + 0.09]], xL, xR, 7, St.lower);
     // How far ahead the dash's face is at height y (it slopes away lower down).
     const faceZ = (y) => zL + 0.006 + clamp((yL - 0.04 - y) / 0.38, 0, 1) * 0.084;
 
@@ -652,7 +733,7 @@ export class Cabin {
     for (const x of hx) kit.quad([x, topY + 0.022, C[2] - 0.055], [x, topY + 0.028, C[2] + 0.04], [x, bot, C[2] + 0.04], [x, bot, C[2] - 0.035], DASH);
 
     // Steering wheel: its rim top just meets the dash line.
-    const R = P.wheelR;
+    const R = P.wheelR * St.wheel.size;
     const col = P.column * DEG;
     const dW = Math.min(P.wheelD, dC - 0.1);
     const yW = ey - tanD(aF - 0.5) * (dW + R * Math.sin(col)) - R * Math.cos(col);
@@ -693,6 +774,95 @@ export class Cabin {
     }
     vent(xL + 0.1, yL - 0.075, 0.085, 0.055);
     vent(xR - 0.1, yL - 0.075, 0.085, 0.055);
+
+    // Across the dash face either side of the dials: what runs across it
+    // (left and right of the cluster's hood). `band(y0, y1, z-lift, paint)`
+    // lays thin quads; paint(x0, x1, row) gives each piece's colour.
+    const gaps = [[xL + 0.02, hx[0] - 0.008], [hx[1] + 0.008, xR - 0.02]];
+    const band = (on, y0, y1, lift, cell, paint) => {
+      for (const [a, b] of gaps) {
+        if (b - a < 0.02) continue;
+        const n = Math.max(1, Math.round((b - a) / cell));
+        const rows = cell < 0.02 ? Math.max(1, Math.round((y1 - y0) / cell)) : 1;
+        for (let i = 0; i < n; i++) {
+          const x0 = a + ((b - a) * i) / n;
+          const x1 = a + ((b - a) * (i + 1)) / n;
+          for (let r = 0; r < rows; r++) {
+            const ya = y0 + ((y1 - y0) * r) / rows;
+            const yb = y0 + ((y1 - y0) * (r + 1)) / rows;
+            const za = faceZ(ya) - lift;
+            const zb = faceZ(yb) - lift;
+            on.quad([x0, ya, za], [x1, ya, za], [x1, yb, zb], [x0, yb, zb], paint(x0, i, r));
+          }
+        }
+      }
+    };
+    // The trim strip: brushed metal, carbon weave, wood grain or plain.
+    const strip = St.strip;
+    const sY0 = yL - 0.137;
+    const sY1 = yL - 0.115;
+    if (strip.kind === "carbon") band(kit, sY0, sY1, 0.004, 0.011, (x, i, r) => shade(strip.colour, (i + r) % 2 ? 1.5 : 0.8));
+    else if (strip.kind === "wood") band(kit, sY0, sY1, 0.004, 0.03, (x) => shade(strip.colour, 0.85 + 0.3 * Math.abs(Math.sin(x * 37 + Math.sin(x * 11) * 2))));
+    else band(kit, sY0, sY1, 0.004, 0.2, () => strip.colour);
+    // (A thin bright edge along the top of a metal or wood strip.)
+    if (strip.kind !== "plain") band(kit, sY1, sY1 + 0.0025, 0.0045, 0.2, () => shade(strip.colour, strip.kind === "metal" ? 1.8 : 1.4));
+    // Stitching along the dash top, in the car's colour or cream.
+    if (St.stitch) {
+      for (const [a, b] of gaps) {
+        for (let x = a; x + 0.01 < b; x += 0.018) {
+          const y = yL + 0.0065;
+          const z = zL + 0.03;
+          kit.quad([x, y, z - 0.0016], [x + 0.01, y, z - 0.0016], [x + 0.01, y + 0.0012, z + 0.0016], [x, y + 0.0012, z + 0.0016], St.stitch);
+        }
+      }
+    }
+    // The night light: a line just under the dash's lip.
+    if (glow) band(glow, yL - 0.047, yL - 0.0435, 0.007, 0.2, () => St.ambient);
+
+    // Heater controls under the screen, between its vents: a panel (drawn by
+    // cabinScreens.js: temperatures, buttons, the hazard button) with a knob
+    // at each end. (An all-glass panel in an electric car has no knobs.)
+    {
+      const ph = Math.min(0.048, (ws + 0.01) / 4);
+      const pw = ph * 4;
+      const py = sY + hs * 0.15;
+      const P0 = [sX, py, faceZ(py) - 0.006];
+      const nP = normalize(sub(E, P0));
+      this._panel("cabinControls", P0, nP, pw, ph, this.controlsMat);
+      kit.box(add(P0, scale(nP, -0.004)), scale(rightOf(nP), pw / 2 + 0.006), scale(upOf(nP), ph / 2 + 0.006), scale(nP, 0.003), shade(DASH, 0.7));
+      if (St.controls !== "touch") {
+        const kr = ph * (St.controls === "chunky" ? 0.4 : 0.32);
+        for (const sx of [-1, 1]) {
+          // (Where the picture leaves room: 48 px in from each end of 384.)
+          const K = add(add(P0, scale(rightOf(nP), sx * pw * (0.5 - 48 / 384))), scale(nP, 0.001));
+          kit.cyl(K, nP, kr * 1.18, 0.004, 20, St.knobRing, St.knobRing);
+          kit.cyl(K, nP, kr, St.controls === "chunky" ? 0.018 : 0.013, 20, shade(St.knob, 0.8), shade(St.knob, 1.4));
+          // The pointer mark on the knob's face.
+          const tip = add(K, add(scale(nP, (St.controls === "chunky" ? 0.018 : 0.013) + 0.0008), scale(upOf(nP), kr * 0.55)));
+          kit.box(tip, scale(rightOf(nP), 0.0015), scale(upOf(nP), kr * 0.3), scale(nP, 0.0005), [0.7, 0.7, 0.7]);
+        }
+      }
+    }
+
+    // Start button (or, in an old car, the key in its lock), on the trim
+    // strip just right of the dials.
+    {
+      const bx = hx[1] + 0.035;
+      const by = yL - 0.126;
+      const B0 = [bx, by, faceZ(by) - 0.006];
+      const nB = normalize(sub(E, B0));
+      if (St.kind === "classic") {
+        kit.cyl(B0, nB, 0.014, 0.006, 16, [0.45, 0.45, 0.47], [0.6, 0.6, 0.62]);
+        kit.box(add(B0, scale(nB, 0.0075)), scale(rightOf(nB), 0.0018), scale(upOf(nB), 0.007), scale(nB, 0.001), [0.01, 0.01, 0.01]);
+        // The key, hanging out of it.
+        kit.box(add(B0, scale(nB, 0.018)), scale(rightOf(nB), 0.009), scale(upOf(nB), 0.003), scale(nB, 0.011), [0.5, 0.5, 0.52]);
+      } else {
+        kit.cyl(B0, nB, 0.018, 0.005, 20, St.knobRing, St.knobRing);
+        kit.cyl(B0, nB, 0.0145, 0.011, 20, shade(St.knob, 0.7), shade(St.knob, 1.2));
+        // A glowing ring round its face.
+        if (glow) glow.cyl(add(B0, scale(nB, 0.0112)), nB, 0.0115, 0.0003, 20, St.ambient, St.ambient);
+      }
+    }
 
     // Centre console, from below the screen back between the seats.
     if (P.console) {
@@ -790,11 +960,47 @@ export class Cabin {
       strip([[0.002, 0.014], [0.02, 0.007]], SEAL);
       strip([[0.02, 0.007], [0.05, 0.004], [0.078, -0.005]], paint);
       strip([[0.078, -0.005], [0.092, -0.02], [0.1, -0.06], [0.1, -0.42]], TRIM);
+      // The night light along the door, under its top.
+      if (glow)
+        glow.sheet(
+          zs.map((z) => {
+            const [sx, sy] = sillAt(z);
+            return [[0.1005, -0.064], [0.1005, -0.068]].map(([dx, dy]) => [sx - s * dx, sy + dy, z]);
+          }),
+          St.ambient,
+        );
+    }
+
+    // The dashcam: stuck to the windscreen just under the mirror (toward the
+    // driver's side, where it's in view), its little screen turned to the
+    // driver. Three shapes (cabinScreens.js draws a different picture on each).
+    {
+      const cam = St.dashcam;
+      const dims = cam === "box" ? [0.032, 0.03, 0.018, 0.05, 0.038] : cam === "round" ? [0.028, 0.028, 0.014, 0.04, 0.04] : [0.042, 0.024, 0.012, 0.066, 0.038];
+      const [bw, bh, bd, sw, sh] = dims;
+      const cy = Math.max(my - mh / 2 - bh - 0.014, ey + 0.02);
+      const D0 = [M[0] - mw / 2 + bw, cy, Math.max(glassZ(cy) - 0.035, M[2] + 0.02)];
+      const nD = normalize(sub(E, D0));
+      const r = rightOf(nD);
+      const u = upOf(nD);
+      if (cam === "round") kit.cyl(add(D0, scale(nD, -bd)), nD, bw, bd * 2, 24, shade(DASH, 0.6), shade(DASH, 0.6));
+      else kit.box(D0, scale(r, bw), scale(u, bh), scale(nD, bd), shade(DASH, 0.6));
+      // Its mount, up to the glass.
+      const g0 = add(D0, scale(u, bh * 0.6));
+      const g1 = [D0[0], cy + bh + 0.02, glassZ(cy + bh + 0.02) - 0.004];
+      kit.box(scale(add(g0, g1), 0.5), [0.007, 0, 0], scale(sub(g1, g0), 0.5), scale(normalize(cross([1, 0, 0], sub(g1, g0))), 0.007), shade(DASH, 0.6));
+      this._panel("cabinDashcam", add(D0, scale(nD, bd + 0.0008)), nD, sw, sh, this.dashcamMat);
+      this.dashcamShape = cam;
     }
 
     const mesh = kit.toMesh("cabinTrim", this.scene);
     mesh.material = this.trimMat;
     this._own(mesh);
+    if (glow && glow.positions.length) {
+      const lights = glow.toMesh("cabinAmbient", this.scene);
+      lights.material = this.ambientMat;
+      this._own(lights);
+    }
   }
 
   // Rim, hub and three spokes, on a pivot tilted like a steering column. It
@@ -818,15 +1024,26 @@ export class Cabin {
       pieces.push(mesh);
       return mesh;
     };
-    piece(MeshBuilder.CreateTorus("cabinRim", { diameter: 2 * R, thickness: 0.032, tessellation: 36 }, scene), RIM);
-    piece(MeshBuilder.CreateCylinder("cabinHub", { diameter: R * 0.6, height: 0.05, tessellation: 20 }, scene), RIM).position.y = -0.02;
+    // (This vehicle's kind of wheel: cabinStyle.js.)
+    const W = this.style.wheel;
+    const thin = W.thick < 0.025;
+    piece(MeshBuilder.CreateTorus("cabinRim", { diameter: 2 * R, thickness: W.thick, tessellation: 36 }, scene), W.rim);
+    piece(MeshBuilder.CreateCylinder("cabinHub", { diameter: R * (W.spokes === 4 ? 0.7 : 0.6), height: 0.05, tessellation: 20 }, scene), W.spokes === 2 ? W.spoke : W.rim).position.y = -0.02;
     const len = R * 0.74;
+    const sw = thin ? 0.014 : 0.05; // (an old car's spokes are thin chrome rods)
     for (const sx of [-1, 1]) {
-      const b = piece(MeshBuilder.CreateBox("cabinSpoke", { width: len, height: 0.014, depth: 0.05 }, scene), SPOKE);
+      const b = piece(MeshBuilder.CreateBox("cabinSpoke", { width: len, height: 0.014, depth: sw }, scene), W.spoke);
       b.position.set(sx * (R * 0.27 + len / 2), -0.01, 0);
+      // A four-spoke wheel: two more, angled down.
+      if (W.spokes === 4) {
+        const d = piece(MeshBuilder.CreateBox("cabinSpoke", { width: len, height: 0.014, depth: 0.04 }, scene), W.spoke);
+        d.rotation.y = sx * -0.9;
+        d.position.set(sx * (R * 0.27 + len / 2) * 0.62, -0.01, -(R * 0.27 + len / 2) * 0.78);
+      }
     }
-    piece(MeshBuilder.CreateBox("cabinSpoke", { width: 0.05, height: 0.014, depth: len }, scene), SPOKE).position.set(0, -0.01, -(R * 0.27 + len / 2));
-    piece(MeshBuilder.CreateBox("cabinMark", { width: 0.022, height: 0.036, depth: 0.036 }, scene), MARK).position.z = R;
+    if (W.spokes === 3) piece(MeshBuilder.CreateBox("cabinSpoke", { width: sw, height: 0.014, depth: len }, scene), W.spoke).position.set(0, -0.01, -(R * 0.27 + len / 2));
+    // The mark at the top (a sports car's stripe in its own colour).
+    piece(MeshBuilder.CreateBox("cabinMark", { width: 0.022, height: W.thick + 0.004, depth: W.thick + 0.004 }, scene), W.mark).position.z = R;
     const wheel = Mesh.MergeMeshes(pieces, true, true);
     wheel.name = "cabinWheel";
     wheel.material = this.trimMat;
@@ -855,13 +1072,18 @@ export class Cabin {
     const warn = (f.level <= 0.2 ? 1 : 0) | (this.damage.damage > 0.4 ? 2 : 0) | (lights ? 4 : 0);
     const top = this._dialTop(mph);
     const d = this.shownDials;
-    const sameFace = d.mph === mph && d.electric === electric && d.top === top && d.redline === v.redline;
-    if (sameFace && d.speed === speed && d.rev === rev && d.fuel === fuel && d.gear === gear && d.warn === warn) return;
+    const kind = this.style.dials;
+    // (Only a digital display shows the clock.)
+    const clock = kind === "digital" ? this.daynight.clock : "";
+    const sameFace = d.mph === mph && d.electric === electric && d.top === top && d.redline === v.redline && d.style === kind;
+    if (sameFace && d.speed === speed && d.rev === rev && d.fuel === fuel && d.gear === gear && d.warn === warn && d.clock === clock) return;
+    d.clock = clock;
     if (!sameFace) {
       d.mph = mph;
       d.electric = electric;
       d.top = top;
       d.redline = v.redline;
+      d.style = kind;
       this._drawFace(mph, electric, top);
     }
     d.speed = speed;
@@ -887,18 +1109,27 @@ export class Cabin {
     return Math.ceil(this.vehicle.redline / 1000 + 0.5) * 1000;
   }
 
+  // The dials' fixed parts, drawn once into this.face. Four kinds (the
+  // style's `dials`): two round dials ("round", or "big" with larger numbers),
+  // a sports car's one big rev counter with the speed in figures ("sport"), a
+  // screen ("digital"), or an old car's cream dials in chrome rims ("classic").
   _drawFace(mph, electric, top) {
     const c = this.face.getContext("2d");
     c.fillStyle = "#020304";
     c.fillRect(0, 0, 512, 256);
+    const kind = this.style.dials;
+    if (kind === "sport") return this._faceSport(c, electric);
+    if (kind === "digital") return this._faceDigital(c, mph, electric);
+    if (kind === "classic") return this._faceClassic(c, mph, electric, top);
+    const px = kind === "big" ? 21 : 17;
     // Left: revs (or power for an electric vehicle). Right: speed.
-    if (electric) dialFace(c, 108, 132, 100, 100, 20, 10, (n) => n, 101, "POWER %");
+    if (electric) dialFace(c, 108, 132, 100, 100, 20, 10, (n) => n, 101, "POWER %", px);
     else {
       const max = this._revTop();
-      dialFace(c, 108, 132, 100, max, 1000, 500, (n) => n / 1000, this.vehicle.redline, "x1000 rpm");
+      dialFace(c, 108, 132, 100, max, 1000, 500, (n) => n / 1000, this.vehicle.redline, "x1000 rpm", px);
     }
     const major = top > 200 ? 40 : 20;
-    dialFace(c, 404, 132, 100, top, major, major / 2, (n) => n, top + 1, null);
+    dialFace(c, 404, 132, 100, top, major, major / 2, (n) => n, top + 1, null, px);
     c.fillStyle = "#7d8a98";
     c.font = `500 14px ${FONT}`;
     c.textAlign = "center";
@@ -919,6 +1150,16 @@ export class Cabin {
     const c = this.cluster.getContext();
     const d = this.shownDials;
     c.drawImage(this.face, 0, 0);
+    const kind = this.style.dials;
+    if (kind === "sport") this._dialsSport(c, mph, electric);
+    else if (kind === "digital") this._dialsDigital(c, mph, electric);
+    else if (kind === "classic") this._dialsClassic(c, electric, top);
+    else this._dialsRound(c, electric, top);
+    this.cluster.update();
+  }
+
+  _dialsRound(c, electric, top) {
+    const d = this.shownDials;
     needle(c, 108, 132, 100, electric ? d.rev / 100 : d.rev / this._revTop());
     needle(c, 404, 132, 100, d.speed / top);
     c.textAlign = "center";
@@ -942,7 +1183,272 @@ export class Cabin {
     icon(c, 232, 46, "fuel", d.warn & 1 ? "#ffb020" : "#1a1f25");
     icon(c, 256, 46, "warn", d.warn & 2 ? "#ff4433" : "#1a1f25");
     icon(c, 281, 46, "lamp", d.warn & 4 ? "#3ddc84" : "#1a1f25");
-    this.cluster.update();
+  }
+
+  // --- A sports car's: one big rev counter in the middle, the speed in
+  // figures inside it, shift lights along the top, fuel left, gear right.
+  _faceSport(c, electric) {
+    const cx = 256;
+    const cy = 138;
+    const r = 112;
+    const max = electric ? 100 : this._revTop();
+    c.beginPath();
+    c.arc(cx, cy, r, 0, Math.PI * 2);
+    c.fillStyle = "#07090c";
+    c.fill();
+    c.lineWidth = 3;
+    c.strokeStyle = "#232a32";
+    c.stroke();
+    c.lineCap = "butt";
+    c.beginPath();
+    c.arc(cx, cy, r - 16, A0, A0 + SWEEP);
+    c.lineWidth = 14;
+    c.strokeStyle = "#11161c";
+    c.stroke();
+    if (!electric) {
+      c.beginPath();
+      c.arc(cx, cy, r - 16, A0 + (SWEEP * this.vehicle.redline) / max, A0 + SWEEP);
+      c.strokeStyle = "#4a1210";
+      c.stroke();
+    }
+    c.fillStyle = "#c9d2dc";
+    c.strokeStyle = "#c9d2dc";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.font = `700 16px ${FONT}`;
+    const major = electric ? 20 : 1000;
+    for (let n = 0; n <= max + 0.001; n += major / 2) {
+      const a = A0 + (SWEEP * n) / max;
+      const big = Math.abs(n / major - Math.round(n / major)) < 0.001;
+      c.lineWidth = big ? 3 : 1.5;
+      c.beginPath();
+      c.moveTo(cx + Math.cos(a) * (r - 26), cy + Math.sin(a) * (r - 26));
+      c.lineTo(cx + Math.cos(a) * (r - (big ? 36 : 31)), cy + Math.sin(a) * (r - (big ? 36 : 31)));
+      c.stroke();
+      if (big) c.fillText(String(electric ? n : n / 1000), cx + Math.cos(a) * (r - 50), cy + Math.sin(a) * (r - 50));
+    }
+    c.textBaseline = "alphabetic";
+    c.fillStyle = "#6c7884";
+    c.font = `600 12px ${FONT}`;
+    c.fillText(electric ? "POWER %" : "x1000 rpm", cx, cy + 86);
+    // Side panels, and the shift lights' sockets.
+    for (const x of [18, 384]) {
+      roundRect(c, x, 64, 110, 150, 12);
+      c.fillStyle = "#06080b";
+      c.fill();
+      c.strokeStyle = "#1c2229";
+      c.lineWidth = 2;
+      c.stroke();
+    }
+    c.fillStyle = "#56616d";
+    c.font = `600 12px ${FONT}`;
+    c.fillText(electric ? "BATTERY" : "FUEL", 73, 204);
+    c.fillText("GEAR", 439, 204);
+    for (let i = 0; i < 10; i++) {
+      c.beginPath();
+      c.arc(186 + i * 15.5, 18, 5, 0, Math.PI * 2);
+      c.fillStyle = "#14181d";
+      c.fill();
+    }
+  }
+
+  _dialsSport(c, mph, electric) {
+    const d = this.shownDials;
+    const v = this.vehicle;
+    const cx = 256;
+    const cy = 138;
+    const r = 112;
+    const max = electric ? 100 : this._revTop();
+    const frac = clamp(d.rev / max, 0, 1);
+    const over = !electric && d.rev >= v.redline * 0.97;
+    c.lineCap = "butt";
+    c.beginPath();
+    c.arc(cx, cy, r - 16, A0, A0 + SWEEP * frac);
+    c.lineWidth = 12;
+    c.strokeStyle = over ? "#ff3322" : this.style.accentHex;
+    c.stroke();
+    // Shift lights: green, then amber, then red, as the revs near the limit.
+    const near = electric ? 0 : clamp((d.rev / v.redline - 0.62) / 0.36, 0, 1);
+    const lit = Math.round(near * 10);
+    const flash = over && Math.floor(performance.now() / 90) % 2 === 0;
+    for (let i = 0; i < lit; i++) {
+      c.beginPath();
+      c.arc(186 + i * 15.5, 18, 5, 0, Math.PI * 2);
+      c.fillStyle = flash ? "#3a6bff" : i < 4 ? "#33dd66" : i < 7 ? "#ffcc22" : "#ff3322";
+      c.fill();
+    }
+    c.textAlign = "center";
+    c.fillStyle = "#f2f6fa";
+    c.font = `800 62px ${FONT}`;
+    c.fillText(String(d.speed), cx, cy + 20);
+    c.fillStyle = "#8a96a3";
+    c.font = `600 15px ${FONT}`;
+    c.fillText(mph ? "mph" : "km/h", cx, cy + 44);
+    // Gear.
+    c.fillStyle = d.gear === 0 ? "#ffb020" : "#f2f6fa";
+    c.font = `800 72px ${FONT}`;
+    c.fillText(d.gear === 0 ? "R" : electric ? "D" : String(d.gear), 439, 165);
+    // Fuel: eight bars up the left panel.
+    const low = d.fuel <= 20;
+    for (let i = 0; i < 8; i++) {
+      const on = d.fuel > i * 12.5 + 2;
+      c.fillStyle = !on ? "#151a20" : low ? "#ffb020" : electric ? "#52d0ff" : "#e8edf2";
+      c.fillRect(52, 176 - i * 13, 42, 9);
+    }
+    icon(c, 46, 86, "fuel", d.warn & 1 ? "#ffb020" : "#1a1f25");
+    icon(c, 73, 86, "warn", d.warn & 2 ? "#ff4433" : "#1a1f25");
+    icon(c, 101, 86, "lamp", d.warn & 4 ? "#3ddc84" : "#1a1f25");
+  }
+
+  // --- A screen: a rev (or power) arc round the gear on the left, the speed
+  // in big figures, the clock, and a fuel (or charge) bar.
+  _faceDigital(c, mph, electric) {
+    const g = c.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0, "#03060b");
+    g.addColorStop(1, "#0b1422");
+    c.fillStyle = g;
+    c.fillRect(0, 0, 512, 256);
+    c.lineCap = "round";
+    c.beginPath();
+    c.arc(124, 136, 92, A0, A0 + SWEEP);
+    c.lineWidth = 10;
+    c.strokeStyle = "#152030";
+    c.stroke();
+    c.lineCap = "butt";
+    c.fillStyle = "#5d6f84";
+    c.textAlign = "center";
+    c.font = `600 13px ${FONT}`;
+    c.fillText(electric ? "POWER" : "RPM", 124, 200);
+    c.textAlign = "left";
+    c.fillText(electric ? "CHARGE" : "FUEL", 262, 212);
+    c.textAlign = "center";
+    c.fillText(mph ? "mph" : "km/h", 372, 186);
+    c.fillStyle = "#1a2636";
+    roundRect(c, 262, 220, 222, 9, 4.5);
+    c.fill();
+    // A thin line of the car's colour along the bottom.
+    c.fillStyle = this.style.accentHex;
+    c.globalAlpha = 0.55;
+    c.fillRect(40, 250, 432, 2);
+    c.globalAlpha = 1;
+  }
+
+  _dialsDigital(c, mph, electric) {
+    const d = this.shownDials;
+    const v = this.vehicle;
+    const frac = clamp(electric ? d.rev / 100 : d.rev / this._revTop(), 0, 1);
+    if (frac > 0.005) {
+      c.lineCap = "round";
+      c.beginPath();
+      c.arc(124, 136, 92, A0, A0 + SWEEP * frac);
+      c.lineWidth = 10;
+      c.strokeStyle = !electric && d.rev >= v.redline * 0.95 ? "#ff3b2f" : this.style.accentHex;
+      c.stroke();
+      c.lineCap = "butt";
+    }
+    c.textAlign = "center";
+    c.fillStyle = d.gear === 0 ? "#ffb020" : "#eef3f8";
+    c.font = `700 56px ${FONT}`;
+    c.fillText(d.gear === 0 ? "R" : electric ? "D" : String(d.gear), 124, 156);
+    c.fillStyle = "#f4f8fc";
+    c.font = `300 96px ${FONT}`;
+    c.fillText(String(d.speed), 372, 156);
+    c.textAlign = "right";
+    c.fillStyle = "#9fb0c2";
+    c.font = `500 20px ${FONT}`;
+    c.fillText(d.clock, 484, 36);
+    const low = d.fuel <= 20;
+    c.fillStyle = low ? "#ffb020" : electric ? "#52d0ff" : "#dfe8f0";
+    roundRect(c, 262, 220, Math.max(9, 222 * (d.fuel / 100)), 9, 4.5);
+    c.fill();
+    c.fillText(`${d.fuel}%`, 484, 212);
+    icon(c, 284, 34, "fuel", d.warn & 1 ? "#ffb020" : "#141c26");
+    icon(c, 312, 34, "warn", d.warn & 2 ? "#ff4433" : "#141c26");
+    icon(c, 342, 34, "lamp", d.warn & 4 ? "#3ddc84" : "#141c26");
+  }
+
+  // --- An old car's: cream dials in chrome rims, a little fuel gauge
+  // between, and three lamps above it. Needles only, no figures.
+  _faceClassic(c, mph, electric, top) {
+    c.fillStyle = "#0a0705";
+    c.fillRect(0, 0, 512, 256);
+    const max = electric ? 100 : this._revTop();
+    classicDial(c, 112, 132, 104, max, electric ? 20 : 1000, electric ? 10 : 500, (n) => (electric ? n : n / 1000), electric ? 101 : this.vehicle.redline, electric ? "POWER" : "RPM x 1000");
+    const major = top > 200 ? 40 : 20;
+    classicDial(c, 400, 132, 104, top, major, major / 2, (n) => n, top + 1, mph ? "MPH" : "KM/H");
+    // Fuel gauge.
+    c.beginPath();
+    c.arc(256, 168, 46, 0, Math.PI * 2);
+    c.fillStyle = "#efe6cf";
+    c.fill();
+    c.lineWidth = 6;
+    c.strokeStyle = "#cfd2d6";
+    c.stroke();
+    c.lineWidth = 2;
+    c.strokeStyle = "#1a1510";
+    for (let i = 0; i <= 4; i++) {
+      const a = Math.PI * (1.2 + (0.6 * i) / 4);
+      c.beginPath();
+      c.moveTo(256 + Math.cos(a) * 30, 168 + Math.sin(a) * 30);
+      c.lineTo(256 + Math.cos(a) * 40, 168 + Math.sin(a) * 40);
+      c.stroke();
+    }
+    c.fillStyle = "#1a1510";
+    c.textAlign = "center";
+    c.font = "700 13px Georgia, 'Times New Roman', serif";
+    c.fillText("E", 256 + Math.cos(Math.PI * 1.2) * 22, 168 + Math.sin(Math.PI * 1.2) * 22 + 5);
+    c.fillText("F", 256 + Math.cos(Math.PI * 1.8) * 22, 168 + Math.sin(Math.PI * 1.8) * 22 + 5);
+    c.font = "600 10px Georgia, 'Times New Roman', serif";
+    c.fillText(electric ? "CHARGE" : "FUEL", 256, 196);
+  }
+
+  _dialsClassic(c, electric, top) {
+    const d = this.shownDials;
+    const max = electric ? 100 : this._revTop();
+    needle(c, 112, 132, 104, d.rev / max, "#c0261a", "#2b2b2b");
+    needle(c, 400, 132, 104, d.speed / top, "#c0261a", "#2b2b2b");
+    // Fuel needle, from E (left) to F (right).
+    const a = Math.PI * (1.2 + 0.6 * clamp(d.fuel / 100, 0, 1));
+    c.beginPath();
+    c.moveTo(256, 168);
+    c.lineTo(256 + Math.cos(a) * 36, 168 + Math.sin(a) * 36);
+    c.lineWidth = 3;
+    c.strokeStyle = "#c0261a";
+    c.stroke();
+    c.beginPath();
+    c.arc(256, 168, 5, 0, Math.PI * 2);
+    c.fillStyle = "#2b2b2b";
+    c.fill();
+    // Lamps: low fuel (amber), damage (red), headlights (green).
+    [[220, d.warn & 1, "#ffae22"], [256, d.warn & 2, "#ff3b22"], [292, d.warn & 4, "#44e070"]].forEach(([x, on, colour]) => {
+      c.beginPath();
+      c.arc(x, 62, 9, 0, Math.PI * 2);
+      c.fillStyle = on ? colour : "#2a2420";
+      c.fill();
+      c.lineWidth = 3;
+      c.strokeStyle = "#9da1a6";
+      c.stroke();
+    });
+  }
+
+  // ---------- The dashcam's screen ----------
+
+  _dashcamScreen() {
+    if (!this.dashcamShape) return;
+    const v = this.vehicle;
+    const mph = this.settings.units === "mph";
+    drawDashcam(this.dashcam.getContext(), this.dashcamShape, {
+      clock: this.daynight.clock,
+      night: this.daynight.night,
+      speed: Math.round(Math.abs(v.forwardSpeed) * (mph ? 2.23694 : 3.6)),
+      unit: mph ? "MPH" : "KM/H",
+      recording: this.recording,
+      travelled: this.odometer,
+      steer: v.steerInput ?? 0,
+      accent: this.style.accentHex,
+      flash: Math.floor(performance.now() / 600) % 2 === 0,
+    });
+    this.dashcam.update();
   }
 
   // ---------- The centre screen ----------
@@ -998,7 +1504,7 @@ function roundRect(c, x, y, w, h, r) {
 }
 
 // A round dial: marks every `minor`, numbers every `major`, red from `red` up.
-function dialFace(c, cx, cy, r, max, major, minor, label, red, caption) {
+function dialFace(c, cx, cy, r, max, major, minor, label, red, caption, px = 17) {
   c.beginPath();
   c.arc(cx, cy, r, 0, Math.PI * 2);
   c.fillStyle = "#0a0d11";
@@ -1017,7 +1523,7 @@ function dialFace(c, cx, cy, r, max, major, minor, label, red, caption) {
   c.fillStyle = "#c9d2dc";
   c.textAlign = "center";
   c.textBaseline = "middle";
-  c.font = `600 17px ${FONT}`;
+  c.font = `600 ${px}px ${FONT}`;
   for (let n = 0; n <= max + 0.001; n += minor) {
     const a = A0 + (SWEEP * n) / max;
     const big = Math.abs(n / major - Math.round(n / major)) < 0.001;
@@ -1037,7 +1543,7 @@ function dialFace(c, cx, cy, r, max, major, minor, label, red, caption) {
   }
 }
 
-function needle(c, cx, cy, r, frac) {
+function needle(c, cx, cy, r, frac, colour = "#ff5a1f", hub = "#1b2026") {
   c.save();
   c.translate(cx, cy);
   c.rotate(A0 + SWEEP * clamp(frac, 0, 1.03));
@@ -1047,13 +1553,55 @@ function needle(c, cx, cy, r, frac) {
   c.lineTo(r - 16, 1.3);
   c.lineTo(-14, 4);
   c.closePath();
-  c.fillStyle = "#ff5a1f";
+  c.fillStyle = colour;
   c.fill();
   c.restore();
   c.beginPath();
   c.arc(cx, cy, 9, 0, Math.PI * 2);
-  c.fillStyle = "#1b2026";
+  c.fillStyle = hub;
   c.fill();
+}
+
+// An old car's dial: cream, in a chrome rim, black marks and serif numbers.
+function classicDial(c, cx, cy, r, max, major, minor, label, red, caption) {
+  c.beginPath();
+  c.arc(cx, cy, r, 0, Math.PI * 2);
+  c.fillStyle = "#efe6cf";
+  c.fill();
+  c.lineWidth = 8;
+  c.strokeStyle = "#d9dcdf";
+  c.stroke();
+  c.beginPath();
+  c.arc(cx, cy, r - 4, 0, Math.PI * 2);
+  c.lineWidth = 1.5;
+  c.strokeStyle = "#6e7276";
+  c.stroke();
+  if (red < max) {
+    c.beginPath();
+    c.arc(cx, cy, r - 13, A0 + (SWEEP * red) / max, A0 + SWEEP);
+    c.lineWidth = 7;
+    c.strokeStyle = "#b8261c";
+    c.stroke();
+  }
+  c.strokeStyle = "#1a1510";
+  c.fillStyle = "#1a1510";
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.font = "700 17px Georgia, 'Times New Roman', serif";
+  for (let n = 0; n <= max + 0.001; n += minor) {
+    const a = A0 + (SWEEP * n) / max;
+    const big = Math.abs(n / major - Math.round(n / major)) < 0.001;
+    c.lineWidth = big ? 3 : 1.5;
+    c.beginPath();
+    c.moveTo(cx + Math.cos(a) * (r - (big ? 24 : 18)), cy + Math.sin(a) * (r - (big ? 24 : 18)));
+    c.lineTo(cx + Math.cos(a) * (r - 9), cy + Math.sin(a) * (r - 9));
+    c.stroke();
+    if (big) c.fillText(String(label(n)), cx + Math.cos(a) * (r - 38), cy + Math.sin(a) * (r - 38));
+  }
+  c.textBaseline = "alphabetic";
+  c.font = "600 12px Georgia, 'Times New Roman', serif";
+  c.fillStyle = "#4a4036";
+  c.fillText(caption, cx, cy + 50);
 }
 
 // Small warning symbols, about 20 px across.
