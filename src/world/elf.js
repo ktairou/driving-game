@@ -30,7 +30,7 @@ export function giggleVolume(d, muffled) {
 export class ChristmasElf {
   // hooks: { player() -> { x, y, z } (you, or your car), driving(), car(),
   // camera, note(title, text), shadow(mesh, on), parkGold(x, z) -> the parked
-  // car or null, goldThere(car), takeGold(car), newDay() }
+  // car or null, goldThere(car), goldGone(car), takeGold(car), newDay() }
   constructor({ scene, world, home, inside, colliders, audio, hooks }) {
     Object.assign(this, { scene, world, home, inside, colliders, audio, hooks });
     this.day = null;
@@ -294,14 +294,14 @@ export class ChristmasElf {
     for (const kind of ["out", "in"]) {
       const list = prints[kind];
       if (!list.length) continue;
-      const mesh = MeshBuilder.CreateGround(`elf_feet_${kind}`, { width: 0.15, height: 0.23 }, scene);
+      const mesh = MeshBuilder.CreateGround(`elf_feet_${kind}`, kind === "out" ? { width: 0.2, height: 0.3 } : { width: 0.15, height: 0.23 }, scene);
       mesh.material = kind === "out" ? mat : mat.clone("elfFootMatIn");
       const buf = new Float32Array(list.length * 16);
       list.forEach((p, i) => Matrix.Compose(Vector3.One(), Quaternion.RotationAxis(Vector3.Up(), p.yaw), new Vector3(p.x, p.y, p.z)).copyToArray(buf, i * 16));
       mesh.thinInstanceSetBuffer("matrix", buf, 16, true);
       const colours = new Float32Array(list.length * 4).fill(1);
       mesh.thinInstanceSetBuffer("color", colours, 4, false);
-      mesh.alwaysSelectAsActiveMesh = true;
+      mesh.thinInstanceRefreshBoundingInfo(true);
       this._add(kind === "out" ? "out" : 0, [mesh], true);
       this.feet.push({ kind, mesh, colours, list });
     }
@@ -423,13 +423,14 @@ export class ChristmasElf {
     if (this._gold) {
       const there = hooks.goldThere(this._gold.car);
       for (const m of this._gold.bow) m.setEnabled(there);
+      if (hooks.goldGone(this._gold.car)) hooks.takeGold(this._gold.car);
     }
     this.sparkle.emitter.set(at.x, at.y + 0.6, at.z);
     this.sparkle.emitRate = shown && d < 45 ? 10 : 0;
     // The footprints shimmer, in waves that run towards him.
     for (const f of this.feet) {
       if ((f.kind === "in") !== within) continue;
-      f.list.forEach((p, i) => f.colours.fill(0.55 + 0.45 * Math.max(0, Math.sin(t * 3.2 - p.n * 0.42)) ** 3, i * 4, i * 4 + 3));
+      f.list.forEach((p, i) => f.colours.fill(0.75 + 0.95 * Math.max(0, Math.sin(t * 3.2 - p.n * 0.42)) ** 3, i * 4, i * 4 + 3));
       f.mesh.thinInstanceBufferUpdated("color");
     }
     if (this.light) this.light.intensity = 10 * night;

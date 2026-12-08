@@ -1,4 +1,4 @@
-import { Color3, Matrix, Mesh, MeshBuilder, PBRMaterial, Quaternion, StandardMaterial, Vector3, VertexBuffer } from "@babylonjs/core";
+import { Color3, Matrix, Mesh, MeshBuilder, PBRMaterial, Quaternion, StandardMaterial, Texture, Vector3, VertexBuffer } from "@babylonjs/core";
 import { ROAD_HALF_WIDTH } from "./layout.js";
 import { Parts, drawElfFace, picture } from "./elfModel.js";
 
@@ -137,7 +137,7 @@ export class Area {
       list.forEach((o, i) => cols.set([...rgbOf(o.hex), 1], i * 4));
       mesh.thinInstanceSetBuffer("color", cols, 4, true);
     }
-    mesh.alwaysSelectAsActiveMesh = true;
+    mesh.thinInstanceRefreshBoundingInfo(true);
     mesh.isPickable = false;
     return { mesh, buf };
   }
@@ -208,7 +208,7 @@ function suitcase(A, u, y, w) {
 }
 
 // A big bow lying flat in the u-y plane at w (two loops, two tails, a knot), `size` across.
-function bow(A, key, hex, dark, u, y, w, size, out) {
+function bow(A, key, hex, dark, u, y, w, size, out, tail = 1) {
   const k = size / 2;
   for (const s of [-1, 1]) {
     const loop = [];
@@ -216,12 +216,12 @@ function bow(A, key, hex, dark, u, y, w, size, out) {
       const a = (i / 20) * Math.PI * 2;
       // A loop: out along u, coming back in, swelling in the middle.
       const r = (1 - Math.cos(a)) / 2;
-      loop.push([u + s * k * r, y + Math.sin(a) * k * 0.42 + k * 0.16 * r, w + out * k * 0.06]);
+      loop.push([u + s * k * r, y + Math.sin(a) * k * 0.5 * r ** 0.6 + k * 0.2 * r, w + out * k * 0.06]);
     }
     A.strip(key, s > 0 ? hex : hex, loop, k * 0.5, [0, 0, 1]);
     // (The loops' dark insides.)
     A.strip(key, dark, loop.map(([a, b, c]) => [u + (a - u) * 0.94, y + (b - y) * 0.94, c]), k * 0.44, [0, 0, 1]);
-    A.strip(key, hex, [[u + s * k * 0.06, y - k * 0.05, w + out * k * 0.2], [u + s * k * 0.28, y - k * 0.5, w + out * k * 0.22], [u + s * k * 0.42, y - k * 0.95, w + out * k * 0.16], [u + s * k * 0.62, y - k * 1.2, w + out * k * 0.2]], k * 0.3, [1, 0.25 * s, 0]);
+    A.strip(key, hex, [[u + s * k * 0.06, y - k * 0.05, w + out * k * 0.2], [u + s * k * (0.48 - tail * 0.2), y - k * 0.5 * tail, w + out * k * 0.22], [u + s * k * (0.92 - tail * 0.5), y - k * 0.95 * tail, w + out * k * 0.16], [u + s * k * (1.25 - tail * 0.63), y - k * 1.2 * tail, w + out * k * 0.2]], k * 0.3, [1, 0.25 * s, 0]);
   }
   const knot = A.ball(key, dark, u, y + k * 0.02, w + out * k * 0.2, k * 0.42, k * 0.44, 10);
   knot.scaling.x = 0.8;
@@ -230,7 +230,7 @@ function bow(A, key, hex, dark, u, y, w, size, out) {
 // The wrapping paper's and other drawn finishes.
 function paper(scene) {
   const t = picture(scene, "elfPaper", 256, 256, (g, w, h) => {
-    g.fillStyle = "#d8232a";
+    g.fillStyle = "#12843f";
     g.fillRect(0, 0, w, h);
     const star = (x, y, r, col) => {
       g.fillStyle = col;
@@ -242,21 +242,20 @@ function paper(scene) {
       }
       g.fill();
     };
-    const tree = (x, y) => {
-      g.fillStyle = "#1d8f48";
-      for (let k = 0; k < 3; k++) {
-        g.beginPath();
-        g.moveTo(x, y - 44 + k * 20);
-        g.lineTo(x - 16 - k * 6, y - 14 + k * 20);
-        g.lineTo(x + 16 + k * 6, y - 14 + k * 20);
-        g.fill();
-      }
-      g.fillStyle = "#7a431c";
-      g.fillRect(x - 5, y + 26, 10, 14);
+    const bauble = (x, y) => {
+      // (A red bauble on a gold loop.)
+      g.fillStyle = "#e0332f";
+      g.beginPath();
+      g.arc(x, y + 6, 32, 0, 7);
+      g.fill();
+      g.fillStyle = "#ffffff";
+      g.fillRect(x - 31, y + 1, 62, 9);
+      g.fillStyle = "#ffd23f";
+      g.fillRect(x - 8, y - 36, 16, 12);
     };
     star(64, 60, 34, "#ffd23f");
-    tree(192, 56);
-    tree(64, 184);
+    bauble(192, 56);
+    bauble(64, 184);
     star(192, 190, 34, "#ffd23f");
     g.fillStyle = "#ffffff";
     for (const [x, y] of [[128, 128], [128, 12], [12, 128], [128, 244], [244, 128], [12, 12], [244, 12], [12, 244], [244, 244]]) {
@@ -266,25 +265,27 @@ function paper(scene) {
     }
   });
   const m = new PBRMaterial("elfPaperMat", scene);
+  t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE;
   m.albedoTexture = t;
   m.roughness = 0.35;
   m.metallic = 0;
+  m.backFaceCulling = false;
   return m;
 }
 
 // One rubber duck, 0.3 m long, facing +z, sitting in the water at y = 0.
 function duck(scene, M) {
   const p = new Parts(scene);
-  p.ball("#ffd21c", 0, 0.05, 0, 0.24, 0.17, 0.3, 9);
-  p.ball("#ffd21c", 0, 0.1, -0.14, 0.1, 0.09, 0.12, 6);
-  p.ball("#ffd21c", 0, 0.2, 0.09, 0.16, 0.16, 0.16, 9);
+  p.ball("#ffe02a", 0, 0.05, 0, 0.24, 0.17, 0.3, 9);
+  p.ball("#ffe02a", 0, 0.1, -0.14, 0.1, 0.09, 0.12, 6);
+  p.ball("#ffe02a", 0, 0.2, 0.09, 0.16, 0.16, 0.16, 9);
   p.ball("#f2801c", 0, 0.19, 0.18, 0.09, 0.035, 0.09, 6);
   for (const s of [-1, 1]) {
     p.ball("#ffca0a", s * 0.115, 0.07, -0.01, 0.05, 0.1, 0.17, 6);
     p.ball("#ffffff", s * 0.052, 0.225, 0.145, 0.04, 0.045, 0.03, 5);
     p.ball("#111111", s * 0.052, 0.225, 0.158, 0.02, 0.024, 0.014, 4);
   }
-  return p.merge("elf_duck", M.shiny);
+  return p.merge("elf_duck", M.satin);
 }
 
 // A teddy sitting down, 0.55 m tall, facing +z.
@@ -870,7 +871,7 @@ const DAYS = {
     const A = D.room(2);
     const rnd = random(1616);
     const p = new Parts(D.scene);
-    for (const [x, y, z, d] of [[0, 0.03, 0, 0.07], [0.034, 0.042, 0.012, 0.055], [-0.026, 0.045, 0.022, 0.056], [0.0, 0.058, -0.024, 0.05]]) {
+    for (const [x, y, z, d] of [[0, 0.03, 0, 0.075], [0.034, 0.045, 0.012, 0.06], [-0.026, 0.05, 0.01, 0.06]]) {
       const m = MeshBuilder.CreatePolyhedron("elfPart", { type: 3, size: d / 2 }, D.scene);
       m.position.set(x, y, z);
       p.add(m, "#ffffff");
@@ -878,18 +879,18 @@ const DAYS = {
     const corn = p.merge("elf_popcorn", D.M.matte);
     // Heaps of it (the tops of the heaps covered too).
     const heaps = [[9.9, 2.6, 2.2, 0.75], [10.6, -3.4, 2.4, 0.85], [9.3, -5.2, 1.7, 0.6], [7.3, 5.2, 1.8, 0.65], [4.0, 3.6, 1.8, 0.6], [4.2, -5.3, 1.8, 0.6], [10.9, 5.4, 1.8, 0.7], [7.2, -4.6, 1.3, 0.45], [9.9, -0.9, 1.5, 0.3], [9.9, 0.7, 1.4, 0.35]];
-    for (const [u, w, d, h] of heaps) A.ball("matte", "#f3d88c", u, 0, w, d, h * 2, 10);
+    for (const [u, w, d, h] of heaps) A.ball("matte", "#f5dc98", u, -0.03, w, d * 0.92, h * 1.9, 10);
     const list = [];
-    const put = (u, y, w) => list.push({ u, y, w, s: 0.9 + rnd() * 0.75, yaw: rnd() * 6.3, pitch: rnd() * 3, hex: ["#fff6dc", "#ffefc0", "#f9dc8c", "#fffaf0"][Math.floor(rnd() * 4)] });
+    const put = (u, y, w) => list.push({ u, y, w, s: 1.2 + rnd() * 0.9, yaw: rnd() * 6.3, pitch: rnd() * 3, hex: ["#fff6dc", "#ffefc0", "#f9dc8c", "#fffaf0"][Math.floor(rnd() * 4)] });
     for (const [u, w, d, h] of heaps) {
-      for (let k = 0; k < 62 * d; k++) {
+      for (let k = 0; k < 48 * d; k++) {
         const a = rnd() * 6.3;
         const r = Math.sqrt(rnd());
         put(u + Math.cos(a) * r * (d / 2), Math.sqrt(1 - r * r) * h - 0.01, w + Math.sin(a) * r * (d / 2));
       }
     }
     // On the floor and the steps, and in the seats.
-    for (let k = 0; k < 620; k++) {
+    for (let k = 0; k < 360; k++) {
       const u = 3.5 + rnd() * 7.9;
       const w = -6.2 + rnd() * 12.4;
       const row = [8.4, 6.0].find((s) => Math.abs(u - s) < 0.5);
@@ -930,15 +931,15 @@ const DAYS = {
     const A = D.room(1);
     const at = [10.63, -0.48];
     // His own patchwork quilt, tucked round him.
-    const q = A.ball("matte", "#d8232a", 10.78, 0.66, at[1], 0.6, 0.36, 12);
-    q.scaling.z = 1.75;
+    const q = A.ball("matte", "#d8232a", 10.86, 0.68, at[1], 0.62, 0.46, 12);
+    q.scaling.z = 1.6;
     for (let i = 0; i < 5; i++) {
       for (let j = 0; j < 3; j++) {
         const hu = (i - 2) * 0.17;
         const hw = (j - 1) * 0.16;
         const r = (hu / 0.525) ** 2 + (hw / 0.3) ** 2;
         if (r > 0.85) continue;
-        const patch = A.ball("matte", RAINBOW[(i * 2 + j * 3) % 7], 10.78 + hu, 0.66 + Math.sqrt(1 - r) * 0.18 - 0.012, at[1] + hw, 0.15, 0.04, 6);
+        const patch = A.ball("matte", RAINBOW[(i * 2 + j * 3) % 7], 10.86 + hu, 0.68 + Math.sqrt(1 - r) * 0.23 - 0.012, at[1] + hw, 0.15, 0.04, 6);
         void patch;
       }
     }
@@ -976,7 +977,7 @@ const DAYS = {
     });
     D.add(1, zs);
     return {
-      where: 1, u: at[0], w: at[1], y: 0.74, look: [-1, 0], pose: "sleep", snore: true, near: 2.7, trail: [...BEDROOM, [1, 5.6, -2.2], [1, 8.4, -2.0], [1, 9.6, -1.6]], note: [11.5, 0.5, -1.22, [-1, 0.1], 0.6],
+      where: 1, u: at[0], w: at[1], y: 0.69, look: [-1, 0], pose: "sleep", snore: true, near: 2.7, trail: [...BEDROOM, [1, 5.6, -2.2], [1, 8.4, -2.0], [1, 9.6, -1.6]], note: [11.5, 0.5, -1.22, [-1, 0.1], 0.6],
       tick(dt, t, elf) {
         zs.forEach((z, k) => {
           const f = (t * 0.35 + k / 3) % 1;
@@ -1002,7 +1003,7 @@ const DAYS = {
   // Lifts marshmallow weights in the gym.
   19(D) {
     const A = D.room(2);
-    const at = [-7.6, -3.2];
+    const at = [-6.7, -4.5];
     const pink = "#f7b6c9";
     const white = "#fdf6f2";
     const mallow = (u, y, w, d, h, hex) => {
@@ -1013,12 +1014,12 @@ const DAYS = {
     // On the rack instead of the weights, and in heaps on the floor.
     for (let k = 0; k < 6; k++) for (const j of [0, 1]) mallow(-9.1 + k * 0.24, 0.76 + j * 0.19, -0.36, 0.22, 0.19, (k + j) % 2 ? pink : white);
     const rnd = random(19);
-    for (let k = 0; k < 16; k++) mallow(-11.1 + rnd() * 2.6, 0, -3.2 + rnd() * 1.2, 0.22 + rnd() * 0.1, 0.2, k % 2 ? pink : white);
-    for (let k = 0; k < 5; k++) mallow(-5.1 + rnd() * 0.9, 0, -5.9 + rnd() * 0.8, 0.26, 0.22, k % 2 ? pink : white);
+    for (let k = 0; k < 16; k++) mallow(-8.6 + rnd() * 1.6, (k > 10 ? 0.2 : 0), -3.5 + rnd() * 1.4, 0.22 + rnd() * 0.1, 0.2, k % 2 ? pink : white);
+    for (let k = 0; k < 5; k++) mallow(-5.6 + rnd() * 0.9, 0, -6.4 + rnd() * 0.6, 0.26, 0.22, k % 2 ? pink : white);
     D.add(2, A.done("day19"));
     let bar = null;
     return {
-      where: 2, u: at[0], w: at[1], y: 0, look: [1, 0.05], pose: "lift", trail: [...GYM, [2, -6.4, -3.1]], note: [-6.9, 0, -3.95, [1, 0.3]],
+      where: 2, u: at[0], w: at[1], y: 0, look: [1, 0.05], pose: "lift", trail: [...GYM, [2, -4.8, -3.8], [2, -5.6, -4.2]], note: [-6.0, 0, -5.3, [1, 0.4]],
       dress(elf, scene, M) {
         const p = new Parts(scene);
         p.cyl("#c9d0d6", 0, 0, 0, 0.028, 0.028, 1.0, 10).rotation.z = Math.PI / 2;
@@ -1076,12 +1077,12 @@ const DAYS = {
       for (const side of [-1, 1]) A.tube("matte", "#5a3a22", [on(0, side * 0.3, 0.98), on(0.06, side * 0.55, 1.12), on(0.08, side * 0.72, 1.3)], 0.018 * s, 5);
     });
     // A heap of snowballs by him.
-    const at = [7.0, E + 5.6];
-    for (let k = 0; k < 9; k++) A.ball("matte", "#f6fafe", at[0] + 0.7 + (k % 3) * 0.2, 0.13 + Math.floor(k / 6) * 0.15, at[1] + 0.2 + (Math.floor(k / 3) % 2) * 0.2, 0.2, 0.2, 7);
+    const at = [5.5, E + 4.9];
+    for (let k = 0; k < 9; k++) A.ball("matte", "#f6fafe", at[0] + 0.55 + (k % 3) * 0.2, 0.13 + Math.floor(k / 6) * 0.15, at[1] - 0.5 + (Math.floor(k / 3) % 2) * 0.2, 0.2, 0.2, 7);
     A.ball("matte", "#eef4fa", at[0] + 0.3, 0.04, at[1] + 0.1, 2.4, 0.11, 10);
     D.add("out", A.done("day20"));
     D.solid(places, 0.42);
-    return { where: "out", u: at[0], w: at[1], y: 0.06, look: [-0.8, -0.5], note: [at[0] - 0.6, 0.06, at[1] - 0.35, [-1, -0.5]], out: [[-14.4, E + 8.2], [-13, E + 9.6], [-10, E + 9.2], [-5, E + 9.4], [-1, E + 8.4], [2, E + 5.4], [5.4, E + 5.2]], near: 3.4 };
+    return { where: "out", u: at[0], w: at[1], y: 0.06, look: [-0.8, -0.5], note: [at[0] - 0.6, 0.06, at[1] - 0.35, [-1, -0.5]], out: [[-14.4, E + 8.2], [-13, E + 9.6], [-10, E + 9.2], [-5, E + 9.4], [-1, E + 8.4], [1.8, E + 5.2], [4.4, E + 5.2]], near: 3.4 };
   },
 
   // Puts antlers and a red nose on your car.
@@ -1091,7 +1092,7 @@ const DAYS = {
     const w = E + 8.4;
     // A bag of carrots and a pot of red paint.
     A.cyl("satin", "#c9d0d6", u + 0.5, 0.09, w - 0.5, 0.22, 0.22, 0.22, 18);
-    A.cyl("shiny", "#e01212", u + 0.5, 0.3, w - 0.5, 0.2, 0.2, 0.014, 18);
+    A.cyl("satin", "#e01212", u + 0.5, 0.3, w - 0.5, 0.2, 0.2, 0.014, 18);
     for (let k = 0; k < 6; k++) {
       const a = k * 0.5;
       A.tube("matte", "#f2801c", [[u + 0.6 + Math.cos(a) * 0.1, 0.12 + k * 0.012, w + 0.45 + Math.sin(a) * 0.1], [u + 0.6 - Math.cos(a) * 0.18, 0.12 + k * 0.012, w + 0.45 - Math.sin(a) * 0.18]], (t) => 0.03 * (1 - t) + 0.005, 7);
@@ -1159,6 +1160,8 @@ const DAYS = {
   // Ties a giant red bow on the house.
   23(D) {
     const A = D.out();
+    // (In the shade by day: a little light of its own keeps it bright red.)
+    D.M.satin.emissiveColor = new Color3(0.1, 0.005, 0.008);
     const red = "#d3141c";
     const dark = "#9c0d14";
     const top = 10.95;
@@ -1169,11 +1172,11 @@ const DAYS = {
     A.box("satin", red, HU, y, FRONT - 0.2, 24.6, 1.1, 0.05);
     A.box("satin", red, HU, y, FRONT + 14.2, 24.6, 1.1, 0.05);
     for (const s of [-1, 1]) A.box("satin", red, HU + s * 12.2, y, FRONT + 7, 0.05, 1.1, 14.4);
-    bow(A, "satin", red, dark, HU, y + 0.55, FRONT - 0.75, 7.2, -1);
+    bow(A, "satin", red, dark, HU, y + 0.85, FRONT - 0.75, 7.2, -1, 0.62);
     // One long end of it hangs down to the doorstep, where he's holding it.
-    A.strip("satin", red, [[HU - 1.0, 4.2, FRONT - 1.2], [HU - 2.2, 4.42, FRONT - 2.2], [HU - 2.5, 4.3, FRONT - 3.5], [HU - 2.45, 3.2, FRONT - 3.6], [HU - 2.2, 1.9, FRONT - 2.9], [HU - 1.9, 1.0, FRONT - 2.1], [HU - 1.65, 0.6, FRONT - 1.65]], 0.34, [1, 0, 0.3]);
+    A.strip("satin", red, [[HU - 1.0, 4.2, FRONT - 1.2], [HU - 2.2, 4.42, FRONT - 2.2], [HU - 2.5, 4.3, FRONT - 3.5], [HU - 2.45, 3.2, FRONT - 3.6], [HU - 2.5, 1.9, FRONT - 3.5], [HU - 2.2, 1.05, FRONT - 2.9], [HU - 1.75, 1.3, FRONT - 1.9]], 0.34, [1, 0, 0.3]);
     D.add("out", A.done("day23"));
-    return { where: "out", u: HU - 1.6, w: FRONT - 1.4, y: 0.22, look: [-0.3, -1], pose: "point", note: [HU - 2.15, 0.22, FRONT - 0.9, [0, -1]], out: [...TO_DOOR.slice(0, 4), [-1.6, E + 11], [-0.9, E + 12]], near: 3.4 };
+    return { where: "out", u: HU - 1.15, w: FRONT - 1.7, y: 0.22, look: [0, -1], pose: "point", note: [HU - 1.8, 0.22, FRONT - 1.1, [0, -1]], out: [...TO_DOOR.slice(0, 4), [-1.6, E + 11], [-0.9, E + 12]], near: 3.4 };
   },
 
   // Leaves out milk and cookies for Santa.
@@ -1233,7 +1236,7 @@ const DAYS = {
     D.add("out", A.done("day25"));
     D.gold(DRIVE + 3.8, E + 8.2, (car) => {
       const B = D.out();
-      bow(B, "satin", "#d3141c", "#9c0d14", car.u, car.y + 0.3, car.w, 1.1, -1);
+      bow(B, "satin", "#d3141c", "#9c0d14", car.u, car.y + 0.24, car.w, 1.1, -1, 0.3);
       const m = B.done("goldbow");
       D.add("out", m);
       return m;
@@ -1299,7 +1302,6 @@ function wrapCar(D, car, mat) {
     if (m.rotationQuaternion) skin.rotationQuaternion = m.rotationQuaternion.clone();
     else skin.rotation.copyFrom(m.rotation);
     skin.scaling.copyFrom(m.scaling);
-    skin.overrideMaterialSideOrientation = m.overrideMaterialSideOrientation ?? m.material?.sideOrientation ?? null;
     skin.material = mat;
     skin.isPickable = false;
     skin.receiveShadows = true;
@@ -1311,7 +1313,7 @@ function wrapCar(D, car, mat) {
   // (In the body's own frame, across the car: u to the right, w forwards.)
   const A = new Area(D.scene, D.M, car.body, 1);
   A.at = (u, y, w) => [u, y, w];
-  bow(A, "satin", "#ffd23f", "#d99a0b", 0, roof.y + Math.min(0.28, half * 0.28), roof.z, Math.min(1.3, half * 1.3), -1);
+  bow(A, "satin", "#ffd23f", "#d99a0b", 0, roof.y + Math.min(0.28, half * 0.28), roof.z, Math.min(1.3, half * 1.3), -1, 0.4);
   return [...skins, ...A.done("carbow")];
 }
 
@@ -1361,8 +1363,9 @@ function reindeerCar(D, car) {
     A.tube("matte", "#8a5a30", [at(0.18, 0.66, -0.05), at(0.06, 0.78, -0.02), at(0.02, 0.92, 0.04)], (t) => r(0.5 + t * 0.5), 8);
     A.ball("matte", "#d8232a", ...at(0, 0.06, 0), 0.17 * s, 0.1 * s);
   }
-  A.ball("glow", "#ff1a1a", nose.z + 0.06, nose.y, 0, 0.36 * Math.min(s, 1.3), 0.36 * Math.min(s, 1.3), 14);
-  A.ball("glow", "#ffb0a8", nose.z + 0.06 + 0.13 * Math.min(s, 1.3), nose.y + 0.09, 0.05, 0.06, 0.06, 6);
+  // (Red, and it glows a bit.)
+  D.M.shiny.emissiveColor = new Color3(0.32, 0, 0);
+  A.ball("shiny", "#f01414", nose.z + 0.06, nose.y, 0, 0.36 * Math.min(s, 1.3), 0.36 * Math.min(s, 1.3), 14);
   return A.done("antlers");
 }
 

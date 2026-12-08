@@ -187,7 +187,13 @@ async function start() {
 
   setProgress(0.46, "Bringing the car round…");
   // The concept car, or one of the downloaded vehicles.
-  const loadEntry = (entry, onProgress) => (entry.model ? loadVehicle(scene, entry.model, onProgress) : loadCar(scene, onProgress));
+  // (One at a time: the loaders find a model's parts by their names.)
+  let loading = Promise.resolve();
+  const loadEntry = (entry, onProgress) => {
+    const load = loading.then(() => (entry.model ? loadVehicle(scene, entry.model, onProgress) : loadCar(scene, onProgress)));
+    loading = load.catch(() => {});
+    return load;
+  };
   let carEntry = GARAGE.find((g) => g.id === settings.car) ?? GARAGE[0];
   let car;
   try {
@@ -1641,11 +1647,31 @@ async function start() {
       parkGold: (x, z) => {
         if (carEntry === GOLD) return null;
         const g = traffic.addParked(x, z, home.park.heading, GOLD.paint.colour, "gt");
-        g.gold = true;
+        g.gold = g.unseen = true;
+        // (The whole car, not the traffic's light copy of it.)
+        loadEntry(GOLD).then(
+          (shell) => {
+            if (!traffic.cars.includes(g)) return shell.root.dispose(false, true);
+            applyPaint(shell, GOLD.paint);
+            shell.root.position.set(g.x, g.y, g.z);
+            shell.root.rotation.y = g.yaw;
+            for (const m of shell.shadowMeshes) csm.addShadowCaster(m, false);
+            g.shell = shell;
+          },
+          () => (g.unseen = false),
+        );
         return g;
       },
-      goldThere: (g) => traffic.cars.includes(g),
-      takeGold: (g) => traffic.remove(g),
+      goldThere: (g) => traffic.cars.includes(g) && (!g.unseen || !!g.shell),
+      // (You've got in, or Christmas is over.)
+      takeGold: (g) => {
+        traffic.remove(g);
+        if (!g.shell) return;
+        for (const m of g.shell.shadowMeshes) csm.removeShadowCaster(m, false);
+        g.shell.root.dispose(false, true);
+        g.shell = null;
+      },
+      goldGone: (g) => !traffic.cars.includes(g),
       newDay: () => keepGold(),
     },
   });

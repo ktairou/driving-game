@@ -64,7 +64,7 @@ export class TrafficRotation {
 
   // Whether a car may change kind now: an ordinary one, out of sight.
   _free(car) {
-    return !car.racing && !car.rescue && !car.abandoned && this.traffic.hidden(car, this.at.x, this.at.z);
+    return !car.racing && !car.rescue && !car.abandoned && !car.gold && this.traffic.hidden(car, this.at.x, this.at.z);
   }
 
   // (cx, cz: where the camera is.)

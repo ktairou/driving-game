@@ -554,6 +554,11 @@ export class Traffic {
       Quaternion.RotationYawPitchRollToRef(car.yaw, car.pitch, 0, q);
       pos.set(car.x, car.y, car.z);
       Matrix.ComposeToRef(Vector3.OneReadOnly, q, pos, m);
+      // (Drawn by something else: the elf's present, main.js.)
+      if (car.unseen) {
+        this.fx?.add(m, t.fx, false);
+        continue;
+      }
       m.copyToArray(t.matrices, t.count * 16);
       if (t.colours) {
         const o = t.count * 4;
