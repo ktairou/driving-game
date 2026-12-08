@@ -99,7 +99,7 @@ function nudgeEngine(spec, k, t0, time) {
 export function pickRivals(entry, n = 3, loaded = null) {
   const pw = (g) => g.spec.power / g.spec.mass;
   const mine = pw(entry);
-  const near = GARAGE.filter((g) => g !== entry)
+  const near = GARAGE.filter((g) => g !== entry && !g.gift)
     .map((g) => ({ g, d: Math.abs(Math.log(pw(g) / mine)) }))
     .sort((a, b) => a.d - b.d);
   if (!loaded) return near.slice(0, n).map((o) => o.g);

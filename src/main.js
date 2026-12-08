@@ -16,6 +16,7 @@ import { buildTown } from "./world/town.js";
 import { buildLandmarks } from "./world/landmarks.js";
 import { buildNature } from "./world/nature.js";
 import { buildXmas } from "./world/xmas.js";
+import { ChristmasElf, elfPortrait } from "./world/elf.js";
 import { buildShops } from "./world/shops.js";
 import { buildGroundCover } from "./world/groundCover.js";
 import { updateWind } from "./world/wind.js";
@@ -44,7 +45,7 @@ import { TrafficRotation } from "./trafficRotation.js";
 import { People } from "./people.js";
 import { Navigator, AutoDriver } from "./navigation.js";
 import { renderMapImage, MiniMap, BigMap, PLACES, setFuelStations } from "./map.js";
-import { GARAGE, REAL, applyPaint, figures } from "./garage.js";
+import { GARAGE, GOLD, REAL, applyPaint, figures } from "./garage.js";
 import { DayNight, TIME_PRESETS } from "./daynight.js";
 import { NightLights } from "./nightlights.js";
 import { planDragStrips, buildDragStrips } from "./world/dragstrips.js";
@@ -369,6 +370,7 @@ async function start() {
     // (Before the old vehicle goes: the cockpit kit hangs off its body.)
     cabin.setCar(car, entry);
     parking.setCar(car, entry);
+    elf?.setCar(car);
     chase.car = car;
     chase._first = true;
     for (const m of old.shadowMeshes) csm.removeShadowCaster(m, false);
@@ -403,6 +405,7 @@ async function start() {
     return kindLoads.get(id);
   };
   let swapping = false;
+  let elf = null;
   const audio = new GameAudio();
   audio.enabled = settings.sound;
   audio.setEngine(carEntry.sound);
@@ -902,20 +905,25 @@ async function start() {
       // Swap: your old vehicle is left parked here, you take this one.
       const t = nearbyCar;
       const left = { x: vehicle.x, z: vehicle.z, heading: vehicle.heading, colour: paint?.colour ?? [0.6, 0.6, 0.6], kind: carEntry.model ?? "gt" };
-      const entry = GARAGE.find((g) => g.model && g.model === t.type.id) ?? GARAGE[0];
+      const entry = t.gold ? GOLD : (GARAGE.find((g) => g.model && g.model === t.type.id) ?? GARAGE[0]);
       swapping = true;
       try {
-        await swapCar(entry, entry.model ? null : { colour: t.colour, metallic: 0.75, roughness: 0.22 });
+        await swapCar(entry, entry.model || t.gold ? null : { colour: t.colour, metallic: 0.75, roughness: 0.22 });
         traffic.remove(t);
         vehicle.place(t.x, t.z, t.yaw);
         traffic.addParked(left.x, left.z, left.heading, left.colour, await trafficKind(left.kind)).abandoned = true;
       } finally {
         swapping = false;
       }
-      // Someone else's vehicle: the tank (or battery) is part full.
-      fuel.level = 0.35 + Math.random() * 0.6;
+      // Someone else's vehicle: the tank (or battery) is part full. (The elf's present is yours to keep.)
+      fuel.level = t.gold ? 1 : 0.35 + Math.random() * 0.6;
+      if (t.gold) {
+        settings.car = GOLD.id;
+        settings.goldCar = true;
+        saveSettings(settings);
+      }
       rescue.cancel();
-      toast(`${entry.model ? entry.name : "New car"}${fuel.electric ? " (electric)" : ""} — enjoy!`);
+      toast(`${entry.model || t.gold ? entry.name : "New car"}${fuel.electric ? " (electric)" : ""} — enjoy!`);
     }
     setMode("drive");
   });
@@ -1151,7 +1159,8 @@ async function start() {
     const brands = $("garage-brands");
     brands.innerHTML = "";
     const count = new Map();
-    for (const g of GARAGE) count.set(brandOf(g), (count.get(brandOf(g)) ?? 0) + 1);
+    const mine = GARAGE.filter((g) => !g.gift || settings.goldCar);
+    for (const g of mine) count.set(brandOf(g), (count.get(brandOf(g)) ?? 0) + 1);
     const names = [...count.keys()].filter((b) => b !== OTHER && b !== SERVICE).sort((a, b) => a.localeCompare(b));
     const brandButton = (label, value, n) => {
       const b = document.createElement("button");
@@ -1168,11 +1177,11 @@ async function start() {
       });
       brands.appendChild(b);
     };
-    brandButton("All cars", null, GARAGE.length);
+    brandButton("All cars", null, mine.length);
     for (const name of [...names, OTHER, SERVICE]) if (count.has(name)) brandButton(name, name, count.get(name));
 
     // Kind of car and country: only the ones the chosen brand has.
-    const inBrand = GARAGE.filter((g) => !show.brand || brandOf(g) === show.brand);
+    const inBrand = mine.filter((g) => !show.brand || brandOf(g) === show.brand);
     const kinds = [...new Set(inBrand.map((g) => g.class).filter(Boolean))].sort();
     const countries = [...new Set(inBrand.map((g) => g.country).filter(Boolean))].sort();
     if (show.kind && !kinds.includes(show.kind)) show.kind = null;
@@ -1200,7 +1209,7 @@ async function start() {
       card.className = "car-card" + (g === carEntry ? " on" : "");
       const tag = g === carEntry ? `<span class="tag now">Driving</span>` : "";
       card.innerHTML = `
-        <img class="thumb" src="assets/vehicles/thumbs/${g.model ?? "concept"}.webp" alt="" loading="lazy">
+        <img class="thumb${g === GOLD ? " gold" : ""}" src="assets/vehicles/thumbs/${g.model ?? "concept"}.webp" alt="" loading="lazy">
         <div class="brand"></div>
         <div class="name"></div>
         <div class="trim"></div>
@@ -1540,6 +1549,7 @@ async function start() {
       shops.setDusk(dusk);
     }
     londonEye.update(me.x, me.z);
+    elf.update(dt, daynight.night);
     landmarkTimer -= dt;
     if (landmarkTimer <= 0) {
       landmarkTimer = 1;
@@ -1602,12 +1612,59 @@ async function start() {
     }
   };
 
+  // ---------- The Christmas elf ----------
+  // (December only: world/elf.js.)
+  let elfTimer = 0;
+  elfPortrait($("elf-face"));
+  $("elf-card").addEventListener("click", () => ($("elf-card").hidden = true));
+  elf = new ChristmasElf({
+    scene,
+    world,
+    home,
+    inside: homeParts.inside,
+    colliders,
+    audio,
+    hooks: {
+      player: playerPos,
+      driving: () => mode !== "foot",
+      car: () => car,
+      camera: chase.camera,
+      shadow: (m, on) => (on ? csm.addShadowCaster(m, false) : csm.removeShadowCaster(m, false)),
+      note: (title, text) => {
+        $("elf-title").textContent = title;
+        $("elf-text").textContent = text;
+        $("elf-card").hidden = false;
+        clearTimeout(elfTimer);
+        elfTimer = setTimeout(() => ($("elf-card").hidden = true), 9000);
+      },
+      // (Christmas Day: a gold car on the drive, unless you're already in it.)
+      parkGold: (x, z) => {
+        if (carEntry === GOLD) return null;
+        const g = traffic.addParked(x, z, home.park.heading, GOLD.paint.colour, "gt");
+        g.gold = true;
+        return g;
+      },
+      goldThere: (g) => traffic.cars.includes(g),
+      takeGold: (g) => traffic.remove(g),
+      newDay: () => keepGold(),
+    },
+  });
+  // The gold car is yours from Christmas Day, if you've had the elf to stay.
+  const keepGold = () => {
+    const now = new Date();
+    if (elf.day) settings.elfYear = now.getFullYear();
+    if (settings.elfYear && now >= new Date(settings.elfYear, 11, 25)) settings.goldCar = true;
+    if (elf.day || settings.goldCar) saveSettings(settings);
+  };
+  keepGold();
+
   // ---------- Go ----------
   setProgress(0.92, "Warming up…");
   await scene.whenReadyAsync();
   setProgress(1, "Ready");
   $("loading").hidden = true;
   $("hud").hidden = false;
+  elf.welcome();
   // People download in the background once you can drive.
   people
     .load()
@@ -1771,7 +1828,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

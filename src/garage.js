@@ -125,6 +125,11 @@ const real = (c) => ({
 export const REAL = REAL_CARS.map(real);
 GARAGE.push(...REAL);
 
+// The gold car the Christmas elf leaves you (world/elf.js): in the garage once
+// it's yours (`gift`: only shown then).
+export const GOLD = { ...GARAGE[0], id: "gt-gold", name: "Gold GT", trim: "A present from the elf", gift: true, paint: { colour: [1, 0.62, 0.12], metallic: 1, roughness: 0.14 } };
+GARAGE.push(GOLD);
+
 // What the garage shows: power, top speed and 0-100 km/h (or 0-60 mph), as the game drives it.
 const perf = new Map();
 export function figures(entry) {

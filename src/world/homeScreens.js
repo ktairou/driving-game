@@ -1,4 +1,5 @@
 import { Color3, DynamicTexture, StandardMaterial } from "@babylonjs/core";
+import { elfShow } from "./elfDays.js";
 import { driveLog } from "../drives.js";
 
 // The screens in your house: the TVs (living room, main bedroom, cinema),
@@ -517,6 +518,8 @@ const CHANNELS = {
   Treadmill: [treadmill, false, 0.25],
   Desktop: [desktop, false, 2],
   Laptop: [laptop, false, 0.15],
+  // (Only on the 18th of December: elfDays.js.)
+  "The Elf Show": [elfShow, true, 0.07],
 };
 
 // A screen: W x H pixels, its channels (the first shown first). `always`:

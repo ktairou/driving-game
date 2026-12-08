@@ -278,6 +278,98 @@ export class GameAudio {
     this._burst("lowpass", 1200, 1, 1.4);
   }
 
+  // Where a one-off sound goes: `volume` loud, from the left (-1) to the right (1).
+  _from(volume, pan) {
+    const g = this.ctx.createGain();
+    g.gain.value = volume;
+    if (this.ctx.createStereoPanner) {
+      const p = this.ctx.createStereoPanner();
+      p.pan.value = clamp(pan, -1, 1);
+      g.connect(p).connect(this.master);
+    } else g.connect(this.master);
+    return g;
+  }
+
+  // The Christmas elf giggling (world/elf.js): a run of squeaky "hee"s,
+  // falling a little, each a buzz shaped by a few resonances (as a mouth does)
+  // with a puff of breath before it.
+  giggle(volume = 1, pan = 0) {
+    if (!this.ctx || volume < 0.01) return;
+    const ctx = this.ctx;
+    const out = this._from(volume, pan);
+    const n = 5 + Math.floor(Math.random() * 4);
+    const base = 560 + Math.random() * 140;
+    for (let i = 0; i < n; i++) {
+      const t = ctx.currentTime + 0.03 + i * 0.125 + Math.random() * 0.02;
+      const f = base * (1.28 - (i / n) * 0.4) * (i % 2 ? 0.94 : 1);
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      o.frequency.setValueAtTime(f * 0.92, t);
+      o.frequency.linearRampToValueAtTime(f * 1.12, t + 0.035);
+      o.frequency.linearRampToValueAtTime(f * 0.86, t + 0.1);
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.exponentialRampToValueAtTime(0.9, t + 0.018);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + 0.105);
+      for (const [freq, q, k] of [[620, 3, 0.8], [2700, 7, 1], [3600, 9, 0.45]]) {
+        const b = ctx.createBiquadFilter();
+        b.type = "bandpass";
+        b.frequency.value = freq;
+        b.Q.value = q;
+        const g = ctx.createGain();
+        g.gain.value = k;
+        o.connect(b).connect(g).connect(env);
+      }
+      env.connect(out);
+      o.start(t);
+      o.stop(t + 0.12);
+      const s = ctx.createBufferSource();
+      s.buffer = this.white;
+      const h = ctx.createBiquadFilter();
+      h.type = "bandpass";
+      h.frequency.value = 2900;
+      const hg = ctx.createGain();
+      hg.gain.setValueAtTime(0.07, t - 0.015);
+      hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+      s.connect(h).connect(hg).connect(out);
+      s.start(t - 0.015, Math.random());
+      s.stop(t + 0.05);
+    }
+  }
+
+  // ...and snoring: a rattly breath in, a whistle out.
+  snore(volume = 1, pan = 0) {
+    if (!this.ctx || volume < 0.01) return;
+    const ctx = this.ctx;
+    const out = this._from(volume, pan);
+    const t = ctx.currentTime + 0.02;
+    const s = ctx.createBufferSource();
+    s.buffer = this.brown;
+    const f = ctx.createBiquadFilter();
+    f.type = "bandpass";
+    f.frequency.value = 420;
+    f.Q.value = 2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    for (let k = 0; k < 14; k++) g.gain.linearRampToValueAtTime((k % 2 ? 0.15 : 1.1) * Math.sin(((k + 1) / 15) * Math.PI), t + (k + 1) * 0.06);
+    g.gain.linearRampToValueAtTime(0.0001, t + 0.95);
+    s.connect(f).connect(g).connect(out);
+    s.start(t, Math.random());
+    s.stop(t + 1);
+    const o = ctx.createOscillator();
+    o.type = "sine";
+    o.frequency.setValueAtTime(760, t + 1.15);
+    o.frequency.linearRampToValueAtTime(1250, t + 1.6);
+    o.frequency.linearRampToValueAtTime(820, t + 2.1);
+    const w = ctx.createGain();
+    w.gain.setValueAtTime(0.0001, t + 1.15);
+    w.gain.linearRampToValueAtTime(0.12, t + 1.4);
+    w.gain.linearRampToValueAtTime(0.0001, t + 2.1);
+    o.connect(w).connect(out);
+    o.start(t + 1.15);
+    o.stop(t + 2.15);
+  }
+
   // A speed camera taking your picture: a sharp click and the shutter just after.
   shutter() {
     if (!this.ctx) return;

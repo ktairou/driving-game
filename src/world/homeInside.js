@@ -1084,7 +1084,7 @@ export function buildInside(scene, F) {
   for (const m of all) m.setEnabled(false);
 
   // ---------- You, walking about ----------
-  const st = { on: false, u: 0, w: -5.6, h: 0, eyeH: EYE, yaw: 0, pitch: 0, pose: null, lookYaw: 0, lookPitch: 0 };
+  const st = { on: false, u: 0, w: -5.6, h: 0, eyeH: EYE, yaw: 0, pitch: 0, pose: null, lookYaw: 0, lookPitch: 0, glance: 0 };
   const inRect = (r, u, w) => u > r[0] && u < r[1] && w > r[2] && w < r[3];
   const floorNow = () => Math.max(0, Math.min(2, Math.round(st.h / S)));
   // The height of the floor or stair you'd stand on at (u, w), coming from height h; or null (a wall, a table, a drop).
@@ -1120,6 +1120,30 @@ export function buildInside(scene, F) {
     excluded = true;
     const mine = new Set([...Object.values(lights).map((L) => L.light), ...fills]);
     for (const l of scene.lights) if (!mine.has(l)) l.excludedMeshes.push(...all);
+  };
+  // Things put in the rooms for a while (the Christmas elf, elf.js): lit by
+  // floor `f`'s lamps (null: they shine by themselves), seen only from indoors.
+  const litBy = (f) => (f === null ? [] : [fills[f], ...Object.values(lights).filter((L) => L.f === f).map((L) => L.light)]);
+  const outsideLights = () => {
+    const mine = new Set([...Object.values(lights).map((L) => L.light), ...fills]);
+    return scene.lights.filter((l) => !mine.has(l) && !l.includedOnlyMeshes.length);
+  };
+  const addProps = (f, meshes) => {
+    all.push(...meshes);
+    for (const l of litBy(f)) l.includedOnlyMeshes.push(...meshes);
+    if (excluded) for (const l of outsideLights()) l.excludedMeshes.push(...meshes);
+    for (const m of meshes) m.setEnabled(shown);
+  };
+  const removeProps = (meshes) => {
+    const gone = new Set(meshes);
+    const drop = (list) => {
+      for (let i = list.length - 1; i >= 0; i--) if (gone.has(list[i])) list.splice(i, 1);
+    };
+    drop(all);
+    for (const l of scene.lights) {
+      drop(l.includedOnlyMeshes);
+      drop(l.excludedMeshes);
+    }
   };
   const setLight = (key, on) => {
     const L = lights[key];
@@ -1170,6 +1194,23 @@ export function buildInside(scene, F) {
     _go: goTo,
     _state: st,
     _lights: lights,
+    // Look up or down this much as you walk (at something small on the floor).
+    glance(pitch) {
+      st.glance = pitch;
+    },
+    addProps,
+    removeProps,
+    // Where you stand: the room, and along and across the house.
+    get place() {
+      const u = st.pose ? st.pose.u : st.u;
+      const w = st.pose ? st.pose.w : st.w;
+      return { f: floorNow(), u, w, room: roomAt(u, w), yaw: st.yaw };
+    },
+    roomAt,
+    // (For tests: could you stand here?)
+    _ground: ground,
+    // Every screen in the house (the elf takes them over one day).
+    screens: [scrLiving, scrBedroom, scrCinema, scrGym, scrStudy, scrLaptop],
     // (The windows are real now: nothing to do at dusk but what the lamps do.)
     setNight() {},
     // Each frame: the stick walks (up and down) and turns (sideways); sitting or lying, it looks about.
@@ -1205,7 +1246,7 @@ export function buildInside(scene, F) {
         }
         // (A look up or down the stairs as you climb them.)
         const onStairs = stairs.some((s) => st.u > s.u0 && st.u < s.u1 && st.w > W0 && st.w < W1 && Math.abs(st.h - s.f * S) > 0.05 && Math.abs(st.h - (s.f + 1) * S) > 0.05);
-        const goal = onStairs ? (Math.cos(st.yaw) > 0 ? 0.18 : -0.3) * Math.sign(Math.abs(stickY) > 0.1 ? 1 : 0) : 0;
+        const goal = onStairs ? (Math.cos(st.yaw) > 0 ? 0.18 : -0.3) * Math.sign(Math.abs(stickY) > 0.1 ? 1 : 0) : st.glance;
         st.pitch += (goal - st.pitch) * Math.min(1, dt * 3);
       }
       st.eyeH += (st.h + EYE - st.eyeH) * Math.min(1, dt * 12);

@@ -1,0 +1,54 @@
+/* The Christmas elf's messages: a card that drops in at the top. */
+.elf-card {
+  position: absolute;
+  top: calc(64px + var(--safe-t));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: max-content;
+  max-width: min(520px, 62vw);
+  padding: 10px 24px 10px 12px;
+  border-radius: 26px;
+  background: #fff8e6;
+  color: #2d221c;
+  text-align: left;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  z-index: 6;
+  animation: elf-in 0.5s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+
+.elf-card canvas {
+  width: 80px;
+  height: 80px;
+  flex: none;
+}
+
+.elf-card > span {
+  display: block;
+}
+
+.elf-card b {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 20px;
+  line-height: 1.2;
+  color: #b3201f;
+}
+
+.elf-card span span {
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+@keyframes elf-in {
+  from {
+    transform: translate(-50%, -140%);
+  }
+}
+
+/* The gold car's picture in the garage (the red one's, turned gold). */
+.car-card .thumb.gold {
+  filter: hue-rotate(46deg) saturate(1.15) brightness(1.5);
+}
