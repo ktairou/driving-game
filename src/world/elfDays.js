@@ -1234,7 +1234,7 @@ const DAYS = {
     const w = E + 11.3;
     suitcase(A, u - 0.5, 0.09, w + 0.1);
     D.add("out", A.done("day25"));
-    D.gold(DRIVE + 3.8, E + 8.2, (car) => {
+    D.gold(DRIVE + 3.3, E + 6.6, (car) => {
       const B = D.out();
       bow(B, "satin", "#d3141c", "#9c0d14", car.u, car.y + 0.24, car.w, 1.1, -1, 0.3);
       const m = B.done("goldbow");

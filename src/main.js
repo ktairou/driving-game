@@ -1669,6 +1669,7 @@ async function start() {
         if (!g.shell) return;
         for (const m of g.shell.shadowMeshes) csm.removeShadowCaster(m, false);
         g.shell.root.dispose(false, true);
+        for (const m of g.shell.materials) m.dispose(false, true);
         g.shell = null;
       },
       goldGone: (g) => !traffic.cars.includes(g),
