@@ -5,6 +5,7 @@ import { plainMaterial, rgb } from "./materials.js";
 import { ROAD_HALF_WIDTH } from "./layout.js";
 import { DETAIL } from "./facades.js";
 import { box, cylinder } from "./buildings.js";
+import { BRIGHT } from "../look.js";
 
 // Things on the main-street pavements: awnings and hanging signs on the shops,
 // cafe tables under the Paris awnings, post boxes, bins, bollards at the side
@@ -66,6 +67,13 @@ const BIN = [0.09, 0.15, 0.11];
 const STEEL = [0.45, 0.46, 0.47];
 const SIGN = [0.75, 0.08, 0.06];
 const IRON = [0.2, 0.21, 0.2];
+const HYDRANT = [0.72, 0.07, 0.04];
+const CAP = [0.9, 0.66, 0.06];
+const WOOD = [0.46, 0.28, 0.14];
+const STONE = [0.74, 0.72, 0.68];
+const LEAF = [0.17, 0.42, 0.1];
+const FLOWER = [0.86, 0.3, 0.5];
+const PANE = [0.62, 0.74, 0.8];
 
 // streets: [{ style, island, sx0, sx1, sz, ground, units, crossXs, parkSide, seed }]
 // mats: { details, metal } (shared with the buildings); paint(material) gives its builder.
@@ -74,7 +82,9 @@ export function buildStreetFurniture(scene, colliders, streets, mats, paint) {
   const glassMat = plainMaterial(scene, "shelterGlass", rgb(0.5, 0.6, 0.64), { roughness: 0.1 });
   glassMat.alpha = 0.32; // see-through panels
   const glassG = paint(glassMat);
-  const where = { postUK: [], postUS: [], bins: [], bollards: [], shelters: [], tables: [] };
+  const where = { postUK: [], postUS: [], bins: [], bollards: [], shelters: [], tables: [], hydrants: [], benches: [], planters: [], phones: [] };
+  // Matt things (wood, stone, plants) for the bright look's extra street things.
+  const soft = BRIGHT ? paint(plainMaterial(scene, "streetSoft", rgb(1, 1, 1), { roughness: 0.85 })) : null;
   const det = paint(mats.details);
   const bracket = paint(mats.metal);
 
@@ -144,7 +154,7 @@ export function buildStreetFurniture(scene, colliders, streets, mats, paint) {
       // Bins along the kerb now and then.
       let last = -1e9;
       for (let x = sx0 + 20; x < sx1 - 10; x += 2) {
-        if (x - last < 95 || !kerbOK(x, side)) continue;
+        if (x - last < (BRIGHT ? 50 : 95) || !kerbOK(x, side)) continue;
         where.bins.push(place(x, y, zk, yaw));
         colliders.addCircle(x, zk, 0.3);
         last = x;
@@ -182,6 +192,30 @@ export function buildStreetFurniture(scene, colliders, streets, mats, paint) {
         colliders.addBox(x, sz + side * (ROAD_HALF_WIDTH + 0.72), 1.85, 0.42);
         colliders.addCircle(x + 2.3 * (side > 0 ? 1 : -1), sz + side * (ROAD_HALF_WIDTH + 0.35), 0.1);
         break;
+      }
+    }
+
+    // The bright look (look.js): busier pavements, as in a driving simulator.
+    // Fire hydrants, benches facing the shops, planters, and a red phone box
+    // on British streets, all in the strip by the kerb.
+    if (BRIGHT) {
+      const placed = [where.postUK, where.postUS, where.bins, where.shelters, where.hydrants, where.benches, where.planters, where.phones];
+      const clear = (x, z, r) => placed.every((list) => list.every((m) => Math.abs(m.m[12] - x) > r || Math.abs(m.m[14] - z) > 1.5));
+      const line = (list, side, every, half, r, from) => {
+        const zk = sz + side * KERB;
+        let last = -1e9;
+        for (let x = sx0 + from; x < sx1 - 6; x += 1) {
+          if (x - last < every || !kerbOK(x, side, half) || !clear(x, zk, half + 1.2)) continue;
+          list.push(place(x, y, zk + side * 0.1, side > 0 ? 0 : Math.PI));
+          colliders.addCircle(x, zk, r);
+          last = x;
+        }
+      };
+      for (const side of [-1, 1]) {
+        if (style === "british" && side === -st.parkSide) line(where.phones, side, 1e9, 0.5, 0.6, 40 + rand() * 30);
+        line(where.hydrants, side, 38, 0.3, 0.22, 8 + rand() * 10);
+        line(where.benches, side, 46, 0.9, 0.5, 14 + rand() * 12);
+        line(where.planters, side, 42, 0.5, 0.5, 24 + rand() * 12);
       }
     }
   }
@@ -264,6 +298,72 @@ export function buildStreetFurniture(scene, colliders, streets, mats, paint) {
       box(g, bx - 0.025, bx + 0.025, 0.46, 0.85, -0.19, 0.19, { top: false });
     }
     bake(things, [[IRON, g]], where.tables);
+  }
+  if (BRIGHT) {
+    {
+      // Fire hydrant: a red post with a yellow cap and two side outlets.
+      const body = new GeometryBuilder();
+      cylinder(body, 0, 0, 0.16, 0, 0.08, 8);
+      cylinder(body, 0, 0, 0.115, 0.08, 0.62, 8, false);
+      box(body, -0.2, 0.2, 0.38, 0.47, -0.05, 0.05);
+      const cap = new GeometryBuilder();
+      cylinder(cap, 0, 0, 0.15, 0.62, 0.68, 8);
+      cylinder(cap, 0, 0, 0.08, 0.68, 0.8, 6);
+      box(cap, -0.23, -0.2, 0.36, 0.49, -0.07, 0.07);
+      box(cap, 0.2, 0.23, 0.36, 0.49, -0.07, 0.07);
+      bake(things, [[HYDRANT, body], [CAP, cap]], where.hydrants);
+    }
+    {
+      // Bench facing the shops (+z away from the road): iron legs, wooden seat and back.
+      const legs = new GeometryBuilder();
+      for (const x of [-0.7, 0.7]) {
+        box(legs, x - 0.04, x + 0.04, 0, 0.42, -0.22, 0.2);
+        box(legs, x - 0.04, x + 0.04, 0.42, 0.88, -0.27, -0.21);
+      }
+      const wood = new GeometryBuilder();
+      box(wood, -0.88, 0.88, 0.42, 0.47, -0.22, 0.24, { bottom: true });
+      box(wood, -0.88, 0.88, 0.56, 0.68, -0.25, -0.21, { bottom: true });
+      box(wood, -0.88, 0.88, 0.72, 0.84, -0.25, -0.21, { bottom: true });
+      bake(things, [[IRON, legs]], where.benches);
+      bake(soft, [[WOOD, wood]], where.benches);
+    }
+    {
+      // Stone planter with a bush and a few flowers.
+      const pot = new GeometryBuilder();
+      box(pot, -0.48, 0.48, 0, 0.52, -0.48, 0.48);
+      const bush = new GeometryBuilder();
+      cylinder(bush, 0, 0, 0.42, 0.52, 0.82, 7);
+      cylinder(bush, 0, 0, 0.3, 0.82, 1.0, 7);
+      const flowers = new GeometryBuilder();
+      for (const [fx, fz] of [[0.3, 0.2], [-0.25, 0.28], [0.1, -0.33], [-0.32, -0.15]]) box(flowers, fx - 0.07, fx + 0.07, 0.78, 0.88, fz - 0.07, fz + 0.07);
+      bake(soft, [[STONE, pot], [LEAF, bush], [FLOWER, flowers]], where.planters);
+    }
+    {
+      // British red phone box: a red box with a stepped roof and windows on three sides.
+      const red = new GeometryBuilder();
+      box(red, -0.46, 0.46, 0, 2.3, -0.46, 0.46);
+      box(red, -0.5, 0.5, 2.3, 2.42, -0.5, 0.5, { bottom: true });
+      box(red, -0.4, 0.4, 2.42, 2.55, -0.4, 0.4);
+      const panes = new GeometryBuilder();
+      const pane = (n) => {
+        // A window on the face whose outward normal is n (x or z).
+        const [nx, nz] = n;
+        const o = 0.465;
+        for (let r = 0; r < 4; r++) {
+          const y0 = 0.95 + r * 0.3;
+          const y1 = y0 + 0.24;
+          if (nx) box(panes, nx * o - 0.01, nx * o + 0.01, y0, y1, -0.32, 0.32);
+          else box(panes, -0.32, 0.32, y0, y1, nz * o - 0.01, nz * o + 0.01);
+        }
+      };
+      pane([1, 0]);
+      pane([-1, 0]);
+      pane([0, 1]);
+      const sign = new GeometryBuilder();
+      box(sign, -0.36, 0.36, 2.16, 2.26, 0.46, 0.48);
+      box(sign, -0.36, 0.36, 2.16, 2.26, -0.48, -0.46);
+      bake(things, [[HYDRANT, red], [PANE, panes], [[0.92, 0.92, 0.9], sign]], where.phones);
+    }
   }
   return Object.fromEntries(Object.entries(where).map(([k, v]) => [k, v.length]));
 }
