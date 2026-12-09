@@ -3,6 +3,7 @@ import { report } from "./report.js";
 import { Engine, Scene, Color4, DefaultRenderingPipeline, ImageProcessingConfiguration, ColorCurves, KhronosTextureContainer2 } from "@babylonjs/core";
 import { PRESETS, LEVELS, loadSettings, saveSettings, startingLevel } from "./quality.js";
 import { setupSky, createShadows } from "./sky.js";
+import { LOOK } from "./look.js";
 import { World } from "./world/world.js";
 import { Colliders } from "./world/colliders.js";
 import { driveLog } from "./drives.js";
@@ -27,6 +28,8 @@ import { loadCar, loadCarLod, loadVehicle, loadVehicleLod } from "./car/carModel
 import { Vehicle } from "./car/vehicle.js";
 import { CarDamage } from "./car/damage.js";
 import { Cabin } from "./car/cabin.js";
+import { Indicators } from "./indicators.js";
+import { RouteArrows } from "./routeArrows.js";
 import { ParkingAid } from "./parking.js";
 import { CarFx, fxKind } from "./car/carFx.js";
 import { TyreFx } from "./car/tyres.js";
@@ -320,15 +323,15 @@ async function start() {
   const pipeline = new DefaultRenderingPipeline("post", true, scene, [chase.camera]);
   const ip = pipeline.imageProcessing;
   ip.toneMappingEnabled = true;
-  ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
-  ip.exposure = 1.05;
-  ip.contrast = 1.12;
-  ip.vignetteEnabled = true;
+  ip.toneMappingType = LOOK.toneMapping === "neutral" ? ImageProcessingConfiguration.TONEMAPPING_KHR_PBR_NEUTRAL : ImageProcessingConfiguration.TONEMAPPING_ACES;
+  ip.exposure = LOOK.exposure;
+  ip.contrast = LOOK.contrast;
+  ip.vignetteEnabled = LOOK.vignette;
   ip.vignetteWeight = 1.6;
   ip.vignetteStretch = 0.4;
   ip.colorCurvesEnabled = true;
   const curves = new ColorCurves();
-  curves.globalSaturation = 6;
+  curves.globalSaturation = LOOK.saturation;
   ip.colorCurves = curves;
   pipeline.bloomThreshold = 0.92;
   pipeline.bloomWeight = 0.22;
@@ -372,6 +375,7 @@ async function start() {
     damage.setCar(car);
     replay.setCar(car);
     nightLights.setCar(car);
+    indicators.setCar(car);
     audio.setEngine(entry.sound);
     // (Before the old vehicle goes: the cockpit kit hangs off its body.)
     cabin.setCar(car, entry);
@@ -413,6 +417,9 @@ async function start() {
   let swapping = false;
   let elf = null;
   const audio = new GameAudio();
+  const indicators = new Indicators(scene, audio, { left: $("btn-ind-left"), right: $("btn-ind-right") });
+  indicators.setCar(car);
+  const routeArrows = new RouteArrows(scene, world);
   audio.enabled = settings.sound;
   audio.setEngine(carEntry.sound);
   document.addEventListener("pointerdown", () => audio.start(), true);
@@ -1734,6 +1741,8 @@ async function start() {
     // (Hidden while you look behind, as the head turns away from it.)
     const inSeat = mode === "drive" && chase.inDriverSeat && !finishShow.filming;
     cabin.setShown(inSeat && !chase.lookingBack && !photo.active);
+    indicators.update(dt, vehicle.steerInput, mode === "drive" && !finishShow.filming);
+    routeArrows.update(mode === "drive" ? guide : null);
     if (cabin.shown) cabin.update(dt);
     // With the cockpit's own dials in view, the speed panel and the Get out
     // button move up out of their way (and stay there while you look behind).
@@ -1855,7 +1864,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

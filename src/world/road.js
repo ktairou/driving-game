@@ -1,6 +1,7 @@
 import { MeshBuilder, Mesh, Vector3, DynamicTexture, Color3 } from "@babylonjs/core";
 import { GeometryBuilder, normalize, cross } from "../geom.js";
-import { surfaceMaterial, plainMaterial, rgb } from "./materials.js";
+import { surfaceMaterial, plainMaterial, rgb, cleanTarmac, cloneMaterial } from "./materials.js";
+import { LOOK } from "../look.js";
 import { TOWNS, ISLANDS, ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP, MOTORWAY } from "./layout.js";
 import { widthShare } from "./motorway.js";
 import { SEA_FLOOR } from "./islands.js";
@@ -92,11 +93,12 @@ function addStrip(g, F, i0, i1, n, offA, offB, yBot, yTop, faces) {
 
 export function buildRoad(scene, world, colliders) {
   const hw = ROAD_HALF_WIDTH;
-  const asphalt = surfaceMaterial(scene, "asphalt", "asphalt", { bump: 0.6 });
+  const asphalt = LOOK.cleanRoads ? cleanTarmac(scene, "asphalt") : surfaceMaterial(scene, "asphalt", "asphalt", { bump: 0.6 });
   // Connectors are drawn just on top of the loop where they join it.
-  const asphaltTop = asphalt.clone("asphaltTop");
+  const asphaltTop = cloneMaterial(asphalt, "asphaltTop");
   asphaltTop.zOffset = -1;
-  const gravel = surfaceMaterial(scene, "gravel", "rock", { tint: rgb(0.8, 0.76, 0.7), bump: 0.7 });
+  // (The bright look: a clean pale stone edge instead of loose gravel.)
+  const gravel = LOOK.cleanRoads ? cleanTarmac(scene, "gravel", [158, 154, 146]) : surfaceMaterial(scene, "gravel", "rock", { tint: rgb(0.8, 0.76, 0.7), bump: 0.7 });
   const white = plainMaterial(scene, "paintWhite", rgb(0.78, 0.78, 0.74), { roughness: 0.55 });
   const yellow = plainMaterial(scene, "paintYellow", rgb(0.85, 0.62, 0.08), { roughness: 0.55 });
   // British double yellow lines (no parking) are a paler, lemon yellow.

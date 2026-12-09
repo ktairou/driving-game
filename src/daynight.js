@@ -1,5 +1,6 @@
 import { HDRCubeTexture, Vector3 } from "@babylonjs/core";
 import { clamp, lerp } from "./noise.js";
+import { LOOK } from "./look.js";
 
 // One game day lasts this many real seconds (24 minutes: an hour a minute).
 const DAY_SECONDS = 24 * 60;
@@ -127,12 +128,12 @@ export class DayNight {
     const tint = mix3("tint");
     light.diffuse.set(tint[0], tint[1], tint[2]);
     const gain = t < 0.5 ? skyA.gain : skyB.gain;
-    this.scene.environmentIntensity = mix("env") * gain * w.env + w.flash * 1.5;
+    this.scene.environmentIntensity = mix("env") * gain * w.env * LOOK.envGain + w.flash * 1.5;
     const fog = mix3("fog").map((v, n) => v * w.fogTint[n]);
     this.scene.fogDensity = w.fogDensity;
     this.scene.fogColor.set(fog[0], fog[1], fog[2]);
     this.weather.domeMat.emissiveColor.set(fog[0] * (1 + w.flash), fog[1] * (1 + w.flash), fog[2] * (1 + w.flash));
-    this.pipeline.imageProcessing.exposure = mix("exposure");
+    this.pipeline.imageProcessing.exposure = mix("exposure") * (LOOK.exposure / 1.05);
     // A softer glow round lights at night: small bright lights otherwise bloom
     // into big blobs that shimmer as you move.
     this.pipeline.bloomWeight = lerp(0.22, 0.12, this.night);

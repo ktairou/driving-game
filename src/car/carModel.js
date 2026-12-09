@@ -1,4 +1,5 @@
 import { ImportMeshAsync, TransformNode, Color3, DynamicTexture, Texture, PBRMaterial, Vector3, Mesh, VertexBuffer, Quaternion, Matrix, Ray } from "@babylonjs/core";
+import { BRIGHT } from "../look.js";
 import "@babylonjs/loaders/glTF";
 import { measureCockpit, samplePaint } from "./cabin.js";
 import { findTailLamps } from "./carFx.js";
@@ -62,6 +63,28 @@ function axleFix(node, p) {
   return Matrix.Translation(-p.x, -p.y, -p.z).multiply(Matrix.FromQuaternionToRef(square, new Matrix())).multiply(Matrix.Translation(p.x, p.y, p.z));
 }
 
+// The bright look (look.js): the concept car's black cabin in cream plastic
+// and brown leather, with blue dials. (Linear colours; a little of their own
+// light so the side away from the windows isn't murky.)
+const BRIGHT_INSIDE = {
+  "Interior 1": [0.6, 0.53, 0.4],
+  "Interior 2": [0.2, 0.085, 0.035],
+  "Panel Sides": [0.5, 0.43, 0.32],
+  Floormat: [0.09, 0.065, 0.05],
+};
+function brightInterior(materials) {
+  for (const m of materials) {
+    // (Every "Interior 3" colour choice: the seats and door panels, in tan leather.)
+    const c = BRIGHT_INSIDE[m.name] ?? (/^Interior 3/.test(m.name) ? [0.34, 0.15, 0.06] : null);
+    if (c) {
+      m.albedoColor = new Color3(...c);
+      m.emissiveColor = new Color3(...c).scale(0.12);
+      m.roughness = 0.5;
+    }
+    if (m.name === "Dashboard") m.emissiveColor = new Color3(0.12, 0.55, 1);
+  }
+}
+
 function fixMaterials(scene, materials, plate = true) {
   const license = [...materials].find((m) => m.name === "License");
   const logoTexture = license?.albedoTexture;
@@ -83,6 +106,19 @@ function fixMaterials(scene, materials, plate = true) {
       m.alpha = 0.42;
       m.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
       m.backFaceCulling = false;
+    }
+  }
+  if (BRIGHT) brightInterior(materials);
+  // The bright look: a glossy clear coat on the paint you drive (not the
+  // traffic's, drawn many times), so it shines with crisp reflections.
+  if (BRIGHT && plate) {
+    for (const m of materials) {
+      if (!(m instanceof PBRMaterial) || !/^Paint 1/.test(m.name)) continue;
+      m.clearCoat.isEnabled = true;
+      m.clearCoat.intensity = 1;
+      m.clearCoat.roughness = 0.03;
+      // (And stronger reflections of the sky in it.)
+      m.environmentIntensity = 1.7;
     }
   }
   if (license) {

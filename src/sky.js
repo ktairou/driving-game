@@ -1,4 +1,5 @@
 import { HDRCubeTexture, DirectionalLight, Vector3, Color3, Scene, CascadedShadowGenerator, ShadowGenerator } from "@babylonjs/core";
+import { LOOK } from "./look.js";
 
 export async function setupSky(scene) {
   const sun = await (await fetch("assets/sky/sun.json")).json();
@@ -12,6 +13,8 @@ export async function setupSky(scene) {
   skybox.applyFog = false;
   skybox.infiniteDistance = true;
   skybox.isPickable = false;
+  // (The bright look: a bluer sky.)
+  skybox.material.reflectionColor = new Color3(...LOOK.skyTint);
 
   const toSun = new Vector3(sun.direction[0], sun.direction[1], sun.direction[2]).normalize();
   const light = new DirectionalLight("sun", toSun.scale(-1), scene);
@@ -39,6 +42,6 @@ export function createShadows(scene, light, camera, quality) {
   csm.bias = 0.0015;
   csm.normalBias = 0.015;
   csm.depthClamp = true;
-  csm.darkness = 0.0;
+  csm.darkness = LOOK.shadowLight;
   return csm;
 }

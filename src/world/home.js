@@ -1,6 +1,7 @@
 import { DynamicTexture, Mesh, MeshBuilder, Texture, Vector4, VertexBuffer } from "@babylonjs/core";
 import { HOME, ROAD_HALF_WIDTH, SPAWN } from "./layout.js";
-import { plainMaterial, surfaceMaterial, rgb } from "./materials.js";
+import { plainMaterial, surfaceMaterial, rgb, cleanPavers } from "./materials.js";
+import { BRIGHT } from "../look.js";
 import { inTown } from "./road.js";
 import { clamp, lerp, smoothstep } from "../noise.js";
 import { buildInside } from "./homeInside.js";
@@ -289,6 +290,19 @@ export function buildHome(scene, world, colliders, s) {
     white: plainMaterial(scene, "homeWhite", rgb(0.95, 0.95, 0.95), { roughness: 0.8 }),
     lamp: plainMaterial(scene, "homeLamp", rgb(0.9, 0.88, 0.8), { roughness: 0.3 }),
   };
+  if (BRIGHT) {
+    // The bright look (look.js): smooth painted walls (white above, warm
+    // sand below) instead of the stained plaster and stone, lighter greys,
+    // fresher greens and clean rosy block paving.
+    for (const k of ["wall", "stone", "drive"]) mats[k].dispose(false, true);
+    mats.wall = plainMaterial(scene, "homeWall", rgb(0.93, 0.92, 0.88), { roughness: 0.85 });
+    mats.stone = plainMaterial(scene, "homeStone", rgb(0.86, 0.7, 0.5), { roughness: 0.85 });
+    mats.drive = cleanPavers(scene, "homeDrive");
+    mats.dark.albedoColor = rgb(0.32, 0.34, 0.37);
+    mats.garage.albedoColor = rgb(0.36, 0.38, 0.41);
+    mats.hedge.albedoColor = rgb(0.1, 0.3, 0.07);
+    mats.bush.albedoColor = rgb(0.14, 0.4, 0.1);
+  }
   // The pool: clear water you see the tiled floor through, rippling and
   // shining with the sky; small pale blue tiles; white stone round the edge.
   mats.water.albedoColor = rgb(0.06, 0.34, 0.42);
@@ -310,7 +324,7 @@ export function buildHome(scene, world, colliders, s) {
   // (A little of their own light, so the side in shade isn't black against the sky.)
   for (const m of [mats.wall, mats.stone]) {
     m.emissiveTexture = m.albedoTexture;
-    m.emissiveColor = rgb(0.2, 0.2, 0.2);
+    m.emissiveColor = m.albedoTexture ? rgb(0.2, 0.2, 0.2) : m.albedoColor.scale(0.2);
   }
   const W0 = EDGE; // the road edge
   const { box, ball } = K;

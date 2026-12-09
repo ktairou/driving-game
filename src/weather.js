@@ -2,6 +2,7 @@ import { Color3, Color4, Mesh, VertexData, ShaderMaterial, MeshBuilder, Standard
 import { weatherFx } from "./world/terrain.js";
 import { wind } from "./world/wind.js";
 import { clamp, lerp } from "./noise.js";
+import { LOOK } from "./look.js";
 
 // Each weather type is a set of target values; the game eases between them.
 export const WEATHERS = [
@@ -217,10 +218,14 @@ export class Weather {
     // time of day (daynight.js) combines these with its own values.
     const sunny = WEATHERS[0];
     this.effect = {
-      sun: c.sun / sunny.sun,
-      env: c.env / sunny.env,
+      // (The bright look keeps bad weather from getting too gloomy.)
+      sun: Math.max(LOOK.weatherFloor.sun, c.sun / sunny.sun),
+      env: Math.max(LOOK.weatherFloor.env, c.env / sunny.env),
       fogDensity: c.fog,
-      fogTint: c.fogColor.map((v, i) => v / sunny.fogColor[i]),
+      fogTint: c.fogColor.map((v, i) => {
+        const t = v / sunny.fogColor[i];
+        return Math.max(t, Math.min(1, t * LOOK.weatherHaze));
+      }),
       overcast: clamp(c.overcast, 0, 0.97),
       flash: this.flashLevel,
     };

@@ -2,7 +2,7 @@ import { DynamicTexture, PBRMaterial, StandardMaterial, MeshBuilder, Matrix, Qua
 import { GeometryBuilder } from "../geom.js";
 import { smoothstep, lerp, clamp, mulberry32 } from "../noise.js";
 import { DRAG_STRIPS, DRAG_STRIP, ROAD_HALF_WIDTH } from "./layout.js";
-import { plainMaterial, rgb } from "./materials.js";
+import { plainMaterial, rgb, cloneMaterial } from "./materials.js";
 
 // Drag strips: a dead-straight, dead-level run of six lanes with a staging
 // box, a half mile to race over and a run-off to stop in, between concrete
@@ -327,7 +327,7 @@ const LAMP_ROWS = ["amber", "amber", "amber", "green", "red"];
 
 export function buildDragStrips(scene, world, colliders, strips) {
   const mats = {
-    asphalt: scene.getMaterialByName("asphaltTop").clone("dragAsphalt"),
+    asphalt: cloneMaterial(scene.getMaterialByName("asphaltTop"), "dragAsphalt"),
     paint: scene.getMaterialByName("paintWhite"),
     black: plainMaterial(scene, "dragBlack", rgb(0.02, 0.02, 0.022), { roughness: 0.7 }),
     concrete: scene.getMaterialByName("concrete"),

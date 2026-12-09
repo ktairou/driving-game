@@ -147,6 +147,7 @@ button {
 }
 
 .hud-foot .pedals,
+.hud-foot .indicators,
 .hud-foot .speedo,
 .hud-foot .drive-extras {
   display: none;
@@ -1232,3 +1233,54 @@ button {
   }
 }
 
+
+/* Indicators: two orange arrows at the top in the middle, glowing in time
+   with the lamps while one is on. */
+.indicators {
+  position: absolute;
+  top: calc(10px + var(--safe-t));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 84px;
+}
+
+.indicator {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: var(--glass);
+  border: 2px solid rgba(255, 150, 30, 0.55);
+  display: grid;
+  place-items: center;
+}
+
+.indicator svg {
+  width: 30px;
+  height: 30px;
+  fill: #ff9a1f;
+}
+
+.indicator.on {
+  border-color: #ffab3d;
+}
+
+.indicator.lit {
+  background: #ff8a14;
+  box-shadow: 0 0 18px rgba(255, 150, 30, 0.85);
+}
+
+.indicator.lit svg {
+  fill: #fff;
+}
+
+/* Narrower screens: below the row of round buttons, clear of them. */
+@media (max-width: 1100px) {
+  .indicators {
+    top: calc(68px + var(--safe-t));
+  }
+  /* (In the driver's seat the speed panel sits there: under it, then.) */
+  .hud-cockpit .indicators {
+    top: calc(128px + var(--safe-t));
+  }
+}

@@ -3,6 +3,7 @@ import { PBRCustomMaterial } from "@babylonjs/materials/custom/pbrCustomMaterial
 import { GeometryBuilder } from "../geom.js";
 import { fbm, smoothstep, clamp } from "../noise.js";
 import { loadTexture } from "./materials.js";
+import { LOOK } from "../look.js";
 import { forestDensity } from "./nature.js";
 import { ROAD_HALF_WIDTH, SEA_LEVEL } from "./layout.js";
 
@@ -100,6 +101,8 @@ const GREEN_ALBEDO = `
     surfaceAlbedo = mix(surfaceAlbedo, rock, smoothstep(0.2, 0.36, slope + (macro - 0.5) * 0.12));
     // ...and scree and bare rock on the highest ground.
     surfaceAlbedo = mix(surfaceAlbedo, rock * vec3(1.12, 1.1, 1.08), smoothstep(46.0, 60.0, h) * 0.85);
+    // (The bright look: fresher, greener grass.)
+    surfaceAlbedo *= vec3(${LOOK.grassTint.map((v) => v.toFixed(3)).join(", ")});
 `;
 
 // Desert. vTerrainMask.w is the dunes (0 in the hollows, 1 on the crests).
@@ -150,7 +153,7 @@ function groundMaterial(scene, name, desert) {
     surfaceAlbedo = mix(surfaceAlbedo, far, 0.4);
     ${desert ? DESERT_ALBEDO : GREEN_ALBEDO}
     // Dirt verge beside the road.
-    surfaceAlbedo = mix(surfaceAlbedo, rock * vec3(0.95, 0.86, 0.72), vTerrainMask.x * 0.85);
+    surfaceAlbedo = mix(surfaceAlbedo, rock * vec3(0.95, 0.86, 0.72), vTerrainMask.x * ${LOOK.verge.toFixed(3)});
     // Beaches near the water line (not up the cliffs), damp and darker at the water's edge.
     vec3 sand = toLinearSpace(texture2D(sandSampler, wp * 0.12).rgb) * 1.1;
     sand *= mix(1.0, 0.58, 1.0 - smoothstep(0.3, 1.5, vPositionW.y + (macro - 0.5) * 0.8));
