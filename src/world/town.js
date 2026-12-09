@@ -1,7 +1,8 @@
 import { PBRMaterial, MeshBuilder, Mesh, Matrix, Quaternion, Vector3, Color3 } from "@babylonjs/core";
 import { GeometryBuilder } from "../geom.js";
 import { mulberry32 } from "../noise.js";
-import { surfaceMaterial, plainMaterial, rgb } from "./materials.js";
+import { surfaceMaterial, plainMaterial, rgb, cleanPavers, cleanTarmac } from "./materials.js";
+import { BRIGHT } from "../look.js";
 import { ISLANDS, ROAD_HALF_WIDTH } from "./layout.js";
 import { buildFacades, roofTileTexture, detailTexture, GROUND } from "./facades.js";
 import { buildFront, buildBack } from "./buildings.js";
@@ -52,7 +53,19 @@ export async function buildTown(scene, world, colliders) {
   const [plaster, brick, stone] = await Promise.all(["plaster", "brick", "sandstone"].map((n) => loadImage(`assets/textures/${n}_color.webp`)));
   const facades = buildFacades(scene, { plaster, brick, stone });
   const roofMat = surfaceMaterial(scene, "roof", "pavers", { tint: rgb(0.55, 0.55, 0.56) });
-  const paversMat = surfaceMaterial(scene, "pavers", "pavers", { tint: rgb(0.78, 0.84, 0.92) });
+  const paversMat = BRIGHT ? cleanPavers(scene, "pavers", [178, 112, 98]) : surfaceMaterial(scene, "pavers", "pavers", { tint: rgb(0.78, 0.84, 0.92) });
+  // The bright look (look.js): a pale stone kerb, a strip of grass between it
+  // and the paving (not in Paris or the desert), and at each side street
+  // joining the main street, a red surface and white give-way triangles.
+  const kerbMat = BRIGHT ? cleanTarmac(scene, "kerb", [182, 180, 174]) : null;
+  const vergeMat = BRIGHT ? surfaceMaterial(scene, "townVerge", "grass", { tint: rgb(0.8, 1.05, 0.6), bump: 0.5 }) : null;
+  const redMat = BRIGHT ? plainMaterial(scene, "junctionRed", rgb(0.5, 0.075, 0.05), { roughness: 0.85 }) : null;
+  const teethMat = BRIGHT ? plainMaterial(scene, "giveWay", rgb(0.82, 0.82, 0.8), { roughness: 0.6 }) : null;
+  if (BRIGHT) {
+    redMat.zOffset = -2;
+    teethMat.zOffset = -3;
+  }
+  const flatMats = new Set([paversMat, kerbMat, vergeMat, redMat, teethMat]);
 
   // Roof tiles, plain parts and small details shared by all the buildings.
   // Colours that differ from part to part (clay or slate tiles, a white dome,
@@ -187,9 +200,21 @@ export async function buildTown(scene, world, colliders) {
     // (The road the main street is part of doesn't count.)
     const onStreet = (r) => r.points.filter(([x, z]) => x > sx0 && x < sx1 && Math.abs(z - sz) < 3).length;
     const mainRoad = world.network.roads.reduce((best, r) => (onStreet(r) > onStreet(best) ? r : best));
+    const joins = []; // where side streets leave the main street: { x, z, dx, dz } (d: away from it)
     for (const r of world.network.roads) {
       if (r === mainRoad) continue;
       for (const [x, z] of r.points) if (Math.abs(x - t.cx) < t.hx + 40 && Math.abs(z - t.cz) < t.hz + 40) sideSamples.push([x, z]);
+      const edge = ROAD_HALF_WIDTH + 0.6;
+      for (let i = 0; i + 1 < r.points.length; i++) {
+        const [ax, az] = r.points[i];
+        const [bx, bz] = r.points[i + 1];
+        if (ax < sx0 || ax > sx1) continue;
+        const ina = Math.abs(az - sz) < edge;
+        if (ina === Math.abs(bz - sz) < edge || Math.sign(az - sz) * Math.sign(bz - sz) < 0) continue;
+        const [ix, iz, ox, oz] = ina ? [ax, az, bx, bz] : [bx, bz, ax, az];
+        const l = Math.hypot(ox - ix, oz - iz) || 1;
+        joins.push({ x: ix, z: iz, dx: (ox - ix) / l, dz: (oz - iz) / l });
+      }
     }
     const crossXs = sideSamples.filter(([, z]) => Math.abs(z - sz) < 12).map(([x]) => x);
     const onSideStreet = (x, pad) => crossXs.some((cx) => Math.abs(cx - x) < pad);
@@ -317,9 +342,52 @@ export async function buildTown(scene, world, colliders) {
       const zb = Math.max(zi, zo);
       for (const [px0, px1] of pieces) {
         world.addSlab(px0, px1, za, zb, y);
-        walk.addQuad([px0, y, za], [px1, y, za], [px1, y, zb], [px0, y, zb], [0, 1, 0], [px0 / 2, za / 2], [px1 / 2, za / 2], [px1 / 2, zb / 2], [px0 / 2, zb / 2]);
-        walk.addQuad([px0, ground - 0.2, zi], [px1, ground - 0.2, zi], [px1, y, zi], [px0, y, zi], [0, 0, -side], [px0 / 2, 0], [px1 / 2, 0], [px1 / 2, 0.15], [px0 / 2, 0.15]);
+        if (BRIGHT) {
+          // Kerb, grass strip, paving, outwards from the road.
+          const grass = t.style === "british" || t.style === "city";
+          const bands = [
+            [kerbMat, 0, 0.3],
+            ...(grass ? [[vergeMat, 0.3, 1.4]] : []),
+            [paversMat, grass ? 1.4 : 0.3, SIDEWALK + 2],
+          ];
+          for (const [mat, d0, d1] of bands) {
+            const z0 = zi + side * d0;
+            const z1 = zi + side * d1;
+            const [a, b] = [Math.min(z0, z1), Math.max(z0, z1)];
+            builder(mat).addQuad([px0, y, a], [px1, y, a], [px1, y, b], [px0, y, b], [0, 1, 0], [px0 / 2, a / 2], [px1 / 2, a / 2], [px1 / 2, b / 2], [px0 / 2, b / 2]);
+          }
+          builder(kerbMat).addQuad([px0, ground - 0.2, zi], [px1, ground - 0.2, zi], [px1, y, zi], [px0, y, zi], [0, 0, -side], [px0 / 2, 0], [px1 / 2, 0], [px1 / 2, 0.15], [px0 / 2, 0.15]);
+        } else {
+          walk.addQuad([px0, y, za], [px1, y, za], [px1, y, zb], [px0, y, zb], [0, 1, 0], [px0 / 2, za / 2], [px1 / 2, za / 2], [px1 / 2, zb / 2], [px0 / 2, zb / 2]);
+          walk.addQuad([px0, ground - 0.2, zi], [px1, ground - 0.2, zi], [px1, y, zi], [px0, y, zi], [0, 0, -side], [px0 / 2, 0], [px1 / 2, 0], [px1 / 2, 0.15], [px0 / 2, 0.15]);
+        }
         if (px1 - px0 > 20) pavementSpots.push({ island: isl.id, x0: px0 + 3, x1: px1 - 3, z: sz + side * (ROAD_HALF_WIDTH + 2.4), y });
+      }
+    }
+    // Red surface and give-way triangles where each side street meets the main street.
+    if (BRIGHT) {
+      const hw = ROAD_HALF_WIDTH - 0.5;
+      const at = (j, along, across, lift) => {
+        const x = j.x + j.dx * along - j.dz * across;
+        const z = j.z + j.dz * along + j.dx * across;
+        return [x, world.surfaceHeight(x, z, ground + 1) + lift, z];
+      };
+      for (const j of joins) {
+        const red = builder(redMat);
+        for (let s = 1.4; s < 9; s += 1.9) {
+          const e = Math.min(9, s + 1.9);
+          red.addQuad(at(j, s, -hw, 0.02), at(j, s, hw, 0.02), at(j, e, hw, 0.02), at(j, e, -hw, 0.02), [0, 1, 0], [0, 0], [1, 0], [1, 1], [0, 1]);
+        }
+        const teeth = builder(teethMat);
+        for (let c = -hw + 0.35; c < hw - 0.2; c += 0.8) {
+          const a = at(j, 0.35, c - 0.25, 0.03);
+          const b = at(j, 0.35, c + 0.25, 0.03);
+          const p = at(j, 1.05, c, 0.03);
+          const n0 = teeth.addVertex(a, [0, 1, 0], [0, 0]);
+          const n1 = teeth.addVertex(b, [0, 1, 0], [1, 0]);
+          const n2 = teeth.addVertex(p, [0, 1, 0], [0.5, 1]);
+          teeth.addTriangle(n0, n2, n1, [0, 1, 0]);
+        }
       }
     }
     for (let x = sx0 + 10, k = 0; x < sx1 - 5; x += 32, k++) {
@@ -343,7 +411,7 @@ export async function buildTown(scene, world, colliders) {
     m.material = mat;
     meshes.push(m);
     // (Not the pavement, nor see-through railings and glass.)
-    if (mat !== paversMat && mat !== mats.railing && mat.alpha === 1) casters.push(m);
+    if (!flatMats.has(mat) && mat !== mats.railing && mat.alpha === 1) casters.push(m);
   }
 
   // --- Street lamps -------------------------------------------------------------
