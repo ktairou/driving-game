@@ -1,5 +1,6 @@
 import { DynamicTexture, PBRMaterial, Texture, Color3 } from "@babylonjs/core";
 import { mulberry32 } from "../noise.js";
+import { BRIGHT } from "../look.js";
 
 // Facade pictures for the town buildings, painted in code.
 //
@@ -369,7 +370,74 @@ function paintArchDoor(p, f, rand, u, gH, spec) {
   paintWindow(p, rand, f.x(0.9), f.y(2.3), 0.9 * PX, 1.1 * ry, { ...spec.win, bars: "grid" }, ry / PX, 0.4);
 }
 
-const UNIT_PAINTERS = { shop: paintShop, door: paintDoor, lobby: paintLobby, archShop: paintArchShop, archDoor: paintArchDoor };
+// Spray-painted tags: fat letters in a bright colour with a dark outline, a
+// lighter highlight and a few drips, tilted a little. (x0, y0) is the top left
+// corner of the patch, in pixels.
+const TAGS = ["ZAP", "WOW", "KRU", "BOOM", "YO!", "FUN", "ACE", "SKY", "RAD", "POW", "JAM", "NOVA"];
+const SPRAY = ["#ff3b6b", "#ffcf1f", "#27c4ff", "#7be04a", "#ff7a1a", "#b45cff", "#ff4fd8", "#1fe0b0"];
+function paintGraffiti(c, rand, x0, y0, w, h, count = 1 + Math.floor(rand() * 2)) {
+  for (let k = 0; k < count; k++) {
+    const text = TAGS[Math.floor(rand() * TAGS.length)];
+    const fill = SPRAY[Math.floor(rand() * SPRAY.length)];
+    const second = SPRAY[Math.floor(rand() * SPRAY.length)];
+    const cx = x0 + w * ((k + 0.5) / count) + (rand() - 0.5) * w * 0.12;
+    const cy = y0 + h * (0.45 + (rand() - 0.5) * 0.2);
+    let size = Math.min(h * 0.62, (w / count) * 0.5);
+    c.save();
+    c.translate(cx, cy);
+    c.rotate((rand() - 0.5) * 0.35);
+    c.font = `900 ${Math.round(size)}px Impact, 'Arial Black', sans-serif`;
+    while (size > 8 && c.measureText(text).width > (w / count) * 0.92) {
+      size -= 2;
+      c.font = `900 ${Math.round(size)}px Impact, 'Arial Black', sans-serif`;
+    }
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.lineJoin = "round";
+    // A soft cloud of the second colour behind, as spray paint has.
+    c.fillStyle = second;
+    c.globalAlpha = 0.35;
+    c.beginPath();
+    c.ellipse(0, 0, c.measureText(text).width * 0.62, size * 0.62, 0, 0, Math.PI * 2);
+    c.fill();
+    c.globalAlpha = 1;
+    c.strokeStyle = "#16121c";
+    c.lineWidth = Math.max(3, size * 0.16);
+    c.strokeText(text, 0, 0);
+    c.fillStyle = fill;
+    c.fillText(text, 0, 0);
+    // Highlight on the top half of the letters.
+    c.save();
+    c.beginPath();
+    c.rect(-w, -size, w * 2, size * 0.42);
+    c.clip();
+    c.fillStyle = "rgba(255,255,255,0.35)";
+    c.fillText(text, 0, 0);
+    c.restore();
+    // Drips.
+    c.fillStyle = fill;
+    for (let d = 0; d < 4; d++) {
+      const dx = (rand() - 0.5) * c.measureText(text).width * 0.8;
+      c.fillRect(dx, size * 0.3, 2, size * (0.15 + rand() * 0.35));
+    }
+    c.restore();
+  }
+}
+
+// A unit with its roller shutter down, covered in graffiti.
+function paintShutter(p, f, rand, u, gH, spec) {
+  const top = gH - 0.35;
+  f.box(0.05, 0, 6.95, gH - 0.05, spec.plinth ?? "#6d6f72", ORM.paint);
+  f.box(0.3, 0, 6.7, top, "#9a9ea3", ORM.metal);
+  f.box(0.3, top - 0.32, 6.7, top, "#7d8186", ORM.metal);
+  const a = p.a;
+  a.fillStyle = "rgba(0,0,0,0.16)";
+  for (let h = 0.12; h < top - 0.32; h += 0.12) a.fillRect(f.x(0.3), f.y(h), 6.4 * PX, 1.5);
+  const ry = f.y(0) - f.y(1);
+  paintGraffiti(a, rand, f.x(0.5), f.y(top - 0.45), 6.0 * PX, (top - 0.7) * ry, 2);
+}
+
+const UNIT_PAINTERS = { shop: paintShop, door: paintDoor, lobby: paintLobby, archShop: paintArchShop, archDoor: paintArchDoor, shutter: paintShutter };
 
 // Tiles a wall photo over a row, the right size for the wall (one tile is about 2.3 m).
 function tileRow(c, img, row) {
@@ -401,7 +469,29 @@ function paintAtlas(scene, spec, images) {
   a.globalCompositeOperation = "multiply";
   a.fillStyle = spec.tint;
   a.fillRect(0, 0, W, H);
+  // The bright look (look.js): lift the wall photos towards clean, sunlit paint.
+  if (BRIGHT && spec.lift !== 0) {
+    a.globalCompositeOperation = "screen";
+    a.fillStyle = `rgba(255,255,255,${spec.lift ?? 0.14})`;
+    a.fillRect(0, 0, W, H);
+  }
   a.globalCompositeOperation = "source-over";
+  // Concrete: precast panels (a joint at every floor and bay) or blockwork.
+  if (spec.panels || spec.blocks) {
+    for (const row of [rows.g, rows.u, rows.s]) {
+      const f = frame(p, row);
+      const top = row === rows.s ? 2 * FLOOR : row.m;
+      if (spec.panels) {
+        for (let m = 0; m <= ATLAS_M; m += BAY) f.box(m - 0.03, 0, m + 0.03, top, "rgba(40,40,40,0.28)");
+        for (let h = 0; h < top; h += FLOOR / 2) f.box(0, h, ATLAS_M, h + 0.05, "rgba(40,40,40,0.24)");
+      } else {
+        for (let h = 0, k = 0; h < top; h += 0.4, k++) {
+          f.box(0, h, ATLAS_M, h + 0.025, "rgba(40,40,40,0.2)");
+          for (let m = (k % 2) * 0.45; m < ATLAS_M; m += 0.9) f.box(m, h, m + 0.025, h + 0.4, "rgba(40,40,40,0.16)");
+        }
+      }
+    }
+  }
   p.o.fillStyle = spec.wall === "stone" ? ORM.stone : ORM.wall;
   p.o.fillRect(0, 0, W, H);
 
@@ -437,6 +527,11 @@ function paintAtlas(scene, spec, images) {
         const h = FLOOR * Math.min(win.h, 0.5);
         paintWindow(p, rand, f.x(b * BAY + (BAY - w) / 2), f.y(base + 0.95 + h), w * PX, h * r.py, win, r.py / PX, 0.35);
       }
+    }
+    // Tags on the side wall, between the ground-floor windows.
+    if (spec.graffiti) {
+      const ry = f.y(0) - f.y(1);
+      for (const [m0, m1] of [[0.2, 3.3], [7.3, 10.2], [17.7, 20.8]]) if (rand() < 0.8) paintGraffiti(a, rand, f.x(m0), f.y(2.4), (m1 - m0) * PX, 2.2 * ry);
     }
     // Drainpipe with brackets, and a grubby streak down the wall beside it.
     const px = f.x(3 * BAY);
@@ -607,6 +702,25 @@ export const FACADES = {
     { style: "desert", font: SANS, name: "facade_white", seed: 11, wall: "plaster", tint: "#fbf3e3", stone: "#efe6d4", sideBays: [2, 4], win: { w: 0.3, h: 0.42, y: 0.28, frame: "#2f5a78", shutters: "#3a6e96", bars: "grid", top: "arch" }, units: [{ type: "archShop", text: "Tea House", board: "#2f5a78" }, { type: "archShop", text: "Lamp Shop", board: "#7a5a1e" }, { type: "archDoor", colour: "#2f5a78" }], tints: [null, [1, 0.94, 0.88]] },
   ],
 };
+
+// More kinds of building for the bright look (look.js): concrete flats over
+// shops, brightly painted render, and blockwork with graffiti in the city.
+if (BRIGHT) {
+  const flats = { w: 0.72, h: 0.5, y: 0.3, frame: "#f4f4f2", bars: "casement", stone: "#cfcfcb", glassTop: "#8fa6b8", glassBottom: "#2a3640", blinds: ["#e8e2d4", "#c9d7e6", "#f0d9a8"] };
+  FACADES.british.push(
+    { ...BRIT, font: SANS, name: "facade_concrete", seed: 21, wall: "plaster", grey: 0.9, tint: "#efede8", lift: 0.24, panels: true, graffiti: true, plinth: "#55575a", win: flats, units: [{ type: "shop", text: "Fish & Chips", colour: "#1d5fa8", ink: "#ffffff" }, { type: "shutter" }, { type: "door", colour: "#3a6ea5" }], tints: [null, [1, 0.95, 0.86]] },
+    { ...BRIT, name: "facade_render", seed: 22, wall: "plaster", tint: "#ffffff", lift: 0.22, win: sash("#ffffff", { lintel: "flat", stone: "#ffffff" }), units: [{ type: "shop", text: "Ice Cream", colour: "#e8457a", ink: "#ffffff" }, { type: "door", colour: "#1f3b66" }, { type: "shop", text: "Toy Shop", colour: "#f2a516", ink: "#2a1a08" }], tints: [[1, 0.86, 0.5], [0.66, 0.84, 1], [1, 0.68, 0.6], [0.72, 0.94, 0.68]] },
+  );
+  FACADES.paris.push(
+    { ...PARIS, name: "facade_parisrender", seed: 24, wall: "plaster", rustic: false, tint: "#fffaf2", lift: 0.2, string: "#ffffff", win: french({ shutters: "#4a6e8a", lintel: "flat", stone: "#f7f3ea" }), units: [{ type: "shop", text: "Creperie", colour: "#2a5d8a" }, { type: "door", colour: "#6b2a2a" }, { type: "shop", text: "Fromagerie", colour: "#d9a21b", ink: "#2a1a08" }], tints: [[1, 0.9, 0.76], [0.9, 0.93, 1], [1, 0.86, 0.84]] },
+  );
+  FACADES.desert.push(
+    { style: "desert", font: SANS, name: "facade_painted", seed: 25, wall: "plaster", tint: "#ffffff", lift: 0.2, stone: "#f3ede2", sideBays: [1, 4], win: { w: 0.3, h: 0.42, y: 0.28, frame: "#1f6f6a", shutters: "#2a9d8f", bars: "grid", top: "arch" }, units: [{ type: "archShop", text: "Juice Bar", board: "#2a9d8f" }, { type: "archDoor", colour: "#c0392b" }, { type: "archShop", text: "Phone Shop", board: "#d35400" }], tints: [[1, 0.82, 0.64], [0.72, 0.9, 0.96], [1, 0.93, 0.62]] },
+  );
+  FACADES.city.push(
+    { style: "city", font: SANS, name: "facade_blocks", seed: 23, wall: "plaster", grey: 0.9, tint: "#f6f3ec", lift: 0.3, blocks: true, graffiti: true, plinth: "#4d5054", sideBays: [1, 4], win: { w: 0.55, h: 0.45, y: 0.32, frame: "#55595e", bars: "grid", sill: false, glassTop: "#8aa0b2", glassBottom: "#25303a" }, units: [{ type: "shop", text: "Auto Parts", colour: "#c8281e", ink: "#ffffff" }, { type: "shutter" }, { type: "shop", text: "Gym", colour: "#161616", ink: "#ffd21f" }], tints: [null, [0.88, 0.93, 1], [1, 0.92, 0.8]] },
+  );
+}
 
 // Paints every facade. Returns, per style, a list of sets:
 //   { spec, rows, mat, tints: [[r, g, b] per colour variant], wallColour: [r, g, b] (0..1, average wall colour) }

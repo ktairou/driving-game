@@ -159,6 +159,8 @@ export async function buildTown(scene, world, colliders) {
     // one), not the same as `avoid`, in a random colour variant.
     pick(style, rand, avoid = null, index) {
       const list = facades.sets[style];
+      // (City walk-ups: brick, or in the bright look sometimes blockwork.)
+      if (style === "city" && index === 1 && list.length > 2 && rand() < 0.45) index = 2;
       let set = index !== undefined ? list[index] : list[Math.floor(rand() * list.length)];
       if (index === undefined && avoid && set === avoid.set && list.length > 1) set = list[(list.indexOf(set) + 1) % list.length];
       const ti = Math.floor(rand() * set.tints.length);
