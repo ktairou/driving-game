@@ -1,10 +1,11 @@
-import { Color3, DynamicTexture, GetTextureDataAsync, Mesh, MeshBuilder, PBRMaterial, Ray, Texture, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
+import { Color3, DynamicTexture, GetTextureDataAsync, Mesh, MeshBuilder, Matrix, PBRMaterial, Ray, Texture, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
 import { GeometryBuilder, normalize, cross, add, sub, scale } from "../geom.js";
 import { clamp, lerp, smoothstep } from "../noise.js";
 import { speedLimitAt } from "../world/trafficLights.js";
 import { STYLES, satnavDesign, drawSatnav } from "./satnav.js";
 import { cabinStyle } from "./cabinStyle.js";
 import { drawControls, drawDashcam } from "./cabinScreens.js";
+import { Hands } from "./hands.js";
 
 // The cockpit for the downloaded vehicles, which come with no interior: one kit
 // of parts built in code (dashboard, steering wheel, live dials, a sat nav
@@ -468,6 +469,8 @@ export class Cabin {
     this.car = null;
     this.shown = false;
     this.spin = null;
+    // The driver's hands on the wheel (hands.js), in every vehicle.
+    this.hands = new Hands(scene);
 
     // One material for the whole kit, dark and matt, unlit: its shading is in
     // the vertex colours. (Lit, it cost a millisecond or two a frame, as it
@@ -553,13 +556,45 @@ export class Cabin {
     this.spin = null;
     this.car = car;
     this.root.parent = car.body;
+    this.hands.detach();
     if (car.cockpit) this._build(car.cockpit);
+    this._holdWheel(car);
     this.shownDials.speed = -1;
     this.shownDials.top = 0;
     this.controlsLit = null;
     this.ambientLevel = -1;
     this.recording = 0;
     this._apply();
+  }
+
+  // Put the driver's hands on this vehicle's wheel: the kit's, or the
+  // concept car's own (measured from its rim).
+  _holdWheel(car) {
+    if (car.cockpit && this.spin) {
+      this.hands.attach({ node: this.spin, centre: Vector3.Zero(), axis: new Vector3(0, 1, 0), top: new Vector3(0, 0, 1), R: this.wheelR, rt: this.wheelTube, body: car.body, eye: car.cockpit.eye, group: 1 });
+      return;
+    }
+    const pivot = car.steeringPivot;
+    const rim = pivot?.getChildMeshes(true).find((m) => /steering/i.test(m.name));
+    if (!rim || !car.steeringAxis) return;
+    const axis = car.steeringAxis.clone();
+    if (Vector3.Dot(axis, car.eye.subtract(pivot.position)) < 0) axis.scaleInPlace(-1);
+    // The rim: the furthest points from the column, and how far along it they sit.
+    const P = rim.getVerticesData(VertexBuffer.PositionKind);
+    const M = rim.computeWorldMatrix(true).multiply(Matrix.Invert(pivot.computeWorldMatrix(true)));
+    const pts = [];
+    let far = 0;
+    for (let i = 0; i < P.length; i += 3) {
+      const p = Vector3.TransformCoordinates(new Vector3(P[i], P[i + 1], P[i + 2]), M);
+      const along = Vector3.Dot(p, axis);
+      const off = p.subtract(axis.scale(along)).length();
+      pts.push([along, off]);
+      far = Math.max(far, off);
+    }
+    const outer = pts.filter(([, off]) => off > far * 0.85);
+    const along = outer.reduce((s, [a]) => s + a, 0) / outer.length;
+    const rt = 0.016;
+    this.hands.attach({ node: pivot, centre: axis.scale(along), axis, top: new Vector3(0, 1, 0), R: far - rt, rt, body: car.body, eye: car.eye, group: 0 });
   }
 
   // Whether the kit is on screen now (the concept car has its own cabin).
@@ -578,6 +613,7 @@ export class Cabin {
   _apply() {
     const kit = this.shown && !!this.car?.cockpit;
     this.root.setEnabled(kit);
+    this.hands.setShown(this.shown);
     if (this.car) this._glass(this.car, !kit);
   }
 
@@ -598,6 +634,14 @@ export class Cabin {
 
   // Every frame while shown.
   update(dt) {
+    const dusk = lerp(1, 0.15, smoothstep(0.1, 0.9, this.daynight.night));
+    this.hands.update(dusk);
+    // The bright look's glow on the concept car's own inside fades at night too.
+    const d = Math.round(dusk * 20) / 20;
+    if (d !== this.insideGlow && this.car) {
+      this.insideGlow = d;
+      for (const m of this.car.materials) if (m.dayEmissive) m.emissiveColor.copyFrom(m.dayEmissive).scaleInPlace(d);
+    }
     if (!this.car?.cockpit) return;
     const v = this.vehicle;
     // The same turn as the on-screen wheel (160 degrees each way).
@@ -1027,6 +1071,8 @@ export class Cabin {
     // (This vehicle's kind of wheel: cabinStyle.js.)
     const W = this.style.wheel;
     const thin = W.thick < 0.025;
+    this.wheelR = R;
+    this.wheelTube = W.thick / 2;
     piece(MeshBuilder.CreateTorus("cabinRim", { diameter: 2 * R, thickness: W.thick, tessellation: 36 }, scene), W.rim);
     piece(MeshBuilder.CreateCylinder("cabinHub", { diameter: R * (W.spokes === 4 ? 0.7 : 0.6), height: 0.05, tessellation: 20 }, scene), W.spokes === 2 ? W.spoke : W.rim).position.y = -0.02;
     const len = R * 0.74;

@@ -234,7 +234,11 @@ export class ChaseCamera {
     }
     Vector3.TransformCoordinatesToRef(local, wm, this.camera.position);
     // (Rough-ground shake moves where it looks, not the eye: the cockpit stays put.)
-    tmpLook.set(local.x + Math.sin(look) * 10 + this.wobX * 0.1, local.y - 0.35 + this.wobY * 0.08, local.z + Math.cos(look) * 10);
+    // (From the driver's seat, tipped down a little more, so the wheel, the
+    // hands on it and the dials are in view below the road.)
+    // (Further for the cockpit kit, whose wheel sits closer and lower.)
+    const down = m.eye === "driver" ? (this.car.cockpit ? 2.5 : 1.6) : 0.35;
+    tmpLook.set(local.x + Math.sin(look) * 10 + this.wobX * 0.1, local.y - down + this.wobY * 0.08, local.z + Math.cos(look) * 10);
     Vector3.TransformCoordinatesToRef(tmpLook, wm, this.target);
     // Keep the horizon level-ish when the car rolls, like a real head would.
     this.camera.upVector.set(0, 1, 0);

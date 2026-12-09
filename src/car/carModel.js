@@ -79,6 +79,8 @@ function brightInterior(materials) {
     if (c) {
       m.albedoColor = new Color3(...c);
       m.emissiveColor = new Color3(...c).scale(0.12);
+      // (Its daytime glow: cabin.js dims it after dark.)
+      m.dayEmissive = m.emissiveColor.clone();
       m.roughness = 0.5;
     }
     if (m.name === "Dashboard") m.emissiveColor = new Color3(0.12, 0.55, 1);
