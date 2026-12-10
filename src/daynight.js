@@ -133,7 +133,15 @@ export class DayNight {
     this.scene.fogDensity = w.fogDensity;
     this.scene.fogColor.set(fog[0], fog[1], fog[2]);
     this.weather.domeMat.emissiveColor.set(fog[0] * (1 + w.flash), fog[1] * (1 + w.flash), fog[2] * (1 + w.flash));
-    this.pipeline.imageProcessing.exposure = mix("exposure") * (LOOK.exposure / 1.05);
+    // Exposure through the private field: the public setter tells every
+    // material in the world to re-check itself, which cost ~55 ms a frame on a
+    // PC all through dusk and dawn. Only the post-process reads the value (each
+    // frame), so writing the field is enough, unless the value crosses 1.0,
+    // where the shader's EXPOSURE define switches.
+    const exposure = mix("exposure") * (LOOK.exposure / 1.05);
+    const ipc = this.pipeline.imageProcessing.imageProcessingConfiguration;
+    if (ipc && ipc._exposure !== 1 && exposure !== 1) ipc._exposure = exposure;
+    else this.pipeline.imageProcessing.exposure = exposure;
     // A softer glow round lights at night: small bright lights otherwise bloom
     // into big blobs that shimmer as you move.
     this.pipeline.bloomWeight = lerp(0.22, 0.12, this.night);
