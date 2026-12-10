@@ -3,7 +3,7 @@ import { GeometryBuilder, normalize, cross, add, sub, scale } from "../geom.js";
 import { clamp, lerp, smoothstep } from "../noise.js";
 import { speedLimitAt } from "../world/trafficLights.js";
 import { STYLES, satnavDesign, drawSatnav } from "./satnav.js";
-import { cabinStyle } from "./cabinStyle.js";
+import { cabinStyle, LINING } from "./cabinStyle.js";
 import { drawControls, drawDashcam } from "./cabinScreens.js";
 import { Hands } from "./hands.js";
 
@@ -37,7 +37,6 @@ const SHAPES = {
 // Colours (linear) of the parts: dark and matt, so nothing glares.
 const DASH = [0.035, 0.036, 0.04];
 const TRIM = [0.055, 0.055, 0.06];
-const LINING = [0.13, 0.125, 0.118];
 const VENT = [0.01, 0.01, 0.012];
 const SLAT = [0.09, 0.09, 0.1];
 const SEAL = [0.012, 0.012, 0.012];

@@ -106,6 +106,22 @@ const STYLES = {
   },
 };
 
+// The bright look (look.js): light, warm cabins like a driving-school
+// simulator's, so the cockpit reads clearly on a small screen. The dash top
+// stays a little darker than the rest (it sits under the windscreen).
+import { BRIGHT } from "../look.js";
+const BRIGHT_TRIM = {
+  everyday: { dash: [0.11, 0.1, 0.09], lower: [0.52, 0.46, 0.36], trim: [0.36, 0.3, 0.22] },
+  sport: { dash: [0.05, 0.05, 0.055], lower: [0.36, 0.17, 0.07], trim: [0.12, 0.12, 0.13] },
+  luxury: { dash: [0.14, 0.08, 0.045], lower: [0.58, 0.46, 0.3], trim: [0.36, 0.18, 0.075] },
+  utility: { dash: [0.12, 0.12, 0.12], lower: [0.36, 0.34, 0.31], trim: [0.26, 0.25, 0.23] },
+  classic: { dash: [0.17, 0.08, 0.035], lower: [0.52, 0.42, 0.28], trim: [0.32, 0.15, 0.055] },
+  minimal: { dash: [0.36, 0.35, 0.33], lower: [0.62, 0.6, 0.56], trim: [0.44, 0.43, 0.41] },
+};
+if (BRIGHT) for (const [k, v] of Object.entries(BRIGHT_TRIM)) Object.assign(STYLES[k], v);
+// The roof lining (cabin.js).
+export const LINING = BRIGHT ? [0.46, 0.43, 0.38] : [0.13, 0.125, 0.118];
+
 const SPORT = new Set(["Supercar", "Hypercar", "Sports", "JDM", "Muscle", "Hot hatch"]);
 const LUXURY_MAKES = new Set(["Bentley", "Lexus", "Rolls-Royce"]);
 
