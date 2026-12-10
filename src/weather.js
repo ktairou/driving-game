@@ -241,8 +241,10 @@ export class Weather {
       m.albedoColor.set(s * m._baseTint.r, s * m._baseTint.g, s * m._baseTint.b);
     }
     for (const m of this.materials.leaves) {
+      // (Towards white in snow, from each material's own tint: nature.js.)
       const s = lerp(1, 1.6, c.snow * 0.5);
-      m.albedoColor.set(s, s, s);
+      const t = m._baseTint ?? { r: 1, g: 1, b: 1 };
+      m.albedoColor.set(Math.max(s * t.r, s - 1 + t.r), Math.max(s * t.g, s - 1 + t.g), Math.max(s * t.b, s - 1 + t.b));
     }
     if (vehicle) vehicle.gripScale = c.grip;
 
