@@ -13,6 +13,16 @@ loads it. `concept_car_lod.glb` is a simplified
 copy (no interior, fewer triangles, smaller textures) made by
 `tools/make-lod.mjs` for traffic and parked cars.
 
+## Driver's hands
+
+The "generic-hand" model (`right.glb`) from the
+[WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles) assets
+(npm `@webxr-input-profiles/assets` 1.0.20), © 2019 Amazon, contributed by Meta.
+Licensed under the MIT License (`public/assets/hands/LICENSE.md`).
+
+Changes: posed round the steering wheel and mirrored for the left hand when the
+game loads it (`src/car/hands.js`); the open end of the wrist is trimmed off.
+
 <!-- real cars: written by tools/prepare-cars.mjs -->
 ## Real cars
 
