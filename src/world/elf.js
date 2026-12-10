@@ -295,7 +295,16 @@ export class ChristmasElf {
       const list = prints[kind];
       if (!list.length) continue;
       const mesh = MeshBuilder.CreateGround(`elf_feet_${kind}`, kind === "out" ? { width: 0.2, height: 0.3 } : { width: 0.15, height: 0.23 }, scene);
-      mesh.material = kind === "out" ? mat : mat.clone("elfFootMatIn");
+      // (The inside prints get their own material but share the picture: a
+      // cloned DynamicTexture is never "ready", which held the game at
+      // "Warming up" on days with a trail through the house.)
+      if (kind === "out") mesh.material = mat;
+      else {
+        const inMat = mat.clone("elfFootMatIn");
+        inMat.diffuseTexture?.dispose();
+        inMat.diffuseTexture = t;
+        mesh.material = inMat;
+      }
       const buf = new Float32Array(list.length * 16);
       list.forEach((p, i) => Matrix.Compose(Vector3.One(), Quaternion.RotationAxis(Vector3.Up(), p.yaw), new Vector3(p.x, p.y, p.z)).copyToArray(buf, i * 16));
       mesh.thinInstanceSetBuffer("matrix", buf, 16, true);
