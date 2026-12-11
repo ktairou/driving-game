@@ -21,6 +21,7 @@ import { buildRoundabouts } from "./world/roundabouts.js";
 import { planCarParks, buildCarParks } from "./world/carParks.js";
 import { planRunningTracks, buildRunningTracks } from "./world/runningTracks.js";
 import { planSpeedSigns, SpeedSigns } from "./world/speedSigns.js";
+import { Plates } from "./plates.js";
 import { ChristmasElf, elfPortrait } from "./world/elf.js";
 import { buildShops } from "./world/shops.js";
 import { buildGroundCover } from "./world/groundCover.js";
@@ -259,6 +260,8 @@ async function start() {
   );
   const lights = new TrafficLights(scene, world, colliders);
   const traffic = new Traffic(scene, world, [{ id: "gt", mesh: lod, length: 4.6, halfWidth: 1.0, weight: 1, parked: true, coloured: true, tailLamps: lod.metadata?.tailLamps }, ...kinds.filter(Boolean)], preset);
+  // Their number plates (the nearest cars').
+  const plates = new Plates(scene, world, traffic);
   // Cars in the car parks' bays: about half full (fewer on a slower setting).
   {
     const share = 0.55 * Math.min(1, Math.max(0.5, preset.parked / 38));
@@ -1641,6 +1644,7 @@ async function start() {
     const braking = mode === "drive" && (controls.brake > 0 || (controls.reverse > 0 && fwd > 0.8) || (controls.throttle > 0 && fwd < -0.8));
     carFx.begin();
     traffic.update(dt, mode === "foot" ? people.player : vehicle, chase.camera);
+    plates.update(chase.camera);
     // (A car that has just driven into you backs off to where it was: it never pushes you along.)
     if (mode !== "foot") traffic.keepOff(vehicle);
     rotation.update(dt, chase.camera.globalPosition.x, chase.camera.globalPosition.z);
@@ -1991,7 +1995,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, colliders, carParks, runningTracks, speedSigns, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, colliders, carParks, runningTracks, speedSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 
