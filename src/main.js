@@ -17,6 +17,7 @@ import { buildTown } from "./world/town.js";
 import { buildLandmarks } from "./world/landmarks.js";
 import { buildNature } from "./world/nature.js";
 import { buildXmas, planParkXmas } from "./world/xmas.js";
+import { buildCandyCanes } from "./world/candyCanes.js";
 import { buildRoundabouts } from "./world/roundabouts.js";
 import { planCarParks, buildCarParks } from "./world/carParks.js";
 import { planRunningTracks, buildRunningTracks } from "./world/runningTracks.js";
@@ -203,6 +204,7 @@ async function start() {
   const nature = buildNature(scene, world, colliders, preset, parks.trees);
   const cover = buildGroundCover(scene, world, colliders, preset, nature.trunk);
   const xmas = buildXmas(scene, world, colliders, parkXmas);
+  const candyCanes = buildCandyCanes(scene, world, colliders);
 
   setProgress(0.46, "Bringing the car round…");
   // The concept car, or one of the downloaded vehicles.
@@ -2013,7 +2015,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, colliders, carParks, runningTracks, speedSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, colliders, carParks, runningTracks, speedSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 
