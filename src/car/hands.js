@@ -529,8 +529,10 @@ const thumbs = new Map();
 // The hand gripping a rim of tube radius `rt` on a wheel of radius `R` (to
 // the middle of the tube), in a frame where the rim's tube runs along +z
 // through the origin, +x points away from the wheel's middle and +y toward
-// the driver (as cabin.js gives it). Returns the mesh and its wrist.
-function buildHand(scene, data, rt, R) {
+// the driver (as cabin.js gives it). `rim`: for a rim that isn't round, its
+// middle line nearby and the wheel's middle, in that frame. Returns the mesh
+// and its wrist.
+function buildHand(scene, data, rt, R, rim) {
   const tune = { ...TUNE, ...(typeof window !== "undefined" ? window.__handTune : null) };
   const J = data.joints;
   const at = (name) => J.findIndex((j) => j.name === name);
@@ -618,9 +620,13 @@ function buildHand(scene, data, rt, R) {
   const bone0 = J[tIds[1]].t.subtract(J[tIds[0]].t).normalize();
   const setThumb = (x) =>
     curl(thumb, [x[2], x[3], x[4], 0], own, Quaternion.RotationAxis(palm, x[0]).multiply(Quaternion.RotationAxis(bone0, x[1])));
-  const key = `${rt.toFixed(4)} ${R.toFixed(4)} ${JSON.stringify(tune)}`;
-  if (!thumbs.has(key)) thumbs.set(key, findThumb(setThumb, P, tIds, place, rt, R, tune, [...["index-finger", "middle-finger"].flatMap((f) => ["phalanx-intermediate", "phalanx-distal", "tip"].map((s) => place(P[at(`${f}-${s}`)], new Vector3(), false)))]));
-  setThumb(thumbs.get(key));
+  const fingers = ["index-finger", "middle-finger"].flatMap((f) => ["phalanx-intermediate", "phalanx-distal", "tip"].map((s) => place(P[at(`${f}-${s}`)], new Vector3(), false)));
+  if (rim) setThumb(findThumb(setThumb, P, tIds, place, rt, R, tune, fingers, rim));
+  else {
+    const key = `${rt.toFixed(4)} ${R.toFixed(4)} ${JSON.stringify(tune)}`;
+    if (!thumbs.has(key)) thumbs.set(key, findThumb(setThumb, P, tIds, place, rt, R, tune, fingers));
+    setThumb(thumbs.get(key));
+  }
 
   // Skin the mesh in the new pose.
   const skinM = J.map((_, k) => data.invBind[k].multiply(Matrix.Compose(Vector3.One(), Q[k], P[k])));
@@ -725,32 +731,57 @@ function buildHand(scene, data, rt, R) {
 // driver-side face and pointing on up it (toward 12 o'clock, as a thumb
 // lies on a wheel), its base clear of it, and clear of the fingers. `set(x)`
 // poses it (x: swing, roll, then its three bends); P: the joints' places.
-function findThumb(set, P, ids, place, rt, R, tune, fingers) {
+// The rim is round (radius R, its middle at -R along x) unless `rim` gives
+// its middle line (segments [a, b]) and the wheel's middle (c).
+function findThumb(set, P, ids, place, rt, R, tune, fingers, rim) {
   const lo = [-1.0, -0.8, -0.4, -0.2, -0.15];
   const hi = [1.6, 0.8, 0.9, 1.0, 1.3];
   const rhoT = rt + THUMB_R * tune.scale;
   const q = new Vector3();
   const s = new Vector3();
   const W = [0.15, 0.3, 0.7, 1, 1, 1];
+  const c = rim ? rim.c : new Vector3(-R, 0, 0);
+  const Rc = Math.hypot(c.x, c.z);
+  // For a point: its distance from the rim's middle line, how far round the
+  // tube toward the driver, and how far round the wheel (along the rim).
+  const res = [0, 0, 0];
+  const toRim = (p) => {
+    let nx, ny, nz, d2;
+    if (!rim) {
+      const k = R / (Math.hypot(p.x + R, p.z) || 1);
+      nx = -R + (p.x + R) * k;
+      ny = 0;
+      nz = p.z * k;
+    } else {
+      d2 = Infinity;
+      for (const [a, b] of rim.segs) {
+        const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+        const t = Math.min(1, Math.max(0, ((p.x - a.x) * abx + (p.y - a.y) * aby + (p.z - a.z) * abz) / (abx * abx + aby * aby + abz * abz || 1)));
+        const x = a.x + abx * t, y = a.y + aby * t, z = a.z + abz * t;
+        const e = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y) + (p.z - z) * (p.z - z);
+        if (e < d2) {
+          d2 = e;
+          nx = x; ny = y; nz = z;
+        }
+      }
+    }
+    const ox = nx - c.x, oz = nz - c.z;
+    const rad = ((p.x - nx) * ox + (p.z - nz) * oz) / (Math.hypot(ox, oz) || 1);
+    res[0] = Math.hypot(p.x - nx, p.y - ny, p.z - nz);
+    res[1] = Math.atan2(p.y - ny, rad);
+    res[2] = Math.atan2(p.z - c.z, p.x - c.x) * Rc;
+    return res;
+  };
   const cost = (x) => {
     set(x);
     let e = 0;
-    // (How far round the wheel, as a distance along the rim.)
-    const round = (p) => {
-      place(p, q, false);
-      return Math.atan2(q.z, q.x + R) * R;
-    };
-    const rise = round(P[ids[3]]) - round(P[ids[1]]);
+    const rise = -toRim(place(P[ids[1]], q, false))[2] + toRim(place(P[ids[3]], q, false))[2];
     if (rise < 0.03) e += 0.02 * (0.03 - rise) * (0.03 - rise);
     for (let k = 0; k < 6; k++) {
       const a = P[ids[k >> 1]], b = P[ids[(k + 1) >> 1]];
       s.copyFrom(a).addInPlace(b).scaleInPlace(0.5); // (even k: half way; odd: the joint)
       place(s, q, false);
-      // Distance from the rim's middle (the rim curves round the wheel's
-      // middle at -R along x) and how far round toward the driver.
-      const rad = Math.hypot(q.x + R, q.z) - R;
-      const dd = Math.hypot(rad, q.y);
-      const th = Math.atan2(q.y, rad);
+      const [dd, th] = toRim(q);
       const want = rhoT + (k <= 1 ? 0.006 : 0); // (the ball of the thumb is thicker)
       e += W[k] * (dd - want) * (dd - want);
       if (dd < want - 0.001) e += 30 * (want - 0.001 - dd) * (want - 0.001 - dd);
@@ -805,6 +836,56 @@ function findThumb(set, P, ids, place, rt, R, tune, fingers) {
     }
   }
   return best;
+}
+
+// The middle line of a rim that isn't round, from its model's points (in
+// the wheel's space; `centre`, `a` toward the driver, `u` up, `r` right):
+// every 4 degrees round, the middle of the rim's tube there (the outermost
+// points, not the spokes), with half its thickness.
+function rimLine(points, centre, a, u, r) {
+  const BINS = 90;
+  const bins = Array.from({ length: BINS }, () => []);
+  let far = 0;
+  const d = new Vector3();
+  for (const p of points) {
+    p.subtractToRef(centre, d);
+    const x = Vector3.Dot(d, r), y = Vector3.Dot(d, u);
+    const off = Math.hypot(x, y);
+    far = Math.max(far, off);
+    const ang = Math.atan2(y, x);
+    bins[Math.min(BINS - 1, Math.floor(((ang + Math.PI) / (2 * Math.PI)) * BINS))].push([Vector3.Dot(d, a), off]);
+  }
+  const line = [];
+  bins.forEach((b, k) => {
+    let top = 0;
+    for (const [, o] of b) top = Math.max(top, o);
+    const tube = b.filter(([, o]) => o > top - 0.05 && o > far * 0.5);
+    if (!tube.length) return;
+    let low = Infinity, al = 0;
+    for (const [x, o] of tube) {
+      low = Math.min(low, o);
+      al += x / tube.length;
+    }
+    const mid = (top + low) / 2;
+    const ang = ((k + 0.5) / BINS) * 2 * Math.PI - Math.PI;
+    line.push({ ang, half: (top - low) / 2, p: centre.add(a.scale(al)).add(r.scale(Math.cos(ang) * mid)).add(u.scale(Math.sin(ang) * mid)) });
+  });
+  return line;
+}
+
+// The point of a rim's line at an angle round, and the way it runs there
+// (toward larger angles).
+function lineAt(line, ang) {
+  for (let i = 0; i < line.length; i++) {
+    const A = line[i], B = line[(i + 1) % line.length];
+    const a1 = B.ang > A.ang ? B.ang : B.ang + 2 * Math.PI;
+    const t = ang >= A.ang ? ang : ang + 2 * Math.PI;
+    if (t >= A.ang && t <= a1) {
+      const f = (t - A.ang) / (a1 - A.ang || 1);
+      return { p: Vector3.Lerp(A.p, B.p, f), dir: B.p.subtract(A.p).normalize() };
+    }
+  }
+  return { p: line[0].p, dir: line[1].p.subtract(line[0].p).normalize() };
 }
 
 // ---- The forearm -------------------------------------------------------------------
@@ -891,6 +972,8 @@ export class Hands {
   // rim, `axis` (toward the driver), `top` (12 o'clock), `R` (to the middle of
   // the rim's tube) and `rt` (the tube's radius). `body`: the vehicle's body,
   // `eye` the driver's eye in it; `group`: rendering group (1 with the kit).
+  // `rimPoints` (optional): the points of a rim that isn't round, in the
+  // same space; the hands then hold it where it really is.
   // (If the hand model is still loading, they take hold when it arrives.)
   attach(opts) {
     this.detach();
@@ -906,18 +989,45 @@ export class Hands {
     const invBody = Matrix.Invert(body.computeWorldMatrix(true));
     const tune = { ...TUNE, ...(typeof window !== "undefined" ? window.__handTune : null) };
     const g = tune.grip * DEG;
+    const line = opts.rimPoints ? rimLine(opts.rimPoints, centre, a, u, r) : null;
+    // (Its tube's thickness, if it's measured and believable.)
+    const tube = line ? line.map((l) => l.half).sort((x, y) => x - y)[line.length >> 1] : 0;
+    const rtUse = tube > 0.01 && tube < 0.03 ? tube : rt;
+    this.rt = rtUse;
     for (const s of [1, -1]) {
       // Ten to two: `grip` degrees up from quarter to three. The tangent runs
       // up the rim toward 12 on both sides (so the index finger is on top).
-      const out = r.scale(s * Math.cos(g)).add(u.scale(Math.sin(g)));
-      const tan = u.scale(Math.cos(g)).subtract(r.scale(s * Math.sin(g)));
-      const built = buildHand(this.scene, this.data, rt, R);
-      const { hand, det, shade } = built;
-      this.det = det;
+      let out = r.scale(s * Math.cos(g)).add(u.scale(Math.sin(g)));
+      let tan = u.scale(Math.cos(g)).subtract(r.scale(s * Math.sin(g)));
+      let at = centre.add(out.scale(R));
+      let rimHere = null;
+      if (line) {
+        // On a rim that isn't round: where it really is at that angle, and
+        // which way it runs there.
+        const hold = lineAt(line, Math.atan2(Vector3.Dot(out, u), Vector3.Dot(out, r)));
+        at = hold.p;
+        const d = at.subtract(centre);
+        out = d.subtract(a.scale(Vector3.Dot(d, a))).normalize();
+        tan = hold.dir.scale(s);
+        tan = tan.subtract(a.scale(Vector3.Dot(tan, a))).subtract(out.scale(Vector3.Dot(tan, out))).normalize();
+      }
       // Into the wheel's space: x out from the middle, y toward the driver,
       // z up the rim. (Mirrored for the other hand: a left hand, not a copy.)
-      const at = centre.add(out.scale(R));
       const M = Matrix.FromValues(out.x, out.y, out.z, 0, a.x, a.y, a.z, 0, tan.x, tan.y, tan.z, 0, at.x, at.y, at.z, 1);
+      if (line) {
+        // The rim's line near the hand, in the hand's frame.
+        const inv = Matrix.Invert(M);
+        const pts = line.map((l) => Vector3.TransformCoordinates(l.p, inv));
+        const segs = [];
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i], q = pts[(i + 1) % pts.length];
+          if (p.length() < 0.25 || q.length() < 0.25) segs.push([p, q]);
+        }
+        rimHere = { segs, c: Vector3.TransformCoordinates(centre, inv) };
+      }
+      const built = buildHand(this.scene, this.data, rtUse, R, rimHere);
+      const { hand, det, shade } = built;
+      this.det = det;
       hand.bakeTransformIntoVertices(M);
       hand.parent = node;
       hand.material = this.mat;

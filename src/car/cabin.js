@@ -582,18 +582,21 @@ export class Cabin {
     const P = rim.getVerticesData(VertexBuffer.PositionKind);
     const M = rim.computeWorldMatrix(true).multiply(Matrix.Invert(pivot.computeWorldMatrix(true)));
     const pts = [];
+    const rimPoints = [];
     let far = 0;
     for (let i = 0; i < P.length; i += 3) {
       const p = Vector3.TransformCoordinates(new Vector3(P[i], P[i + 1], P[i + 2]), M);
       const along = Vector3.Dot(p, axis);
       const off = p.subtract(axis.scale(along)).length();
       pts.push([along, off]);
+      rimPoints.push(p);
       far = Math.max(far, off);
     }
     const outer = pts.filter(([, off]) => off > far * 0.85);
     const along = outer.reduce((s, [a]) => s + a, 0) / outer.length;
     const rt = 0.016;
-    this.hands.attach({ node: pivot, centre: axis.scale(along), axis, top: new Vector3(0, 1, 0), R: far - rt, rt, body: car.body, eye: car.eye, group: 0 });
+    // (It isn't round: the hands hold it where it really is.)
+    this.hands.attach({ node: pivot, centre: axis.scale(along), axis, top: new Vector3(0, 1, 0), R: far - rt, rt, rimPoints, body: car.body, eye: car.eye, group: 0 });
   }
 
   // Whether the kit is on screen now (the concept car has its own cabin).
@@ -634,6 +637,9 @@ export class Cabin {
   // Every frame while shown.
   update(dt) {
     const dusk = lerp(1, 0.15, smoothstep(0.1, 0.9, this.daynight.night));
+    // The same turn as the on-screen wheel (160 degrees each way). (First, so
+    // the forearms, which follow the hands, are where the wheel is now.)
+    if (this.car?.cockpit && this.spin) this.spin.rotation.y = this.vehicle.steerInput * 2.8;
     this.hands.update(dusk);
     // The bright look's glow on the concept car's own inside fades at night too.
     const d = Math.round(dusk * 20) / 20;
@@ -643,8 +649,6 @@ export class Cabin {
     }
     if (!this.car?.cockpit) return;
     const v = this.vehicle;
-    // The same turn as the on-screen wheel (160 degrees each way).
-    if (this.spin) this.spin.rotation.y = v.steerInput * 2.8;
     const lights = smoothstep(0.2, 0.55, this.daynight.night);
     const light = Math.round(lerp(1, 0.12, smoothstep(0.1, 0.9, this.daynight.night)) * 50) / 50;
     if (light !== this.light) {
