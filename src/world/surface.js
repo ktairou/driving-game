@@ -183,6 +183,13 @@ export class Surface {
     this.pads.push({ x, z, ux, uz, hu, hw, top, grade, r: Math.hypot(hu, hw) });
   }
 
+  // The same, the shape of a running track (two half circles of radius r
+  // joined by straights): its middle (x, z), the straights along (ux, uz),
+  // half a straight's length hs.
+  addStadium(x, z, ux, uz, hs, r, top) {
+    this.pads.push({ x, z, ux, uz, hs, rad: r, top, r: hs + r });
+  }
+
   // The same, a triangle (the pavement round a town junction's corners).
   addTriPad(a, b, c, top) {
     const x = (a[0] + b[0] + c[0]) / 3;
@@ -202,6 +209,11 @@ export class Surface {
       const rz = z - p.z;
       if (Math.abs(rx) > p.r || Math.abs(rz) > p.r) continue;
       const along = rx * p.ux + rz * p.uz;
+      if (p.rad) {
+        if (Math.hypot(Math.max(Math.abs(along) - p.hs, 0), rx * p.uz - rz * p.ux) > p.rad) continue;
+        if (p.top > top && (y === undefined || p.top <= y + stepUp)) top = p.top;
+        continue;
+      }
       if (Math.abs(along) > p.hu || Math.abs(rx * p.uz - rz * p.ux) > p.hw) continue;
       const pt = p.top + (p.grade ? p.grade * along : 0);
       if (pt > top && (y === undefined || pt <= y + stepUp)) top = pt;
