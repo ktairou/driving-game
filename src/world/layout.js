@@ -6,9 +6,9 @@ export const SEA_LEVEL = 0;
 // much (positions and distances only; heights and building sizes stay).
 export const WORLD_SCALE = 1.4;
 export const WORLD_LIMIT = 2700 * WORLD_SCALE; // invisible fence: the car can't go past this
-export const ROAD_HALF_WIDTH = 5; // two 3.5 m lanes plus edge space
+export const ROAD_HALF_WIDTH = 7.5; // two wide 5.25 m lanes plus edge space
 export const ROAD_SAMPLE_STEP = 2;
-export const LANE_OFFSET = 1.9; // distance from the centre line to a lane's middle
+export const LANE_OFFSET = 2.85; // distance from the centre line to a lane's middle
 
 // Helper: shift a list of points relative to an island centre.
 const at = (cx, cz, pts) => pts.map(([x, z]) => [x + cx, z + cz]);

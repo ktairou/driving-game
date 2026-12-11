@@ -18,7 +18,7 @@ export function speedLimitAt(x, z) {
 
 // Traffic lights at every crossroads and T-junction in a town. Each one has
 // two groups of approaches (one road, then the other) taking turns.
-const STOP_BACK = 9; // the stop line, in metres before the middle of the junction
+const STOP_BACK = ROAD_HALF_WIDTH + 4; // the stop line, in metres before the middle of the junction
 const GREEN = 14;
 const AMBER = 3;
 const ALL_RED = 1.5;

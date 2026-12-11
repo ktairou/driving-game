@@ -101,7 +101,8 @@ export class Surface {
     if (!list) return null;
     let core = null; // the highest asphalt over the point
     let edge = null; // the highest shoulder
-    let wedge = null; // asphalt only round the outside of a bend
+    let wedge = null; // asphalt only round the outside of a bend (the nearest sample's)
+    let wedgeD = Infinity;
     for (const s of list) {
       if (s.apron) {
         const h = apronHeight(s.apron, x, z);
@@ -131,9 +132,12 @@ export class Surface {
       if (t0 < -0.02 || t0 > 1.02) {
         // (Past a sample where the road bends on, within its width of that
         // sample: the outside of the bend, which no segment covers square on.)
-        if ((t0 < 0 ? s.openA : s.openB) || d > hw) continue;
+        if ((t0 < 0 ? s.openA : s.openB) || d > hw || d >= wedgeD) continue;
         const h = t0 < 0 ? s.ha : s.hb;
-        if (y === undefined || h <= y + stepUp) wedge = wedge === null ? h : Math.max(wedge, h);
+        if (y === undefined || h <= y + stepUp) {
+          wedge = h;
+          wedgeD = d;
+        }
         continue;
       }
       if (d > hw + SHOULDER) continue;

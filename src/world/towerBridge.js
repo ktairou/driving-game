@@ -21,9 +21,9 @@ import { SEA_FLOOR } from "./islands.js";
 
 const TILE = 4; // metres per stone texture repeat
 const KERB = ROAD_HALF_WIDTH + 0.15; // footway edge: the same line as the plain bridge's walls
-const RAIL = 7.3; // railings at the outer edge of the footway
-const GIRDER = 9.6; // outer face of the blue edge girders
-const CHAIN = 9; // chains and hangers hang over the edge girders
+const RAIL = ROAD_HALF_WIDTH + 2.3; // railings at the outer edge of the footway
+const GIRDER = ROAD_HALF_WIDTH + 4.6; // outer face of the blue edge girders
+const CHAIN = ROAD_HALF_WIDTH + 4; // chains and hangers hang over the edge girders
 // Along the road, in road samples (2 m each): a tower is 20 m long and the two
 // in a pair stand 64 m apart inside (the lifting span); an end tower is 12 m.
 const TOWER_HALF = 5;
@@ -37,11 +37,13 @@ const CHAIN_STEP = 2;
 const CHAIN_TOP = 36; // where the chains meet the towers
 const CHAIN_LOW = 5; // the lowest a chain hangs between two pairs
 const CHAIN_END = 9.5; // where the chains come down onto the end towers
-// The gateway: 12 m wide at the road (the road is 10 m), springing at 7 m and
-// coming to a point at about 14.3 m.
-const GATE = { half: 6, spring: 7, r: 7.5, top: 16 };
-const TOWER = { half: 10, leg: 13, body: 44, turret: 1.9 };
-const WALKWAY = { w0: 6, w1: 11, y0: 34, y1: 40 };
+// Everything across the road was first drawn for a road 10 m wide: WIDER is
+// how much more each side the road is now.
+const WIDER = ROAD_HALF_WIDTH - 5;
+// The gateway: 2 m wider than the road, springing at 7 m and coming to a point.
+const GATE = { half: 6 + WIDER, spring: 7, r: 7.5 + WIDER, top: 16 + WIDER };
+const TOWER = { half: 10, leg: 13 + WIDER, body: 44, turret: 1.9 };
+const WALKWAY = { w0: 6 + WIDER, w1: 11 + WIDER, y0: 34, y1: 40 };
 
 // --- Small geometry helpers ----------------------------------------------------------
 // A frame stands at a road sample: o is the road surface there, f along the
@@ -346,19 +348,19 @@ export function buildTowerBridge(scene, world, road, F, keep, colliders, { concr
   for (const k of endKs) {
     const fr = frameAt(F, k);
     const g = G(k);
-    box(g.granite, fr, -6, 6, -13, 13, seaBed(fr), -1.6, "y0");
+    box(g.granite, fr, -6, 6, -13 - WIDER, 13 + WIDER, seaBed(fr), -1.6, "y0");
     for (const s of [-1, 1]) {
-      const w0 = s > 0 ? RAIL : -13;
-      const w1 = s > 0 ? 13 : -RAIL;
+      const w0 = s > 0 ? RAIL : -13 - WIDER;
+      const w1 = s > 0 ? 13 + WIDER : -RAIL;
       box(g.stone, fr, -6, 6, w0, w1, -1.8, 15, "y0 y1");
       box(g.stone, fr, -6.3, 6.3, w0 - 0.3, w1 + 0.3, 14.4, 15.6);
       roof(g.slate, fr, [[-5.6, w0 + 0.4], [5.6, w0 + 0.4], [5.6, w1 - 0.4], [-5.6, w1 - 0.4]], 15.6, [0, (w0 + w1) / 2, 21]);
       for (const sa of [-1, 1]) {
         const ca = sa * 6;
-        const cw = s * 13;
+        const cw = s * (13 + WIDER);
         prism(g.stone, fr, ring(ca, cw, 1.3, 8), -1.8, 17, { top: false });
         roof(g.slate, fr, ring(ca, cw, 1.45, 8), 17, [ca, cw, 21.5]);
-        gothicWindow(glass, fr, "a", sa * 6, sa, s * 10.2, 6, 1.1, 2.6);
+        gothicWindow(glass, fr, "a", sa * 6, sa, s * (10.2 + WIDER), 6, 1.1, 2.6);
       }
       for (const c of [-2.5, 2.5]) gothicWindow(glass, fr, "w", s * RAIL, -s, c, 7, 1.1, 2.6);
       colliders.addBox(...xz(P(fr, 0, (w0 + w1) / 2, 0)), (w1 - w0) / 2, 6, Math.atan2(fr.f[0], fr.f[2]));

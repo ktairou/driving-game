@@ -433,6 +433,8 @@ export class Island {
         const k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])));
         for (let s = 0; s < k; s++) limits.push([lerp(a[0], b[0], s / k), lerp(a[1], b[1], s / k), lerp(a[2], b[2], s / k) - 0.06]);
       }
+      // (And inside it: another road's carving may have left the ground higher.)
+      for (let v = 0; v < jn.pos.length; v += 3) limits.push([jn.pos[v], jn.pos[v + 2], jn.pos[v + 1] - 0.06]);
       if (jn.town) continue;
       for (const sd of jn.sides) {
         for (const p of sd.pts) {
