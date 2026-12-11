@@ -2,18 +2,77 @@ import { Color3, Matrix, Mesh, MeshBuilder, PBRMaterial, Quaternion, Vector3, Ve
 import { inTown } from "./road.js";
 import { halfWidthAt } from "./motorway.js";
 import { ROAD_HALF_WIDTH, SEA_LEVEL, TOWNS } from "./layout.js";
+import { ISLAND_R } from "./roundabouts.js";
 
-// Christmas trees along the main roads (each country's ring road and the
-// main roads off it; not the desert, not the motorways or the far country
-// lanes): a fir every 50 m or so, on alternate sides, hung with coloured
-// lights and a star on top that shine brighter after dark.
+// Christmas trees, hung with coloured lights and a star on top that shine
+// brighter after dark (not in the desert):
+//  - along the main roads (each country's ring road and the main roads off
+//    it; not the motorways or the far country lanes), in different layouts
+//    by turns: a lone tree, a group of three, a pair either side of the road
+//    like a gateway, a row of three, a little copse of five;
+//  - in each town's park: one big tree, and rows of small ones down both
+//    sides of the path across;
+//  - in the middle of each roundabout, with a ring of small ones round it;
+//  - small ones down each town's main street.
 //
 // One tree, drawn many times over (thin instances: four draws in all, per
 // country so a country out of sight isn't drawn).
 
-const SPACING = 50; // metres along the road between trees
+const SPACING = 75; // metres along the road between one group and the next
 const BACK = 4.2; // metres beyond the road's edge
 const TREE_H = 5.2;
+// The road layouts: each tree's [along the road, further out (m), size].
+const GROUPS = [
+  [[0, 0, 0.95]], // a lone tree
+  [[0, 0.8, 1.0], [-3.6, -0.6, 0.62], [3.6, -0.6, 0.62]], // a group of three, the middle one tallest
+  "pair", // one either side of the road
+  [[-7.5, 0, 0.78], [0, 0, 0.78], [7.5, 0, 0.78]], // a row of three
+  [[0, 2.2, 1.2], [-4.2, 0, 0.8], [4.2, 0.4, 0.8], [-2, -2.2, 0.55], [2.6, -2.3, 0.55]], // a copse of five
+];
+// The town parks (parks.js: its path and plaza sizes).
+const PARK = { path: 4, plaza: 11, ring: 3, big: 2.5, row: 0.6, rowGap: 7 };
+
+// The trees in each town's park (before its other trees are planted: those
+// in the way are left out of parkTrees). Returns [{ island, x, y, z, yaw, s }].
+export function planParkXmas(world, colliders, parks, parkTrees) {
+  const out = [];
+  const clear = (x, z, r) => {
+    for (let i = parkTrees.length - 1; i >= 0; i--) if (Math.hypot(parkTrees[i].x - x, parkTrees[i].z - z) < r) parkTrees.splice(i, 1);
+  };
+  parks.forEach((p, k) => {
+    const isl = world.islands.find((i) => i.contains((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2));
+    if (!isl || isl.def.climate === "desert") return;
+    const D = p.z1 - p.z0;
+    const W = p.x1 - p.x0;
+    const cx = (p.x0 + p.x1) / 2;
+    const zAt = (w) => (p.side > 0 ? p.z0 + w : p.z1 - w);
+    const cz = zAt(D / 2);
+    const R = Math.max(PARK.plaza + 10, Math.min(W, D) / 2 - 12);
+    const toward = -p.side; // (the street)
+    const add = (x, z, s, r) => {
+      if (colliders.resolveCircle(x, z, r)) return false;
+      clear(x, z, r + 2.5 * s);
+      out.push({ island: isl.def.id, x, y: world.getHeight(x, z) - 0.03, z, yaw: (x * 0.37 + z * 0.61) % (Math.PI * 2), s });
+      return true;
+    };
+    // The big one: on the lawn inside the ring, between the fountain and the
+    // way in from the street, so it's seen from the street over the hedge.
+    const d = (PARK.plaza + R) / 2 / Math.SQRT2;
+    const sx = k % 2 ? 1 : -1;
+    if (!add(cx + sx * d, cz + toward * d, PARK.big, 3.5)) add(cx - sx * d, cz + toward * d, PARK.big, 3.5);
+    // Rows of small ones down both sides of the path across, outside the ring.
+    const off = PARK.path / 2 + 2.6;
+    for (const side of [-1, 1]) {
+      for (const [a, b] of [
+        [p.x0 + 8, cx - R - 5],
+        [cx + R + 5, p.x1 - 8],
+      ]) {
+        for (let x = a; x <= b; x += PARK.rowGap) add(x, cz + side * off, PARK.row, 1);
+      }
+    }
+  });
+  return out;
+}
 // The lights' colours (the last, the star's).
 const PALETTE = ["#ff3324", "#ffc933", "#4080ff", "#4dff66", "#ff73e6", "#fff8e0", "#ffd84d"];
 
@@ -75,17 +134,38 @@ function treeParts(scene) {
   return { foliage, trunk, lights };
 }
 
-export function buildXmas(scene, world, colliders) {
-  // Where: for each main road, a spot every SPACING metres, sides taking turns.
-  const spots = new Map(); // island id -> [{ x, y, z, yaw }]
-  for (const road of world.network.roads) {
-    if (road.motorway || road.style || !road.island || road.country) continue;
+// (parkSpots: planParkXmas's.)
+export function buildXmas(scene, world, colliders, parkSpots = []) {
+  // Where: for each main road, a group every SPACING metres, the layouts
+  // and sides taking turns.
+  const spots = new Map(); // island id -> [{ x, y, z, yaw, s }]
+  const listOf = (id) => {
+    if (!spots.has(id)) spots.set(id, []);
+    return spots.get(id);
+  };
+  const kinds = { single: 0, three: 0, pair: 0, row: 0, copse: 0 };
+  world.network.roads.forEach((road, ri) => {
+    if (road.motorway || road.style || !road.island || road.country) return;
     const isl = world.islandById(road.island);
-    if (!isl || isl.def.climate === "desert") continue;
-    const list = spots.get(road.island) ?? [];
-    spots.set(road.island, list);
+    if (!isl || isl.def.climate === "desert") return;
+    const list = listOf(road.island);
     let run = SPACING / 2;
     let side = 1;
+    let turn = ri * 3;
+    // One tree: false if it doesn't fit there.
+    const plant = (i, px, pz, s, off) => {
+      if (inTown(px, pz, 15) || world.network.isNearMeeting(px, pz, 28) || !world.isClear(px, pz)) return false;
+      if (world.getRoadDistance(px, pz) < off - 1.5) return false; // (another road there)
+      if (colliders.resolveCircle(px, pz, 1.4)) return false; // (a tree, a sign, a post already there)
+      if (isl.def.landmarks.some((lm) => Math.hypot(px - lm.x, pz - lm.z) < (lm.base ?? 30) / 2 + 12)) return false;
+      const y = world.getHeight(px, pz);
+      if (y < SEA_LEVEL + 1 || Math.abs(y - road.heights[i]) > 2.5) return false;
+      list.push({ x: px, y: y - 0.05, z: pz, yaw: (px * 0.71 + pz * 1.13) % (Math.PI * 2), s });
+      // (As wide as the lowest branches at bonnet height, not just the trunk,
+      // so a car stops at the branches instead of driving into them.)
+      colliders.addCircle(px, pz, 1.2 * s);
+      return true;
+    };
     for (let i = 1; i < road.count; i++) {
       const [ax, az] = road.points[i - 1];
       const [x, z] = road.points[i];
@@ -95,21 +175,42 @@ export function buildXmas(scene, world, colliders) {
       side = -side;
       if (road.bridge[i]) continue;
       const [tx, tz] = road.tangents[i];
-      const off = halfWidthAt(road, i) + 1.6 + BACK;
-      const px = x + tz * side * off;
-      const pz = z - tx * side * off;
-      if (inTown(px, pz, 15) || world.network.isNearMeeting(px, pz, 28) || !world.isClear(px, pz)) continue;
-      if (world.getRoadDistance(px, pz) < off - 1.5) continue; // (another road there)
-      if (colliders.resolveCircle(px, pz, 1.4)) continue; // (a tree, a sign, a post already there)
-      if (isl.def.landmarks.some((lm) => Math.hypot(px - lm.x, pz - lm.z) < (lm.base ?? 30) / 2 + 12)) continue;
-      const y = world.getHeight(px, pz);
-      if (y < SEA_LEVEL + 1 || Math.abs(y - road.heights[i]) > 2.5) continue;
-      const s = 0.85 + ((i * 7) % 5) * 0.07;
-      list.push({ x: px, y: y - 0.05, z: pz, yaw: (i * 2.399) % (Math.PI * 2), s });
-      // (As wide as the lowest branches at bonnet height, not just the trunk,
-      // so a car stops at the branches instead of driving into them.)
-      colliders.addCircle(px, pz, 1.2 * s);
+      const edge = halfWidthAt(road, i) + 1.6;
+      const g = GROUPS[turn++ % GROUPS.length];
+      const vary = 0.9 + ((i * 7) % 5) * 0.05;
+      let n = 0;
+      if (g === "pair") {
+        for (const sd of [-1, 1]) n += plant(i, x + tz * sd * (edge + BACK), z - tx * sd * (edge + BACK), 0.9 * vary, edge + BACK);
+        if (n) kinds.pair++;
+        continue;
+      }
+      for (const [along, out, s] of g) {
+        const off = edge + BACK + out;
+        n += plant(i, x + tx * along + tz * side * off, z + tz * along - tx * side * off, s * vary, off);
+      }
+      if (n) kinds[["single", "three", "pair", "row", "copse"][GROUPS.indexOf(g)]]++;
     }
+  });
+  // In the middle of each roundabout: a big tree on the island's mound, and
+  // a ring of small ones round it. (The island's kerb keeps cars off.)
+  for (const rb of world.network.roundabouts ?? []) {
+    const isl = world.islandById(rb.island);
+    if (!isl || isl.def.climate === "desert") continue;
+    const list = listOf(rb.island);
+    // (roundabouts.js: the mound is 0.7 m higher in the middle, less the kerb's dip.)
+    const top = (x, z) => rb.level(x, z) + 0.15 + 0.04 + 0.7 * (1 - (Math.hypot(x - rb.x, z - rb.z) / ISLAND_R) ** 2) - 0.12;
+    list.push({ x: rb.x, y: top(rb.x, rb.z) - 0.05, z: rb.z, yaw: rb.x % 6, s: 1.7 });
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + 0.3;
+      const px = rb.x + Math.cos(a) * ISLAND_R * 0.58;
+      const pz = rb.z + Math.sin(a) * ISLAND_R * 0.58;
+      list.push({ x: px, y: top(px, pz) - 0.05, z: pz, yaw: k * 1.9, s: 0.6 });
+    }
+  }
+  // The town parks' (planned before their other trees went in).
+  for (const t of parkSpots) {
+    listOf(t.island).push(t);
+    colliders.addCircle(t.x, t.z, 1.2 * t.s);
   }
   // ...and smaller ones down each town's main street, on the pavement by the
   // kerb, between the street lamps (town.js: a lamp every 32 m from 10 m in).
@@ -186,6 +287,10 @@ export function buildXmas(scene, world, colliders) {
   return {
     meshes,
     count: [...spots.values()].reduce((s, l) => s + l.length, 0),
+    kinds,
+    parkCount: parkSpots.length,
+    spots, // (for checking)
+    parkSpots,
     setDusk(d) {
       dusk = d;
     },

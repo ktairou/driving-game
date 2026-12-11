@@ -16,7 +16,7 @@ import { Roadworks } from "./world/cones.js";
 import { buildTown } from "./world/town.js";
 import { buildLandmarks } from "./world/landmarks.js";
 import { buildNature } from "./world/nature.js";
-import { buildXmas } from "./world/xmas.js";
+import { buildXmas, planParkXmas } from "./world/xmas.js";
 import { buildRoundabouts } from "./world/roundabouts.js";
 import { planCarParks, buildCarParks } from "./world/carParks.js";
 import { planRunningTracks, buildRunningTracks } from "./world/runningTracks.js";
@@ -198,9 +198,11 @@ async function start() {
   parks.walkSpots.forEach((sp, i) => town.pavementSpots.splice(Math.min(town.pavementSpots.length, i * 3), 0, sp));
   setProgress(0.42, "Planting trees…");
   await nextFrame();
+  // (The Christmas trees in the parks go in first: the parks' own trees keep out of their way.)
+  const parkXmas = planParkXmas(world, colliders, town.parks, parks.trees);
   const nature = buildNature(scene, world, colliders, preset, parks.trees);
   const cover = buildGroundCover(scene, world, colliders, preset, nature.trunk);
-  const xmas = buildXmas(scene, world, colliders);
+  const xmas = buildXmas(scene, world, colliders, parkXmas);
 
   setProgress(0.46, "Bringing the car round…");
   // The concept car, or one of the downloaded vehicles.
