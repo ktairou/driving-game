@@ -1,4 +1,5 @@
 import { clamp } from "./noise.js";
+import engineWorkletUrl from "./engineWorklet.js?url";
 
 // All sound is made on the fly with the Web Audio API, so there are no
 // sound files to download. iPads only allow sound after the first tap,
@@ -49,6 +50,80 @@ export const ENGINES = {
   electric: { electric: true, volume: 1 },
 };
 
+// The engines as the sound thread makes them (engineWorklet.js), one firing
+// at a time. A car's `sound` (garage.js) names one of these, with "+turbo" or
+// "+super" (supercharger) added for a forced-induction engine.
+//   offsets: when each cylinder fires in the cycle (two crank turns, 0..1);
+//     strength: how hard (uneven spacing or strength: a V8's burble)
+//   width: each pressure pulse (ms at 1700 rpm; narrower as revs rise)
+//   crack: its sharp noisy edge   knock: diesel clatter just after
+//   pipe: the exhaust pipe's echo (ms) and pipeFb how much comes back
+//   bodyF/bodyQ/bodyMix: the silencer box's boom
+//   tone/open/revTone: the silencer's filter, opening with throttle and revs
+//   drive: how hard it's squashed (rougher)   rough: how uneven each firing is
+//   intake/intakeF: induction roar   mech: valve ticking
+//   pops/popRpm: crackles lifting off (about how many a second)   turbo/turboF/spool/bov: turbo
+//   whistle, its pitch, where it comes in, its dump valve   super: whine
+//   level: loudness   old: the simple sound used where the sound thread
+//   isn't available (ENGINES above)   horn: which horn (HORNS)
+const even = (n) => Array.from({ length: n }, (_, i) => i / n);
+const ones = (n, wobble = 0.06) => Array.from({ length: n }, (_, i) => 1 - wobble * ((i * 7) % 5) / 4);
+const layout = (o) => ({
+  width: 1.8, crack: 0.35, knock: 0, pipe: 4, pipeFb: -0.45, bodyF: 100, bodyQ: 2, bodyMix: 0.5,
+  tone: 520, open: 1100, revTone: 0.09, drive: 1.8, intake: 0.5, intakeF: 1800, mech: 0.4, rough: 0.05,
+  pops: 0, popRpm: 3500, turbo: 0, turboF: 5000, spool: 2000, bov: 0, super: 0, superRatio: 0.32,
+  level: 1, redline: 6500, old: "everyday", horn: "everyday",
+  strength: ones(o.offsets.length), ...o,
+});
+export const ENGINE_LAYOUTS = {
+  // Two cylinders (a little old Fiat): a putter.
+  inline2: layout({ pops: 0, offsets: [0, 0.5], strength: [1, 0.9], width: 2.6, crack: 0.3, pipe: 3, bodyF: 90, bodyMix: 0.6, tone: 420, open: 900, drive: 2, intake: 0.4, mech: 0.6, rough: 0.12, level: 0.95 }),
+  // Four in a row: everyday cars, a smooth buzz.
+  inline4: layout({ pops: 0, offsets: even(4), width: 1.8, pipe: 4.2, bodyF: 110, intake: 0.55, level: 1 }),
+  // The flat four (Subaru): its uneven exhaust pipes give the burbling rumble.
+  boxer4: layout({ offsets: [0, 0.27, 0.5, 0.76], strength: [1, 0.78, 0.95, 0.8], width: 2, pipe: 4.6, bodyF: 85, bodyMix: 0.7, tone: 480, open: 1300, drive: 2.2, rough: 0.07, pops: 4, level: 1.05, old: "sports" }),
+  // Five in a row (Audi): the warbling odd-numbered beat.
+  inline5: layout({ offsets: even(5), strength: [1, 0.86, 0.96, 0.84, 0.93], width: 1.8, pipe: 4.5, bodyF: 95, bodyMix: 0.6, tone: 520, open: 1500, revTone: 0.12, drive: 2.2, pops: 3, level: 1.1, old: "sports", horn: "sports" }),
+  // Six in a row: silky, rising to a smooth howl.
+  inline6: layout({ offsets: even(6), width: 1.5, crack: 0.32, pipe: 3.6, bodyF: 120, tone: 600, open: 1500, revTone: 0.13, drive: 1.9, intake: 0.6, intakeF: 2100, rough: 0.03, pops: 1.5, level: 1.15, old: "sports", horn: "sports" }),
+  // V6: a bit harder-edged than the straight six.
+  v6: layout({ offsets: even(6), strength: [1, 0.9, 0.97, 0.88, 0.99, 0.9], width: 1.6, crack: 0.42, pipe: 3.8, bodyF: 110, bodyMix: 0.55, tone: 560, open: 1500, revTone: 0.13, drive: 2.1, pops: 1.5, level: 1.15, old: "sports", horn: "sports" }),
+  // Flat six (Porsche): raspy and metallic, screaming to high revs.
+  flat6: layout({ offsets: [0, 0.16, 0.335, 0.5, 0.66, 0.835], strength: [1, 0.86, 0.97, 0.85, 0.99, 0.89], width: 1.2, crack: 0.58, pipe: 3, bodyF: 140, bodyMix: 0.45, tone: 700, open: 2200, revTone: 0.2, drive: 2.6, intake: 0.85, intakeF: 2400, mech: 0.65, rough: 0.04, pops: 2.5, level: 0.95, old: "sports", horn: "sports" }),
+  // The American V8 (cross-plane crank): each side's firings come unevenly,
+  // the lumpy burble; deep and loud.
+  v8: layout({ offsets: [0, 0.13, 0.245, 0.37, 0.5, 0.635, 0.745, 0.875], strength: [1, 0.8, 0.93, 0.76, 0.97, 0.83, 0.9, 0.78], width: 2.2, crack: 0.5, pipe: 5, bodyF: 72, bodyMix: 0.8, tone: 470, open: 1600, revTone: 0.15, drive: 2.6, intake: 0.5, intakeF: 1500, rough: 0.08, pops: 5, popRpm: 3000, level: 1.05, old: "sports", horn: "sports" }),
+  // The flat-plane V8 (Ferrari, McLaren): evenly fired, a hard high shriek.
+  v8flat: layout({ offsets: even(8), strength: ones(8, 0.04), width: 1.3, crack: 0.6, pipe: 3.2, bodyF: 130, bodyMix: 0.45, tone: 650, open: 2400, revTone: 0.22, drive: 2.8, intake: 0.8, intakeF: 2300, mech: 0.5, rough: 0.03, pops: 4, level: 0.95, old: "sports", horn: "sports" }),
+  // V10: the odd firing gaps give the ripping, wailing note (Lamborghini, Audi, Lexus).
+  v10: layout({ offsets: [0, 0.075, 0.2, 0.275, 0.4, 0.475, 0.6, 0.675, 0.8, 0.875], strength: ones(10, 0.05), width: 1.2, crack: 0.6, pipe: 3, bodyF: 140, bodyMix: 0.45, tone: 700, open: 2600, revTone: 0.22, drive: 2.8, intake: 0.9, intakeF: 2500, mech: 0.5, rough: 0.03, pops: 3, level: 0.95, old: "sports", horn: "sports" }),
+  // V12 (and the flat twelve): smooth, many-voiced, a high howl.
+  v12: layout({ offsets: even(12), strength: ones(12, 0.03), width: 1, crack: 0.45, pipe: 2.8, bodyF: 150, bodyMix: 0.4, tone: 750, open: 2600, revTone: 0.2, drive: 2.2, intake: 1, intakeF: 2600, mech: 0.5, rough: 0.02, pops: 1.5, level: 0.95, old: "sports", horn: "sports" }),
+  // W16 (Bugatti): a deep, smooth roar under four turbos.
+  w16: layout({ offsets: even(16), strength: ones(16, 0.03), width: 0.9, crack: 0.3, pipe: 4.5, bodyF: 90, bodyMix: 0.55, tone: 520, open: 1500, revTone: 0.1, drive: 2, intake: 0.6, rough: 0.02, pops: 0.5, turbo: 1.2, turboF: 4200, spool: 2200, bov: 0.8, level: 1.2, old: "sports", horn: "sports" }),
+  // Rotary (Mazda): no valves, just a sharp, buzzing "brap" and lots of pops.
+  rotary: layout({ offsets: even(4), width: 0.9, crack: 0.9, pipe: 2.6, bodyF: 160, bodyMix: 0.4, tone: 900, open: 2600, revTone: 0.25, drive: 3.2, intake: 1, intakeF: 2600, mech: 0.05, rough: 0.1, pops: 8, popRpm: 3000, level: 0.9, old: "sports", horn: "sports" }),
+  // Big six-cylinder diesel (buses, lorries): deep, slow, knocking, turbo.
+  diesel: layout({ offsets: [0, 0.165, 0.34, 0.5, 0.66, 0.835], strength: [1, 0.86, 0.95, 0.83, 0.98, 0.88], width: 3, crack: 0.25, knock: 0.8, pipe: 6, bodyF: 55, bodyMix: 0.7, tone: 300, open: 650, revTone: 0.12, drive: 3, intake: 0.3, intakeF: 1200, mech: 0.3, rough: 0.06, pops: 0, turbo: 0.8, turboF: 3800, spool: 1200, level: 1.05, redline: 3200, old: "diesel", horn: "diesel" }),
+  // A car's four-cylinder diesel: clattery at tick-over, turbo.
+  diesel4: layout({ offsets: even(4), width: 2.6, crack: 0.25, knock: 0.9, pipe: 4.5, bodyF: 75, bodyMix: 0.6, tone: 380, open: 800, revTone: 0.1, drive: 2.6, intake: 0.35, mech: 0.3, rough: 0.08, pops: 0, turbo: 0.6, turboF: 4200, spool: 1500, level: 1, redline: 4500, old: "diesel", horn: "everyday" }),
+  // (No engine to hear: an electric car passing still has its tyres.)
+  electric: layout({ offsets: [0], strength: [0], level: 0, pops: 0 }),
+};
+// The garage's names for the plain kinds.
+const LAYOUT_OF = { everyday: "inline4", sports: "v8", diesel: "diesel", electric: "electric" };
+const FORCED = {
+  turbo: { turbo: 1, turboF: 5200, spool: 2200, bov: 1, pops: 2 },
+  super: { super: 1 },
+};
+// A car's `sound` ("v8+super", say) as a layout.
+export function engineLayout(sound) {
+  const [base, ...extras] = String(sound ?? "everyday").split("+");
+  let l = ENGINE_LAYOUTS[LAYOUT_OF[base] ?? base] ?? ENGINE_LAYOUTS.inline4;
+  for (const x of extras) if (FORCED[x]) l = { ...l, ...FORCED[x], turbo: Math.max(l.turbo, FORCED[x].turbo ?? 0), pops: Math.max(l.pops, FORCED[x].pops ?? 0) };
+  return l;
+}
+
 // One full engine cycle (two crank turns) at 1000 rpm for an engine above.
 function engineCycle(ctx, e) {
   const cycle = 0.12;
@@ -77,6 +152,13 @@ function shaperCurve(drive) {
   return curve;
 }
 
+// The engine's volume (on the sound thread); the passing car's, close by;
+// how far off you can hear one (m); its gearbox (km/h where each gear starts).
+const ENGINE_GAIN = 0.4;
+const PASS_GAIN = 0.3;
+const PASS_RANGE = 60;
+const PASS_GEARS = [0, 18, 38, 62, 92, 130, 999];
+
 // Two-note horns, by kind of vehicle (Hz): lorries and buses have deep ones.
 const HORNS = { everyday: [415, 520], sports: [470, 590], diesel: [262, 330], electric: [415, 520] };
 
@@ -84,7 +166,12 @@ export class GameAudio {
   constructor() {
     this.ctx = null;
     this.enabled = true;
-    this.engine = "sports"; // which ENGINES sound the car you drive makes
+    this.engine = "sports"; // which engine the car you drive has (a garage `sound`)
+    this.layout = engineLayout(this.engine);
+    this.oldKind = "sports"; // (its simple sound: a key of ENGINES)
+    this.gear = 1;
+    this.shift = 0; // seconds left of a gear change's moment off the power
+    this.near = null; // the passing car you can hear: { car, d, ... }
     this.hornOn = false;
     this.targets = {};
     this.pitch = 1; // below 1 in slow motion (finishShow.js): the engine sounds lower
@@ -156,6 +243,28 @@ export class GameAudio {
     this.whine.start();
     this._loop = loop;
     this.setEngine(this.engine, true);
+    // The engine made one firing at a time on the sound thread, where the
+    // browser can (it replaces the simple one above once it's ready), and a
+    // second one for the passing car nearest you, placed left or right.
+    if (ctx.audioWorklet && window.AudioWorkletNode) {
+      ctx.audioWorklet
+        .addModule(engineWorkletUrl)
+        .then(() => {
+          const node = () => new AudioWorkletNode(ctx, "engine", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
+          this.engineNode = node();
+          this.engineNode.connect(this.master);
+          this.passNode = node();
+          this.passPan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+          if (this.passPan) this.passNode.connect(this.passPan).connect(this.master);
+          else this.passNode.connect(this.master);
+          this._sendLayout(this.engineNode, this.layout);
+          this.worklet = true;
+          // (The simple engine goes quiet.)
+          this.engineGain.gain.cancelScheduledValues(ctx.currentTime);
+          this.engineGain.gain.value = 0;
+        })
+        .catch((err) => console.warn("engine sound: using the simple one", err));
+    }
 
     // --- Horn: two notes through a filter, silent until pressed --------------
     this.hornNotes = [ctx.createOscillator(), ctx.createOscillator()];
@@ -190,10 +299,14 @@ export class GameAudio {
   // The kind of engine sound (a key of ENGINES), for the vehicle you drive.
   // Can be called before the first tap; it is used once sound starts.
   setEngine(kind, force = false) {
-    if (!ENGINES[kind]) kind = "everyday";
+    kind ??= "everyday";
     if (kind === this.engine && !force) return;
     this.engine = kind;
+    this.layout = engineLayout(kind);
+    this.oldKind = this.layout === ENGINE_LAYOUTS.electric || kind === "electric" ? "electric" : this.layout.old;
+    if (this.engineNode) this._sendLayout(this.engineNode, this.layout);
     if (!this.ctx) return;
+    kind = this.oldKind;
     const e = ENGINES[kind];
     // A new looping source with this engine's cycle (a playing source's
     // sound can't be swapped).
@@ -202,7 +315,7 @@ export class GameAudio {
       this.engineSrc.disconnect();
       this.engineSrc = null;
     }
-    if (!e.electric) {
+    if (!e.electric && !this.worklet) {
       this.cycles[kind] ??= engineCycle(this.ctx, e);
       this.engineSrc = this._loop(this.cycles[kind]);
       this.engineSrc.connect(this.engineTone);
@@ -213,7 +326,7 @@ export class GameAudio {
 
   _hornPitch() {
     if (!this.hornNotes) return;
-    const [a, b] = HORNS[this.engine] ?? HORNS.everyday;
+    const [a, b] = HORNS[this.layout.horn] ?? HORNS.everyday;
     this.hornNotes[0].frequency.value = a;
     this.hornNotes[1].frequency.value = b;
   }
@@ -419,13 +532,84 @@ export class GameAudio {
     o.stop(now + len + 0.02);
   }
 
+  _sendLayout(node, layout, redline) {
+    node.port.postMessage({ layout: { ...layout, redline: redline ?? layout.redline } });
+  }
+
+  // The passing car nearest you: its engine and tyres, louder as it nears,
+  // left or right, higher coming and lower going (the Doppler effect).
+  // Called every frame: cars (each with x, z, yaw, speed); cam: where you're
+  // listening from { x, z, rx, rz } (rx, rz: the way to your right);
+  // soundOf(car): that car's garage `sound`.
+  updatePassing(dt, cars, cam, inCabin, soundOf) {
+    if (!this.passNode || this.ctx.state !== "running" || dt <= 0) return;
+    const P = this.passNode.parameters;
+    const lv = this._lp ? [(cam.x - this._lp[0]) / dt, (cam.z - this._lp[1]) / dt] : [0, 0];
+    this._lp = [cam.x, cam.z];
+    let best = null;
+    let bd = PASS_RANGE;
+    for (const c of cars) {
+      if (c.unseen || !(c.speed >= 0.5)) continue; // (parked cars have no speed)
+      const dx = c.x - cam.x;
+      const dz = c.z - cam.z;
+      if (Math.abs(dx) > PASS_RANGE || Math.abs(dz) > PASS_RANGE) continue;
+      const d = Math.hypot(dx, dz);
+      if (d < bd) {
+        bd = d;
+        best = c;
+      }
+    }
+    let n = this.near;
+    // (The one you're hearing stays until another's clearly nearer.)
+    if (n && best && n.car !== best && !n.car.unseen && n.car.speed >= 0.5 && n.car.speed === n.car.speed) {
+      const od = Math.hypot(n.car.x - cam.x, n.car.z - cam.z);
+      if (od < PASS_RANGE && bd > od - 6) best = n.car;
+    }
+    if (!best) {
+      this.near = null;
+      this._set(P.get("gain"), 0, 0.3);
+      return;
+    }
+    if (!n || n.car !== best) {
+      const layout = engineLayout(soundOf(best));
+      n = this.near = { car: best, speed: best.speed, acc: 0, layout };
+      this._sendLayout(this.passNode, layout);
+    }
+    const c = best;
+    const dx = c.x - cam.x;
+    const dz = c.z - cam.z;
+    const d = Math.max(1, Math.hypot(dx, dz));
+    n.acc += ((c.speed - n.speed) / dt - n.acc) * Math.min(1, dt * 3);
+    n.speed = c.speed;
+    // Its revs, from a simple gearbox.
+    const kmh = c.speed * 3.6;
+    let g = 0;
+    while (g < PASS_GEARS.length - 2 && kmh > PASS_GEARS[g + 1]) g++;
+    const f = clamp((kmh - PASS_GEARS[g]) / (PASS_GEARS[g + 1] - PASS_GEARS[g]), 0, 1);
+    const scale = clamp(n.layout.redline / 6500, 0.55, 1.25);
+    let rpm = (g === 0 ? 900 + f * 2600 : 1600 + f * 2000) * scale;
+    // Coming towards you it sounds higher, going away lower.
+    const vr = (Math.sin(c.yaw) * c.speed - lv[0]) * (dx / d) + (Math.cos(c.yaw) * c.speed - lv[1]) * (dz / d);
+    const doppler = clamp(343 / (343 + vr), 0.8, 1.25);
+    rpm *= doppler * this.pitch;
+    if (!Number.isFinite(rpm)) return;
+    const load = n.acc < -0.6 ? 0 : clamp(0.3 + n.acc * 0.3, 0, 1);
+    const near = Math.min(1, 7 / d) * (1 - d / PASS_RANGE);
+    this._set(P.get("rpm"), rpm, 0.05);
+    this._set(P.get("load"), load, 0.1);
+    this._set(P.get("gain"), PASS_GAIN * near * (inCabin ? 0.55 : 1), 0.06);
+    this._set(P.get("muffle"), clamp((d / PASS_RANGE) * 0.8 + (inCabin ? 0.35 : 0), 0, 0.9), 0.1);
+    this._set(P.get("road"), clamp(c.speed / 20, 0, 1.2), 0.1);
+    if (this.passPan) this._set(this.passPan.pan, clamp((dx * cam.rx + dz * cam.rz) / d, -1, 1) * 0.8, 0.05);
+  }
+
   // What the engine should sound like now, for the engine kind in use:
   // playback rate and filter of the cycle, and volumes (Hz and gains for an
   // electric motor). Kept apart from update() so it can be checked without
   // a sound card (the test browser plays nothing).
   // (Written into `out`, so nothing new is made every frame.)
   engineTargets(car, driving, inCabin, out = {}) {
-    const e = ENGINES[this.engine];
+    const e = ENGINES[this.oldKind];
     const speed = car ? car.speed : 0;
     const load = car ? car.throttle : 0;
     const cabin = inCabin ? 0.8 : 1;
@@ -467,7 +651,27 @@ export class GameAudio {
     const p = this.pitch;
     if (this.engineSrc) this._set(this.engineSrc.playbackRate, t.rate * p, 0.05);
     this._set(this.engineTone.frequency, (t.tone || 400) * p);
-    this._set(this.engineGain.gain, t.gain, 0.12);
+    this._set(this.engineGain.gain, this.worklet ? 0 : t.gain, 0.12);
+    if (this.engineNode) {
+      const L = this.layout;
+      const red = car?.redline ?? L.redline;
+      if (this._red !== red || this._sent !== L) {
+        this._red = red;
+        this._sent = L;
+        this._sendLayout(this.engineNode, L, red);
+      }
+      // Changing up under power: a moment off the throttle (the revs drop).
+      const gear = car ? car.gear : 1;
+      if (gear > this.gear && car.throttle > 0.3) this.shift = 0.13;
+      this.gear = gear;
+      this.shift = Math.max(0, this.shift - dt);
+      const on = driving && !engineOff && L !== ENGINE_LAYOUTS.electric;
+      const P = this.engineNode.parameters;
+      this._set(P.get("rpm"), (car ? car.rpm : 900) * p, 0.03);
+      this._set(P.get("load"), car ? car.throttle * (this.shift > 0 ? 0.06 : 1) : 0, this.shift > 0 ? 0.015 : 0.04);
+      this._set(P.get("gain"), on ? ENGINE_GAIN * (inCabin ? 0.85 : 1) : 0, on ? 0.08 : 0.25);
+      this._set(P.get("muffle"), inCabin ? 0.45 : 0, 0.1);
+    }
     this._set(this.hum.frequency, t.hum * p, 0.05);
     this._set(this.whine.frequency, t.whine * p, 0.05);
     this._set(this.humGain.gain, t.humGain, 0.1);

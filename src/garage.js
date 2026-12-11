@@ -7,7 +7,8 @@ import REAL_CARS from "./realCars.json";
 //   power: engine power (W)   maxDrive: pulling force (N)   mass: kg
 //   grip: tyre grip           drag: air resistance (bigger for boxy vehicles)
 // `sound` is the engine it makes (audio.js ENGINES): everyday, sports,
-// diesel (buses and lorries) or electric (every electric one, the city bus too).
+// diesel (buses and lorries) or electric (every electric one, the city bus too);
+// the real cars each have their own (ENGINE_SOUND below).
 const engine = (extra, fallback) => (extra.electric ? "electric" : fallback);
 const car = (id, name, trim, spec, extra = {}) => ({ id, model: id, name, trim, kind: "car", spec, sound: engine(extra, "everyday"), ...extra });
 const big = (id, name, trim, spec, extra = {}) => ({ id, model: id, name, trim, kind: "service", spec: { gears: [4.2, 2.8, 1.9, 1.4, 1.1, 0.85], redline: 3200, ...spec }, sound: engine(extra, "diesel"), ...extra });
@@ -104,6 +105,23 @@ const MIN_DRAG = 0.12;
 // How well each kind of car holds the road (1.0 an old saloon, 1.4 a hypercar on slicks).
 const GRIP = { Hypercar: 1.4, Supercar: 1.32, Sports: 1.25, Muscle: 1.12, JDM: 1.22, "Hot hatch": 1.16, Classic: 1.0, Luxury: 1.14, "SUV/Truck": 1.0, EV: 1.18, Everyday: 1.08 };
 
+// Each real car's own engine (audio.js ENGINE_LAYOUTS; "+turbo",
+// "+super": turbocharged, supercharged).
+const ENGINE_SOUND = {
+  "ferrari-f40-lm": "v8flat+turbo", "ferrari-488-pista": "v8flat+turbo", "lamborghini-countach": "v12", "pagani-zonda-f": "v12",
+  "alfa-giulia-sprint": "inline4", "bmw-m3-e92": "v8", "mercedes-amg-gt": "v8+turbo", "mercedes-g63": "v8+turbo",
+  "audi-r8-v10": "v10", "vw-golf-gti": "inline4+turbo", "mclaren-p1-gtr": "v8flat+turbo", "aston-vantage-v600": "v8",
+  "bentley-continental-gt": "v8+turbo", "mini-cooper-s": "inline4+turbo", "bugatti-chiron-ss": "w16", "koenigsegg-one1": "v8flat+turbo",
+  "nissan-gtr-r35": "v6+turbo", "toyota-supra-mk4": "inline6+turbo", "subaru-wrx-sti": "boxer4+turbo", "ford-gt": "v8+super",
+  "ford-mustang-1965": "v8", "chevrolet-corvette-c8": "v8", "dodge-challenger-srt": "v8+super", "ford-f150-raptor": "v6+turbo",
+  "porsche-911-gt3": "flat6", "nissan-skyline-r34": "inline6+turbo", "toyota-ae86": "inline4", "honda-nsx-r": "v6",
+  "mazda-rx7": "rotary+turbo", "mitsubishi-evo-ix": "inline4+turbo", "ferrari-testarossa": "v12", "ferrari-250-gto": "v12",
+  "ferrari-458-spider": "v8flat", "lamborghini-gallardo": "v10", "lamborghini-huracan-st": "v10", "fiat-500": "inline2",
+  "porsche-918": "v8flat", "bmw-m5-e39": "v8", "audi-quattro": "inline5+turbo", "mclaren-senna": "v8flat+turbo",
+  "jaguar-e-type": "inline6", "land-rover-defender": "diesel4", "lexus-lfa": "v10", "chevrolet-camaro": "v8",
+  "chevrolet-impala-1967": "v8", "dodge-viper": "v10", "renault-clio-2023": "inline4", "vauxhall-corsa-2016": "inline4",
+  "vauxhall-zafira-2015": "diesel4", "renault-captur-2015": "inline4+turbo",
+};
 const real = (c) => ({
   id: c.id,
   model: c.id,
@@ -117,7 +135,7 @@ const real = (c) => ({
   real: true,
   spec: realSpec(c),
   kw: c.kw,
-  sound: c.electric ? "electric" : c.sound,
+  sound: c.electric ? "electric" : (ENGINE_SOUND[c.id] ?? c.sound),
   electric: !!c.electric,
   traffic: !!c.traffic,
   credit: c.credit,

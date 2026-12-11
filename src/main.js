@@ -260,6 +260,11 @@ async function start() {
   );
   const lights = new TrafficLights(scene, world, colliders);
   const traffic = new Traffic(scene, world, [{ id: "gt", mesh: lod, length: 4.6, halfWidth: 1.0, weight: 1, parked: true, coloured: true, tailLamps: lod.metadata?.tailLamps }, ...kinds.filter(Boolean)], preset);
+  // What each kind of traffic sounds like (audio.js): a real car's own
+  // engine, else a plain one (the city bus is electric).
+  const soundOfKind = new Map(REAL.map((g) => [g.model, g.sound]));
+  const soundOfCar = (car) => soundOfKind.get(car.type.id) ?? (car.type.id === "gt" ? "sports" : car.type.id === "citybus" ? "electric" : "everyday");
+  const listener = { x: 0, z: 0, rx: 1, rz: 0 };
   // Their number plates (the nearest cars').
   const plates = new Plates(scene, world, traffic);
   // Cars in the car parks' bays: about half full (fewer on a slower setting).
@@ -1730,6 +1735,17 @@ async function start() {
       country = name;
     }
     audio.update(dt, { car: vehicle, onFoot: mode === "foot", inCabin: mode === "drive" && chase.modeName === "Driver", engineOff: vehicle.engineOff });
+    {
+      // The passing car nearest you, heard from the camera.
+      const cam = chase.camera;
+      const f = cam.getForwardRay(1).direction;
+      const fl = Math.hypot(f.x, f.z) || 1;
+      listener.x = cam.globalPosition.x;
+      listener.z = cam.globalPosition.z;
+      listener.rx = f.z / fl;
+      listener.rz = -f.x / fl;
+      audio.updatePassing(dt, traffic.cars, listener, mode === "drive" && chase.modeName === "Driver", soundOfCar);
+    }
 
     // Keep the guide line's progress marker moving.
     if (guide) {
