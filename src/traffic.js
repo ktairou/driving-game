@@ -8,6 +8,7 @@ import { speedLimitAt } from "./world/trafficLights.js";
 import { ISLANDS, LANE_OFFSET, ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP } from "./world/layout.js";
 import { fxKind } from "./car/carFx.js";
 import { carBox, boxOverlap } from "./car/boxes.js";
+import { passed } from "./world/roundabouts.js";
 
 export const CAR_COLOURS = [
   [0.75, 0.05, 0.04], [0.92, 0.92, 0.9], [0.06, 0.06, 0.07], [0.1, 0.22, 0.55], [0.55, 0.57, 0.6],
@@ -33,6 +34,9 @@ const LOCAL_CELL = 250; // (metres: road samples are looked up by squares this s
 const LOCAL_ROOM = 120; // metres of road per car, at most (so a lone country road isn't jammed)
 const END_SLOW = 55; // the last metres of a road that runs into another: slow to...
 const END_SPEED = 8.5; // ...this (m/s), to turn onto it
+const RING_SPEED = 9; // m/s round a roundabout
+const GIVE_WAY = 11; // metres short of an arm's base (on the ring's middle line) a car waits to go on
+const RING_LOOK = 28; // metres of ring before an arm that a car coming round may be on
 const UNPAINTED = [1, 1, 1]; // (a colour multiplies a vehicle's own colours: white leaves them be)
 
 // Which vehicles drive about, and how common each one is. "more" ones only
@@ -113,13 +117,15 @@ export class Traffic {
 
     // Spread evenly along all the roads laid end to end, so long roads get
     // more cars than short ones and every road gets its share.
-    const roads = world.network.roads.filter((r) => r.style !== "drag");
+    // (Not round a roundabout: cars only go on one from its arms.)
+    const roads = world.network.roads.filter((r) => r.style !== "drag" && !r.ring);
     // Samples of the roads that aren't motorways, every 20 m, by square, for
     // bringing their cars back near you.
     this.localCells = new Map();
     for (const r of roads) {
       if (r.motorway) continue;
       for (let i = 2; i < r.count - 2; i += 4) {
+        if (r.gone?.[i]) continue;
         const [x, z] = r.points[i];
         const key = `${Math.floor(x / LOCAL_CELL)},${Math.floor(z / LOCAL_CELL)}`;
         if (!this.localCells.has(key)) this.localCells.set(key, []);
@@ -133,7 +139,11 @@ export class Traffic {
     for (let k = 0; k < quality.traffic; k++, along += gap) {
       let s = along;
       const road = roads.find((r) => (s -= r.count - 1) < 0) ?? roads[roads.length - 1];
-      this._addMoving(road, Math.min(road.count - 1, s + road.count - 1), this.rand() < 0.5 ? 1 : -1);
+      let at = Math.min(road.count - 1, s + road.count - 1);
+      // (Not under a roundabout: on its way out from it instead.)
+      const arm = road.gone?.[Math.round(at)] ? road.rbArms.reduce((b, a) => (Math.abs(a.base - at) < Math.abs(b.base - at) ? a : b)) : null;
+      if (arm) at = arm.base + arm.out * 2;
+      this._addMoving(road, at, arm ? arm.out : this.rand() < 0.5 ? 1 : -1);
     }
     this._addParked(quality.parked);
     const motorways = this.motorways;
@@ -519,6 +529,10 @@ export class Traffic {
       if (gap < look) target = Math.min(target, Math.sqrt(2 * 5 * Math.max(0, gap - 2.4)));
       // Keep to the speed limit, and wait at red lights.
       target = Math.min(target, speedLimitAt(car.x, car.z) / 3.6);
+      // Round a roundabout, steadily; coming up to one, slowing, and giving
+      // way to anyone coming round.
+      if (car.road.ring) target = Math.min(target, RING_SPEED, this._rbRound(car));
+      else if (car.road.rbArms) target = Math.min(target, this._rbEntry(car));
       // Slow for the end of a road that runs into another (to turn onto it).
       if (!car.road.closed) {
         const left = (car.dir > 0 ? car.road.count - 1 - car.s : car.s) * ROAD_SAMPLE_STEP;
@@ -595,7 +609,79 @@ export class Traffic {
     return road._joins[atEnd ? 1 : 0];
   }
 
+  // The fastest a car on a roundabout's arm may go: slowing as it comes up
+  // to the ring, and waiting short of it while anyone coming round is near.
+  _rbEntry(car) {
+    let target = Infinity;
+    for (const a of car.road.rbArms) {
+      if (car.dir !== -a.out) continue;
+      const n = car.road.count;
+      const left = this._toBase(car, a);
+      if (left < 0 || left > 60) continue;
+      target = Math.min(target, END_SPEED + left * 0.1);
+      // (Past the line it carries on: those coming round wait for it, _rbRound.)
+      if (left > GIVE_WAY + 25 || left < GIVE_WAY - 2) continue;
+      const ring = a.rb.ring;
+      const m = ring.count;
+      const busy = this.cars.some((o) => {
+        if (!o.moving || o.road !== ring) return false;
+        const before = ((((a.k - o.s) * ring.oneWay) % m) + m) % m;
+        return before * ROAD_SAMPLE_STEP < RING_LOOK || Math.hypot(o.x - a.x, o.z - a.z) < 9;
+      });
+      if (busy) target = Math.min(target, Math.max(0, (left - GIVE_WAY) * 0.6));
+    }
+    return target;
+  }
+
+  // Metres a car on an arm has still to go to the arm's base (negative past it).
+  _toBase(car, a) {
+    const n = car.road.count;
+    let left = (a.base - car.s) * car.dir;
+    if (car.road.closed) left = ((((left + n / 2) % n) + n) % n) - n / 2;
+    return left * ROAD_SAMPLE_STEP;
+  }
+
+  // The fastest a car going round may go: stopping short of an arm where a
+  // car has already crossed the give-way line to come on.
+  _rbRound(car) {
+    const ring = car.road;
+    const m = ring.count;
+    let target = Infinity;
+    for (const a of ring.ring.arms) {
+      const ahead = (((((a.k - car.s) * car.dir) % m) + m) % m) * ROAD_SAMPLE_STEP;
+      if (ahead > 16) continue;
+      const coming = this.cars.some((o) => o.moving && o.road === a.road && o.dir === -a.out && this._toBase(o, a) < GIVE_WAY - 2 && this._toBase(o, a) > -1);
+      if (coming) target = Math.min(target, Math.max(0, (ahead - 7) * 0.6));
+    }
+    return target;
+  }
+
+  // Onto a roundabout's ring at the end of an arm (off again at the arm it
+  // picked), or off it.
+  _roundabout(car) {
+    const road = car.road;
+    const prev = car.prevS ?? car.s;
+    let to = null;
+    if (road.ring) {
+      const ex = car.rbExit ?? (car.rbExit = road.ring.arms[Math.floor(this.rand() * road.ring.arms.length)]);
+      if (passed(road, prev, car.s, ex.k, car.dir)) to = [ex.road, ex.base, ex.out, null];
+    } else {
+      for (const a of road.rbArms ?? []) {
+        if (car.dir !== -a.out || !passed(road, prev, car.s, a.base, car.dir)) continue;
+        const others = a.rb.arms.filter((b) => b !== a);
+        to = [a.rb.ring, a.k, a.rb.ring.oneWay, others[Math.floor(this.rand() * others.length)]];
+        break;
+      }
+    }
+    if (!to) return false;
+    [car.road, car.s, car.dir, car.rbExit] = to;
+    car.prevS = car.s;
+    this._pickLane(car);
+    return true;
+  }
+
   _handleEnds(car) {
+    if (this._roundabout(car)) return;
     const road = car.road;
     const n = road.count;
     // Maybe turn off onto a road that starts or ends at a junction we just passed.

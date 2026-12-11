@@ -177,7 +177,11 @@ export function buildRoad(scene, world, colliders) {
     // --- Gravel shoulders with a skirt that hides any gap underneath ---------
     const sh = shared?.sh ?? new GeometryBuilder();
     const bare = (i) => onMainStreet(...road.points[i % n]) || isBridge(i) || nearPlain(i, 9);
+    // (A roundabout's ring has none on the inside: the island's kerb is there, roundabouts.js.)
+    const rb = road.ring;
+    const innerSide = rb ? Math.sign((rb.x - F[0].c[0]) * F[0].right[0] + (rb.z - F[0].c[2]) * F[0].right[2]) : 0;
     for (let side = -1; side <= 1; side += 2) {
+      if (side === innerSide) continue;
       for (let k = 0; k < segs; k++) {
         if (bare(k) || bare(k + 1) || inTrim(k) || inMouth(k, side)) continue;
         const f0 = F[k % n];
@@ -219,8 +223,8 @@ export function buildRoad(scene, world, colliders) {
           strip(ukYellow, side * (hw - 0.42), 0.1, i, i + 1);
         } else strip(lines, side * (hw - 0.35), 0.15, i, i + 1);
       }
-      if (isUSA) {
-        // Double yellow centre line.
+      if (isUSA && !rb) {
+        // Double yellow centre line. (Round a roundabout, all one way: white dashes.)
         strip(centre, -0.14, 0.11, i, i + 1);
         strip(centre, 0.14, 0.11, i, i + 1);
       } else if (i % 5 < 2) {
@@ -236,7 +240,7 @@ export function buildRoad(scene, world, colliders) {
     for (let side = -1; side <= 1; side += 2) {
       const needs = F.map((f, i) => {
         // (No barrier across the way into a fuel station.)
-        if (isBridge(i) || nearMeet(i, 18) || inTown(f.c[0], f.c[2], 30) || !world.isClear(f.c[0], f.c[2])) return false;
+        if (rb || isBridge(i) || nearMeet(i, 18) || inTown(f.c[0], f.c[2], 30) || !world.isClear(f.c[0], f.c[2])) return false;
         const p = at(f, side * (hw + 9));
         return f.c[1] - world.baseHeight(p[0], p[2]) > 2.5;
       });

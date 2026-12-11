@@ -3,6 +3,7 @@ import { ISLANDS, EXTRA_ROADS, CONNECTORS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRI
 import { halfWidthAt } from "./motorway.js";
 import { buildCurve } from "./network.js";
 import { apronHeight, apronOutline } from "./junctions.js";
+import { ISLAND_R } from "./roundabouts.js";
 
 const CELL = 2; // physics height grid spacing in metres
 const GROUND_STEP = 6; // terrain.js: metres between the drawn ground's points
@@ -397,6 +398,26 @@ export class Island {
             lowDist[idx] = d;
             lowH[idx] = h - 0.04;
           }
+        }
+      }
+    }
+
+    // A roundabout's island (roundabouts.js) counts as road too: the ground
+    // under it is carved to the ring's level, just below its grass.
+    for (const rb of network.roundabouts ?? []) {
+      const gx0 = Math.max(0, Math.floor((rb.x - ISLAND_R - minX) / cell));
+      const gx1 = Math.min(size - 1, Math.ceil((rb.x + ISLAND_R - minX) / cell));
+      const gz0 = Math.max(0, Math.floor((rb.z - ISLAND_R - minZ) / cell));
+      const gz1 = Math.min(size - 1, Math.ceil((rb.z + ISLAND_R - minZ) / cell));
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const z = minZ + gz * cell;
+        for (let gx = gx0; gx <= gx1; gx++) {
+          const x = minX + gx * cell;
+          if (Math.hypot(x - rb.x, z - rb.z) > ISLAND_R) continue;
+          const idx = gz * size + gx;
+          roadDist[idx] = lowDist[idx] = ROAD_HALF_WIDTH - 1;
+          roadH[idx] = lowH[idx] = rb.level(x, z) - 0.04;
+          underFlyover[idx] = 0;
         }
       }
     }

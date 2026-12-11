@@ -6,6 +6,7 @@ import { RACE_TRACKS, ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRI
 const DRAG_END_CLEAR = 8;
 import { motorwayWidths, MOTORWAY_HW } from "./motorway.js";
 import { buildJoins } from "./junctions.js";
+import { planRoundabouts, RING_R } from "./roundabouts.js";
 
 // A motorway crossing a road goes over it on a bridge (a flyover): its
 // surface this far above the road's, which leaves 5.5 m of headroom under
@@ -436,6 +437,10 @@ export class RoadNetwork {
       t.linkRoad = link;
     }
 
+    // Roundabouts in place of some junctions (roundabouts.js): before the
+    // crossings, joins and ground are worked out from the roads.
+    planRoundabouts(this, world, limitGrade);
+
     // Places where two roads cross (e.g. an avenue across a main street).
     // (Not motorways: they cross nothing, or go over or under it.)
     // Samples go in a coarse grid so only nearby pairs are compared.
@@ -452,15 +457,16 @@ export class RoadNetwork {
     this.crossings = [];
     const endsNear = (x, z) => this.junctions.some((jn) => Math.hypot(jn.road.points[jn.end][0] - x, jn.road.points[jn.end][1] - z) < 20);
     for (const A of this.roads) {
-      if (A.motorway) continue;
+      if (A.motorway || A.ring) continue;
       for (let i = 0; i < A.count; i++) {
+        if (A.gone?.[i]) continue;
         const [x, z] = A.points[i];
         const gx = Math.floor(x / CELL);
         const gz = Math.floor(z / CELL);
         for (let dz = -1; dz <= 1; dz++) {
           for (let dx = -1; dx <= 1; dx++) {
             for (const [B, j] of grid.get(key(gx + dx, gz + dz)) ?? []) {
-              if (B.index <= A.index || B.motorway) continue;
+              if (B.index <= A.index || B.motorway || B.ring || B.gone?.[j]) continue;
               const d = Math.hypot(B.points[j][0] - x, B.points[j][1] - z);
               if (d > 2.2 || Math.abs(A.heights[i] - B.heights[j]) > 1.5) continue;
               if (this.crossings.some((c) => Math.hypot(c.x - x, c.z - z) < 30) || endsNear(x, z)) continue;
@@ -474,6 +480,9 @@ export class RoadNetwork {
     this.meetingPoints = [
       ...this.junctions.map((j) => ({ x: j.road.points[j.end][0], z: j.road.points[j.end][1] })),
       ...this.crossings.map((c) => ({ x: c.x, z: c.z })),
+      // (A roundabout: where each arm meets the ring, and the whole ring,
+      // `extra` metres further.)
+      ...this.roundabouts.flatMap((rb) => [{ x: rb.x, z: rb.z, extra: RING_R + ROAD_HALF_WIDTH }, ...rb.arms.map((a) => ({ x: a.x, z: a.z }))]),
     ];
     // Rounded corners where a road ends on another or crosses it
     // (junctions.js). The rest (drag strips, junctions too close together)
@@ -534,7 +543,10 @@ export class RoadNetwork {
   }
 
   isNearMeeting(x, z, r) {
-    return this.meetingPoints.some((m) => Math.abs(m.x - x) < r && Math.abs(m.z - z) < r && Math.hypot(m.x - x, m.z - z) < r);
+    return this.meetingPoints.some((m) => {
+      const R = r + (m.extra ?? 0);
+      return Math.abs(m.x - x) < R && Math.abs(m.z - z) < R && Math.hypot(m.x - x, m.z - z) < R;
+    });
   }
 
   // Near a meeting point without rounded corners (see joins above)?
@@ -589,6 +601,7 @@ export class RoadNetwork {
     let best = null;
     for (const r of this.roads) {
       for (let i = 0; i < r.count; i += 4) {
+        if (r.gone?.[i]) continue; // (under a roundabout: roundabouts.js)
         const d = (r.points[i][0] - x) ** 2 + (r.points[i][1] - z) ** 2;
         if ((!best || d < best.d) && !skip?.(r, i)) best = { road: r, index: i, d };
       }
@@ -599,7 +612,7 @@ export class RoadNetwork {
     for (let k = -4; k <= 4; k++) {
       const i = r.closed ? (best.index + k + r.count) % r.count : clamp(best.index + k, 0, r.count - 1);
       const d = (r.points[i][0] - x) ** 2 + (r.points[i][1] - z) ** 2;
-      if (d < best.d && !skip?.(r, i)) best = { road: r, index: i, d };
+      if (d < best.d && !skip?.(r, i) && !r.gone?.[i]) best = { road: r, index: i, d };
     }
     return { road: best.road, index: best.index, dist: Math.sqrt(best.d) };
   }

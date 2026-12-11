@@ -444,7 +444,7 @@ export function buildGroundCover(scene, world, colliders, quality, trunk) {
       const list = perIsland.get(road.island) ?? [];
       for (let i = 0; i < road.count; i++) {
         const [x, z] = road.points[i];
-        if (!road.bridge[i] && !inTown(x, z, 20)) list.push([road, i]);
+        if (!road.bridge[i] && !road.gone?.[i] && !inTown(x, z, 20)) list.push([road, i]);
       }
       perIsland.set(road.island, list);
     }

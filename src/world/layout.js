@@ -328,6 +328,21 @@ export const STREET_RACES = [
   { id: "track-egypt-3", name: "Desert Circuit · 3 laps", island: "egypt", x: 151.27, z: -2368.53, heading: 1.5609, start: [121.27, -2368.55], via: [[241.58, -2245.07], [44.86, -2196.22], [121.27, -2368.55], [241.58, -2245.07], [44.86, -2196.22], [121.27, -2368.55], [241.58, -2245.07], [44.86, -2196.22]], finish: [159.27, -2368.43], runout: [319.32, -2331.67], length: 2990 },
 ];
 
+// Roundabouts (world/roundabouts.js): where roads meet out in the country,
+// at these points (each where one or two roads end on another), a ring
+// round a grass island. Two in each country, on gentle ground, well clear of
+// towns, fuel stations, speed cameras and the street races.
+export const ROUNDABOUTS = [
+  { x: -392, z: -322 }, // Britain: the main road, a road north and the hill road
+  { x: 283, z: -780 }, // Britain: the road to Egypt, the hill road and the south-east road
+  { x: 2800, z: -518 }, // France: the main road and the avenue
+  { x: 3408, z: 294 }, // France: the north coast road and the road to Belleville
+  { x: 485, z: -3030 }, // Egypt: the main road and the south-east road
+  { x: 630, z: -2534 }, // Egypt: the main road and the east road
+  { x: -2128, z: -141 }, // USA: the main road and the east road
+  { x: -2385, z: -416 }, // USA: the main road and the ridge road
+];
+
 // Your house (world/home.js): the road and the sample along it that its plot
 // stands beside. Found by home.js searchHome and frozen here.
 export const HOME = { road: "britainNorthHills", index: 302 };

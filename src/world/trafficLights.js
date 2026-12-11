@@ -214,7 +214,7 @@ export class TrafficLights {
       const rx = site.x - x;
       const rz = site.z - z;
       const along = rx * fx + rz * fz;
-      if (along < STOP_BACK - 0.5 || along > 75 || Math.abs(rx * fz - rz * fx) > 8) continue;
+      if (along < STOP_BACK - 0.5 || along > 75 || Math.abs(rx * fz - rz * fx) > ROAD_HALF_WIDTH + 3) continue;
       const e = this._entryFor(site, fx, fz);
       if (e && this._mustStop(this.state(site, e.group), along - STOP_BACK, speed)) best = Math.min(best, along - STOP_BACK);
     }

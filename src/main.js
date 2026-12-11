@@ -17,6 +17,7 @@ import { buildTown } from "./world/town.js";
 import { buildLandmarks } from "./world/landmarks.js";
 import { buildNature } from "./world/nature.js";
 import { buildXmas } from "./world/xmas.js";
+import { buildRoundabouts } from "./world/roundabouts.js";
 import { ChristmasElf, elfPortrait } from "./world/elf.js";
 import { buildShops } from "./world/shops.js";
 import { buildGroundCover } from "./world/groundCover.js";
@@ -164,6 +165,7 @@ async function start() {
   setProgress(0.3, "Building roads and bridges…");
   await nextFrame();
   const road = buildRoad(scene, world, colliders);
+  buildRoundabouts(scene, world, colliders);
   const roadworks = new Roadworks(scene, world, colliders);
   setProgress(0.36, "Building the towns…");
   const town = await buildTown(scene, world, colliders);
@@ -626,7 +628,8 @@ async function start() {
     const { road: r, index } = world.network.nearest(vehicle.x, vehicle.z, vehicle.y);
     const spot = (i) => {
       const [x, z] = r.points[i];
-      const [tx, tz] = r.tangents[i];
+      // (Round a roundabout, facing the way it goes: roundabouts.js.)
+      const [tx, tz] = r.tangents[i].map((v) => v * (r.oneWay ?? 1));
       const isl = world.islandAt(x, z);
       const lane = isl && isl.def.drive === "left" ? -LANE_OFFSET : LANE_OFFSET;
       // (On a junction's apron the road's own height is not what is drawn
@@ -645,7 +648,7 @@ async function start() {
     let best = spot(index);
     for (let k = 0; k <= 60; k++) {
       const tries = k ? [index - k, index + k] : [index];
-      const found = tries.filter((i) => (r.closed || (i >= 0 && i < r.count))).map((i) => spot((i + r.count) % r.count)).find(clear);
+      const found = tries.filter((i) => (r.closed || (i >= 0 && i < r.count)) && !r.gone?.[(i + r.count) % r.count]).map((i) => spot((i + r.count) % r.count)).find(clear);
       if (found) {
         best = found;
         break;

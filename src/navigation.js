@@ -65,9 +65,20 @@ export class Navigator {
     };
     for (const r of roads) {
       const o = this.offset[r.index];
-      for (let i = 0; i + 1 < r.count; i++) link(o + i, o + i + 1, ROAD_SAMPLE_STEP);
-      if (r.closed) link(o + r.count - 1, o, ROAD_SAMPLE_STEP);
+      const n = r.count;
+      // (Round a roundabout, one way only; and nothing through its island:
+      // roundabouts.js.)
+      const step = (i) => {
+        const j = (i + 1) % n;
+        if (r.gone?.[i] || r.gone?.[j]) return;
+        if (r.oneWay > 0) this.adj[o + i].push([o + j, ROAD_SAMPLE_STEP]);
+        else if (r.oneWay < 0) this.adj[o + j].push([o + i, ROAD_SAMPLE_STEP]);
+        else link(o + i, o + j, ROAD_SAMPLE_STEP);
+      };
+      for (let i = 0; i + 1 < n; i++) step(i);
+      if (r.closed) step(n - 1);
     }
+    for (const rb of world.network.roundabouts ?? []) for (const a of rb.arms) link(this.offset[a.road.index] + a.base, this.offset[rb.ring.index] + a.k, 1);
     for (const j of world.network.junctions) link(this.offset[j.road.index] + j.end, this.offset[j.other.index] + j.at, 1);
     for (const c of world.network.crossings) link(this.offset[c.a.index] + c.i, this.offset[c.b.index] + c.j, 1);
   }

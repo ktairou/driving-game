@@ -120,11 +120,21 @@ export function buildJoins(network) {
       if (join) joins.push(join);
     }
   }
+  // Each arm of a roundabout ends on its ring (roundabouts.js): from its
+  // base, on the ring's middle line, outwards.
+  for (const rb of network.roundabouts ?? []) {
+    for (const a of rb.arms) {
+      const join = makeJoin({ road: a.road, other: rb.ring, at: a.k, base: a.base, dir: a.out, roundabout: rb });
+      if (join) joins.push(join);
+      else console.warn("A roundabout arm without corners", a.road.id, a.base);
+    }
+  }
   // Two on the same side of a road whose corners would overlap: both stay plain.
   const clash = new Set();
   for (const a of joins) {
     for (const b of joins) {
       if (a === b || a.main !== b.main || a.side !== b.side) continue;
+      if (a.main.ring) continue; // (a roundabout's arms are spaced round it: roundabouts.js)
       const n = a.main.count;
       let d = b.mid - a.mid;
       if (a.main.closed) d = ((d % n) + n * 1.5) % n - n / 2;

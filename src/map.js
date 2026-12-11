@@ -156,12 +156,15 @@ export function renderMapImage(world, parks = []) {
   // Roads: dark edge, light middle.
   const drawRoad = (road, width, colour) => {
     ctx.beginPath();
+    // (Not through a roundabout's island: roundabouts.js.)
     road.points.forEach(([x, z], k) => {
+      if (road.gone?.[k]) return;
       const [px, py] = toPx(x, z);
-      if (k === 0) ctx.moveTo(px, py);
+      if (k === 0 || road.gone?.[k - 1]) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     });
-    if (road.closed) ctx.closePath();
+    if (road.closed && !road.gone) ctx.closePath();
+    else if (road.closed && !road.gone[0] && !road.gone[road.count - 1]) ctx.lineTo(...toPx(...road.points[0]));
     ctx.lineWidth = width;
     ctx.strokeStyle = colour;
     ctx.lineJoin = "round";
