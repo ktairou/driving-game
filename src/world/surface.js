@@ -1,5 +1,6 @@
 import { ROAD_HALF_WIDTH } from "./layout.js";
 import { halfWidthAt } from "./motorway.js";
+import { apronHeight } from "./junctions.js";
 
 // The surface you actually see, for things that rest on it (your car's
 // wheels, you on foot, parked cars). The height grid (islands.js) is finer
@@ -21,8 +22,6 @@ const LIFT = 0.04; // road.js: the road surface sits this far above its centre l
 const SHOULDER = 1.6; // road.js: gravel out to this past the edge...
 const SHOULDER_DROP = 0.075; // ...falling this much
 const STEP = 6; // terrain.js: metres between terrain mesh points
-const TUCK = 0.35; // terrain.js: mesh points near a road are pulled down this far
-const TUCK_NEAR = ROAD_HALF_WIDTH + 1.5;
 const CELL = 16; // road pieces are filed in squares this big
 
 export class Surface {
@@ -34,6 +33,8 @@ export class Surface {
       const n = road.count;
       const segs = road.closed ? n : n - 1;
       for (let i = 0; i < segs; i++) {
+        // (A road's end where it joins another is the junction's apron instead: below.)
+        if (road.trims?.some(([a, b]) => i >= a && i < b)) continue;
         const j = (i + 1) % n;
         const a = road.points[i];
         const b = road.points[j];
@@ -54,6 +55,24 @@ export class Surface {
         }
       }
     }
+    // Junctions' aprons (junctions.js), filed the same way.
+    for (const jn of world.network.joins ?? []) {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let v = 0; v < jn.pos.length; v += 3) {
+        x0 = Math.min(x0, jn.pos[v]);
+        x1 = Math.max(x1, jn.pos[v]);
+        z0 = Math.min(z0, jn.pos[v + 2]);
+        z1 = Math.max(z1, jn.pos[v + 2]);
+      }
+      for (let gz = Math.floor(z0 / CELL); gz <= Math.floor(z1 / CELL); gz++) {
+        for (let gx = Math.floor(x0 / CELL); gx <= Math.floor(x1 / CELL); gx++) {
+          const k = gx * 100003 + gz;
+          let list = this.cells.get(k);
+          if (!list) this.cells.set(k, (list = []));
+          list.push({ apron: jn });
+        }
+      }
+    }
   }
 
   // The road surface under (x, z): { h, core } for the highest road whose
@@ -66,6 +85,11 @@ export class Surface {
     let core = null; // the highest asphalt over the point
     let edge = null; // the highest shoulder
     for (const s of list) {
+      if (s.apron) {
+        const h = apronHeight(s.apron, x, z);
+        if (h !== null && (y === undefined || h <= y + stepUp)) core = core === null ? h : Math.max(core, h);
+        continue;
+      }
       const abx = s.bx - s.ax;
       const abz = s.bz - s.az;
       const len2 = abx * abx + abz * abz || 1e-6;
@@ -96,12 +120,7 @@ export class Surface {
     const j = Math.floor(fz);
     const tx = fx - i;
     const tz = fz - j;
-    const p = (ii, jj) => {
-      const px = island.minX + ii * STEP;
-      const pz = island.minZ + jj * STEP;
-      const h = island.getHeight(px, pz);
-      return island.getRoadDistance(px, pz) < TUCK_NEAR ? h - TUCK : h;
-    };
+    const p = (ii, jj) => island.groundPoint(ii, jj);
     const h00 = p(i, j);
     const h11 = p(i + 1, j + 1);
     // (terrain.js: triangles (i,j)(i+1,j)(i+1,j+1) and (i,j)(i+1,j+1)(i,j+1).)

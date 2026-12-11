@@ -288,10 +288,9 @@ function buildIsland(scene, world, island, material) {
           const x = island.minX + (i0 + i) * STEP;
           const z = island.minZ + (j0 + j) * STEP;
           const d = island.getRoadDistance(x, z);
-          let h = island.getHeight(x, z);
-          if (h > SEA_LEVEL - 1.5) above = true;
-          // Tuck the ground under the road surface so it never pokes through.
-          if (d < ROAD_HALF_WIDTH + 1.5) h -= 0.35;
+          if (island.getHeight(x, z) > SEA_LEVEL - 1.5) above = true;
+          // Tucked under the road surface so it never pokes through (islands.js).
+          const h = island.groundPoint(i0 + i, j0 + j);
           g.addVertex([x, h, z], world.getNormal(x, z, STEP), [x / GRASS_TILE, z / GRASS_TILE]);
           const macro = 0.55 * fbm(island.noiseC, x / 140 + 5.1, z / 140 - 2.3, 3) + 0.45 * fbm(island.noiseC, x / 700 - 7.7, z / 700 + 3.1, 2);
           const forest = forestDensity(x, z);

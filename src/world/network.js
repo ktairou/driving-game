@@ -5,6 +5,7 @@ import { RACE_TRACKS, ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRI
 // tyre wall), so a car following it or put back on it stops clear of it.
 const DRAG_END_CLEAR = 8;
 import { motorwayWidths, MOTORWAY_HW } from "./motorway.js";
+import { buildJoins } from "./junctions.js";
 
 // A motorway crossing a road goes over it on a bridge (a flyover): its
 // surface this far above the road's, which leaves 5.5 m of headroom under
@@ -261,6 +262,7 @@ export class RoadNetwork {
     ];
     for (const c of open) {
       const points = buildCurve(c.points, ROAD_SAMPLE_STEP, false);
+      this._reach(points);
       const deck = BRIDGE_DECK[c.bridgeStyle];
       const base = points.map(([x, z]) => world.baseHeight(x, z));
       const bridge = base.map((b) => b < 1.5);
@@ -473,6 +475,15 @@ export class RoadNetwork {
       ...this.junctions.map((j) => ({ x: j.road.points[j.end][0], z: j.road.points[j.end][1] })),
       ...this.crossings.map((c) => ({ x: c.x, z: c.z })),
     ];
+    // Rounded corners where a road ends on another (junctions.js). The rest
+    // (crossroads, drag strips, junctions too close together) stay plain:
+    // road.js just leaves gaps in the paint and gravel round them.
+    this.joins = buildJoins(this);
+    const joined = new Set(this.joins.map((jn) => jn.junction));
+    this.plainPoints = [
+      ...this.junctions.filter((j) => !joined.has(j)).map((j) => ({ x: j.road.points[j.end][0], z: j.road.points[j.end][1] })),
+      ...this.crossings.map((c) => ({ x: c.x, z: c.z })),
+    ];
   }
 
   // Nearest sample on any road built so far, if one is within 30 m. (The
@@ -488,8 +499,46 @@ export class RoadNetwork {
     return best;
   }
 
+  // Where an open road's far end stops short of the road it joins (that
+  // road curves away from the spot the layout gives), carry it on straight,
+  // in whole samples, to within a metre of that road's middle, so it doesn't
+  // stop in the grass. (Only the far end: the samples before it keep their
+  // numbers.)
+  _reach(points) {
+    const n = points.length;
+    const j = this._snap(points[n - 1]);
+    if (!j || n < 2) return;
+    const [px, pz] = points[n - 1];
+    const l = Math.hypot(px - points[n - 2][0], pz - points[n - 2][1]) || 1;
+    const dx = (px - points[n - 2][0]) / l;
+    const dz = (pz - points[n - 2][1]) / l;
+    const o = j.road;
+    const m = o.count;
+    let lam = null;
+    for (let k = j.at - 30; k < j.at + 30; k++) {
+      if (!o.closed && (k < 0 || k + 1 >= m)) continue;
+      const a = o.points[((k % m) + m) % m];
+      const b = o.points[(((k + 1) % m) + m) % m];
+      const sx = b[0] - a[0];
+      const sz = b[1] - a[1];
+      const den = dx * sz - dz * sx;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((a[0] - px) * sz - (a[1] - pz) * sx) / den;
+      const u = ((a[0] - px) * dz - (a[1] - pz) * dx) / den;
+      if (u >= 0 && u <= 1 && (lam === null || Math.abs(t) < Math.abs(lam))) lam = t;
+    }
+    if (lam === null || lam < 1 || lam > 30) return;
+    const k = Math.round(lam / ROAD_SAMPLE_STEP);
+    for (let i = 1; i <= k; i++) points.push([px + dx * i * ROAD_SAMPLE_STEP, pz + dz * i * ROAD_SAMPLE_STEP]);
+  }
+
   isNearMeeting(x, z, r) {
     return this.meetingPoints.some((m) => Math.abs(m.x - x) < r && Math.abs(m.z - z) < r && Math.hypot(m.x - x, m.z - z) < r);
+  }
+
+  // Near a meeting point without rounded corners (see joins above)?
+  isNearPlain(x, z, r) {
+    return this.plainPoints.some((m) => Math.abs(m.x - x) < r && Math.abs(m.z - z) < r && Math.hypot(m.x - x, m.z - z) < r);
   }
 
   _add(r) {

@@ -2,8 +2,11 @@ import { createNoise2D, fbm, smoothstep, lerp, clamp } from "../noise.js";
 import { ISLANDS, EXTRA_ROADS, CONNECTORS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, ROAD_HALF_WIDTH } from "./layout.js";
 import { halfWidthAt } from "./motorway.js";
 import { buildCurve } from "./network.js";
+import { apronHeight, apronOutline } from "./junctions.js";
 
 const CELL = 2; // physics height grid spacing in metres
+const GROUND_STEP = 6; // terrain.js: metres between the drawn ground's points
+const CAP_REACH = 8.5; // a ground point's triangles reach this far from it (6 m squares, cut corner to corner)
 const ROAD_BLEND = 34; // width of the cut / fill slope beside the road
 const SEA_FLOOR = -24;
 
@@ -296,6 +299,8 @@ export class Island {
       const segs = closed ? n : n - 1;
       for (let i = 0; i < segs; i++) {
         const j = (i + 1) % n;
+        // (A road's end where it joins another is the junction's apron instead: below.)
+        if (road.trims?.some(([a, b]) => i >= a && i < b)) continue;
         // Over water it is a bridge: it counts for distance (so trees keep
         // clear) but doesn't carve the ground.
         const deck = bridge[i] && bridge[j];
@@ -340,6 +345,63 @@ export class Island {
       }
     }
 
+    // Junctions' aprons (junctions.js) count as road too, at their own
+    // heights, so the ground is carved to their rounded corners: a point
+    // inside one as if a metre inside a road's edge, one outside as far
+    // from a road's edge as it is from the apron.
+    const MARGIN = 12;
+    for (const jn of network.joins ?? []) {
+      const ring = apronOutline(jn);
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const [px, pz] of ring) {
+        x0 = Math.min(x0, px);
+        x1 = Math.max(x1, px);
+        z0 = Math.min(z0, pz);
+        z1 = Math.max(z1, pz);
+      }
+      if (x1 + MARGIN < minX || x0 - MARGIN > maxX || z1 + MARGIN < minZ || z0 - MARGIN > maxZ) continue;
+      const gx0 = Math.max(0, Math.floor((x0 - MARGIN - minX) / cell));
+      const gx1 = Math.min(size - 1, Math.ceil((x1 + MARGIN - minX) / cell));
+      const gz0 = Math.max(0, Math.floor((z0 - MARGIN - minZ) / cell));
+      const gz1 = Math.min(size - 1, Math.ceil((z1 + MARGIN - minZ) / cell));
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const z = minZ + gz * cell;
+        for (let gx = gx0; gx <= gx1; gx++) {
+          const x = minX + gx * cell;
+          const idx = gz * size + gx;
+          let d;
+          let h = apronHeight(jn, x, z);
+          if (h !== null) d = ROAD_HALF_WIDTH - 1;
+          else {
+            // (The nearest point of its outline.)
+            let best = Infinity;
+            for (let i = 0; i < ring.length; i++) {
+              const a = ring[i];
+              const b = ring[(i + 1) % ring.length];
+              const abx = b[0] - a[0];
+              const abz = b[1] - a[1];
+              const t = clamp(((x - a[0]) * abx + (z - a[1]) * abz) / (abx * abx + abz * abz || 1e-6), 0, 1);
+              const e = Math.hypot(x - a[0] - abx * t, z - a[1] - abz * t);
+              if (e < best) {
+                best = e;
+                h = a[2] + (b[2] - a[2]) * t;
+              }
+            }
+            d = ROAD_HALF_WIDTH + best;
+          }
+          if (d < roadDist[idx]) {
+            roadDist[idx] = d;
+            roadH[idx] = h - 0.04;
+            underFlyover[idx] = 0;
+          }
+          if (d < lowDist[idx]) {
+            lowDist[idx] = d;
+            lowH[idx] = h - 0.04;
+          }
+        }
+      }
+    }
+
     for (let gz = 0; gz < size; gz++) {
       const z = minZ + gz * cell;
       for (let gx = 0; gx < size; gx++) {
@@ -354,6 +416,53 @@ export class Island {
     }
     this.heights = heights;
     this.roadDist = roadDist;
+
+    // The drawn ground (terrain.js) has a point only every 6 m, too few to
+    // follow a junction's curved edges: between a point under the road and
+    // one up a bank it would rise over the edge. So round each junction,
+    // every ground point whose triangles could reach its apron is kept below
+    // the lowest edge near it (terrain.js and surface.js both apply it).
+    // (Where a road beside is higher, its gravel edge goes deeper to meet
+    // the ground: road.js.)
+    this.groundCaps = new Map();
+    for (const jn of network.joins ?? []) {
+      const ring = apronOutline(jn);
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const [px, pz] of ring) {
+        x0 = Math.min(x0, px);
+        x1 = Math.max(x1, px);
+        z0 = Math.min(z0, pz);
+        z1 = Math.max(z1, pz);
+      }
+      const i0 = Math.floor((x0 - CAP_REACH - minX) / GROUND_STEP);
+      const i1 = Math.ceil((x1 + CAP_REACH - minX) / GROUND_STEP);
+      const j0 = Math.floor((z0 - CAP_REACH - minZ) / GROUND_STEP);
+      const j1 = Math.ceil((z1 + CAP_REACH - minZ) / GROUND_STEP);
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const px = minX + i * GROUND_STEP;
+          const pz = minZ + j * GROUND_STEP;
+          let low = Infinity;
+          for (const [rx, rz, ry] of ring) if (Math.abs(rx - px) < CAP_REACH && Math.abs(rz - pz) < CAP_REACH && ry < low) low = ry;
+          if (low === Infinity) continue;
+          const key = i * 100003 + j;
+          const cap = low - 0.2;
+          if (!(this.groundCaps.get(key) <= cap)) this.groundCaps.set(key, cap);
+        }
+      }
+    }
+  }
+
+  // A drawn ground point's height (terrain.js: lattice point i, j, 6 m
+  // apart): the grid's, tucked under a road it is near, and kept below a
+  // junction's edges.
+  groundPoint(i, j) {
+    const x = this.minX + i * GROUND_STEP;
+    const z = this.minZ + j * GROUND_STEP;
+    let h = this.getHeight(x, z);
+    if (this.getRoadDistance(x, z) < ROAD_HALF_WIDTH + 1.5) h -= 0.35;
+    const cap = this.groundCaps?.get(i * 100003 + j);
+    return cap === undefined ? h : Math.min(h, cap);
   }
 
   _index(x, z) {

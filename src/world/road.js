@@ -1,4 +1,5 @@
 import { MeshBuilder, Mesh, Vector3, DynamicTexture, Color3 } from "@babylonjs/core";
+import { lerp } from "../noise.js";
 import { GeometryBuilder, normalize, cross } from "../geom.js";
 import { surfaceMaterial, plainMaterial, rgb, cleanTarmac, cloneMaterial } from "./materials.js";
 import { LOOK } from "../look.js";
@@ -7,6 +8,7 @@ import { widthShare } from "./motorway.js";
 import { SEA_FLOOR } from "./islands.js";
 import { buildTowerBridge } from "./towerBridge.js";
 import { isParkingKerb } from "./parking.js";
+import { apronHeight } from "./junctions.js";
 
 const LIFT = 0.04; // road surface sits this far above the height grid
 const SIGN_FONT = "Segoe UI, Helvetica, Arial, sans-serif";
@@ -154,30 +156,39 @@ export function buildRoad(scene, world, colliders) {
       surf.addVertex(at(f, -hw), f.n, [0, v]);
       surf.addVertex(at(f, hw), f.n, [(2 * hw) / ASPHALT_TILE, v]);
     }
+    // Where a road ends on another, its last stretch is the junction's
+    // apron instead (junctions.js), and the road it joins has no edge of its
+    // own across the mouth.
+    const { inTrim, inMouth, nearMouth } = joinGaps(road);
     for (let i = 0; i < segs; i++) {
+      if (inTrim(i)) continue;
       const a = base + i * 2;
       surf.addTriangle(a, a + 1, a + 3, F[i].n);
       surf.addTriangle(a, a + 3, a + 2, F[i].n);
     }
     if (!shared) keep(surf.toMesh(`road_${road.id}`, scene), closed ? asphalt : asphaltTop);
 
-    // Leave gaps in paint, gravel and barriers wherever another road joins or crosses.
+    // Leave gaps in paint and gravel round crossroads and other plain
+    // meetings, and in barriers wherever another road joins or crosses.
     const nearMeet = (i, r) => world.network.isNearMeeting(road.points[i % n][0], road.points[i % n][1], r);
+    const nearPlain = (i, r) => world.network.isNearPlain(road.points[i % n][0], road.points[i % n][1], r);
     const isBridge = (i) => road.bridge[i % n];
 
     // --- Gravel shoulders with a skirt that hides any gap underneath ---------
     const sh = shared?.sh ?? new GeometryBuilder();
+    const bare = (i) => onMainStreet(...road.points[i % n]) || isBridge(i) || nearPlain(i, 9);
     for (let side = -1; side <= 1; side += 2) {
-      for (const [r0, r1] of runs(n, closed, (i) => !onMainStreet(...road.points[i]) && !isBridge(i) && !nearMeet(i, 9))) {
-        for (let k = r0; k < r1 && (closed || k + 1 < n); k++) {
-          const f0 = F[k % n];
-          const f1 = F[(k + 1) % n];
-          const v0 = f0.along / 4;
-          const v1 = v0 + ROAD_SAMPLE_STEP / 4;
-          const out = normalize([f0.right[0] * side, 0.2, f0.right[2] * side]);
-          sh.addQuad(at(f0, side * hw, -0.005), at(f1, side * hw, -0.005), at(f1, side * (hw + 1.6), -0.08), at(f0, side * (hw + 1.6), -0.08), f0.n, [0, v0], [0, v1], [0.4, v1], [0.4, v0]);
-          sh.addQuad(at(f0, side * (hw + 1.6), -0.08), at(f1, side * (hw + 1.6), -0.08), at(f1, side * (hw + 1.75), -0.9), at(f0, side * (hw + 1.75), -0.9), out, [0.4, v0], [0.4, v1], [0.6, v1], [0.6, v0]);
-        }
+      for (let k = 0; k < segs; k++) {
+        if (bare(k) || bare(k + 1) || inTrim(k) || inMouth(k, side)) continue;
+        const f0 = F[k % n];
+        const f1 = F[(k + 1) % n];
+        const v0 = f0.along / 4;
+        const v1 = v0 + ROAD_SAMPLE_STEP / 4;
+        const out = normalize([f0.right[0] * side, 0.2, f0.right[2] * side]);
+        // (Deeper by a junction, where the ground is kept low: islands.js.)
+        const deep = nearMouth(k, side) ? -3 : -0.9;
+        sh.addQuad(at(f0, side * hw, -0.005), at(f1, side * hw, -0.005), at(f1, side * (hw + 1.6), -0.08), at(f0, side * (hw + 1.6), -0.08), f0.n, [0, v0], [0, v1], [0.4, v1], [0.4, v0]);
+        sh.addQuad(at(f0, side * (hw + 1.6), -0.08), at(f1, side * (hw + 1.6), -0.08), at(f1, side * (hw + 1.75), deep), at(f0, side * (hw + 1.75), deep), out, [0.4, v0], [0.4, v1], [0.6, v1], [0.6, v0]);
       }
     }
     if (sh.vertexCount && !shared) keep(sh.toMesh(`shoulders_${road.id}`, scene), gravel);
@@ -192,8 +203,9 @@ export function buildRoad(scene, world, colliders) {
     };
     const isUK = road.island === "britain";
     for (let i = 0; i < segs; i++) {
-      if (nearMeet(i, 8) || nearMeet(i + 1, 8)) continue;
+      if (nearPlain(i, 8) || nearPlain(i + 1, 8) || inTrim(i)) continue;
       for (const side of [-1, 1]) {
+        if (inMouth(i, side)) continue;
         // In Britain's towns: double yellow lines by the kerb, except where
         // cars may park (parking.js), which has no line at all. Elsewhere a
         // white line along the edge.
@@ -323,6 +335,7 @@ export function buildRoad(scene, world, colliders) {
     // near them: main.js adds and drops them.)
     if (tower) nearCasters.push(...buildTowerBridge(scene, world, road, F, keep, colliders, { concrete }));
   }
+  drawJoins(scene, world, { asphaltTop, gravel, white, yellow }, keep);
   if (ukYellow.vertexCount) keep(ukYellow.toMesh("ukYellowLines", scene), yellowUK);
   for (const [island, b] of merged) {
     keep(b.surf.toMesh(`countryRoads_${island}`, scene), asphaltTop);
@@ -333,6 +346,152 @@ export function buildRoad(scene, world, colliders) {
   }
 
   return { meshes, casters, nearCasters };
+}
+
+// Which of a road's segments are left to a junction's apron (its end, where
+// it joins another), and which lie across the mouth of a road joining it, on
+// which side (junctions.js).
+function joinGaps(road) {
+  const n = road.count;
+  const trims = road.trims ?? [];
+  const mouths = road.mouths ?? [];
+  const within = (i, k0, k1) => (road.closed ? (((i - k0) % n) + n) % n < k1 - k0 : i >= k0 && i < k1);
+  return {
+    inTrim: (i) => trims.some(([a, b]) => i >= a && i < b),
+    inMouth: (i, side) => mouths.some((m) => m.side === side && within(i, m.k0, m.k1)),
+    nearMouth: (i, side) => mouths.some((m) => m.side === side && within(i, m.k0 - 10, m.k1 + 10)),
+  };
+}
+
+// Every junction's apron, with its rounded corners (junctions.js); in the
+// country also its gravel edge round the curves, the edge lines following
+// them, the joining road's middle line up to a give-way line across its
+// way in. (Towns have kerbs and pavements there instead: town.js.) One
+// mesh per material for them all.
+function drawJoins(scene, world, mats, keep) {
+  const joins = world.network.joins ?? [];
+  if (!joins.length) return;
+  const surf = new GeometryBuilder();
+  const sh = new GeometryBuilder();
+  const white = new GeometryBuilder();
+  const yellow = new GeometryBuilder();
+  for (const jn of joins) {
+    const base = surf.vertexCount;
+    const { pos, nrm, uv } = jn;
+    for (let v = 0; v < pos.length / 3; v++) surf.addVertex([pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]], [nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]], [uv[v * 2] / ASPHALT_TILE, uv[v * 2 + 1] / ASPHALT_TILE]);
+    for (let t = 0; t < jn.tris.length; t += 3) surf.addTriangle(base + jn.tris[t], base + jn.tris[t + 1], base + jn.tris[t + 2], [0, 1, 0]);
+    if (jn.town) continue;
+    const onTop = (x, z, fallback) => (apronHeight(jn, x, z) ?? fallback) + 0.005;
+    for (const sd of jn.sides) {
+      const P = sd.pts;
+      const off = (p, d, dy) => [p.x + p.n[0] * d, p.y + dy, p.z + p.n[1] * d];
+      const lineAt = (p, d) => {
+        const q = off(p, d, 0);
+        q[1] = onTop(q[0], q[2], p.y);
+        return q;
+      };
+      let run = 0;
+      for (let i = 0; i + 1 < P.length; i++) {
+        const a = P[i];
+        const b = P[i + 1];
+        const v0 = run / 4;
+        run += Math.hypot(b.x - a.x, b.z - a.z);
+        const v1 = run / 4;
+        sh.addQuad(off(a, 0, -0.005), off(b, 0, -0.005), off(b, 1.6, -0.08), off(a, 1.6, -0.08), [0, 1, 0], [0, v0], [0, v1], [0.4, v1], [0.4, v0]);
+        sh.addQuad(off(a, 1.6, -0.08), off(b, 1.6, -0.08), off(b, 1.75, -3), off(a, 1.75, -3), normalize([a.n[0], 0.2, a.n[1]]), [0.4, v0], [0.4, v1], [0.6, v1], [0.6, v0]);
+        white.addQuad(lineAt(a, -0.275), lineAt(b, -0.275), lineAt(b, -0.425), lineAt(a, -0.425), [0, 1, 0], [0, 0], [0, 1], [1, 1], [1, 0]);
+      }
+    }
+    giveWay(jn, white, yellow, onTop);
+  }
+  keep(surf.toMesh("junctionAprons", scene), mats.asphaltTop);
+  if (sh.vertexCount) keep(sh.toMesh("junctionShoulders", scene), mats.gravel);
+  if (white.vertexCount) keep(white.toMesh("junctionLines", scene), mats.white);
+  if (yellow.vertexCount) keep(yellow.toMesh("junctionYellow", scene), mats.yellow);
+}
+
+// Across the way in, at the edge of the road joined: Britain's two broken
+// lines, a stop line in the USA, a broken line in France and Egypt. And the
+// joining road's middle line, on up to it.
+function giveWay(jn, white, yellow, onTop) {
+  const A = jn.frame;
+  const sig = jn.side;
+  const S = jn.road;
+  const STEP = ROAD_SAMPLE_STEP;
+  // The joining road's middle, in the joined road's frame (o: out from it).
+  const mids = [];
+  let u = jn.junction.at;
+  for (let m = 0; m <= jn.mCut; m++) {
+    const c = jn.centre(m);
+    const l = A.local(c[0], c[1], u, m ? 12 : 40);
+    u = l.u;
+    mids.push({ s: l.u * STEP, o: l.o * sig });
+  }
+  const style = jn.island === "britain" ? "uk" : jn.island === "usa" ? "usa" : "dash";
+  const bands = style === "uk" ? [[0.3, 0.5], [0.8, 1.0]] : style === "usa" ? [[0.9, 1.35]] : [[0.3, 0.8]];
+  const sAt = (o) => {
+    for (let i = 0; i + 1 < mids.length; i++) {
+      const a = mids[i];
+      const b = mids[i + 1];
+      if ((a.o - o) * (b.o - o) <= 0) return a.s + ((b.s - a.s) * (o - a.o)) / (b.o - a.o || 1);
+    }
+    return null;
+  };
+  // Which way along the road joined the lane coming in lies from the middle.
+  const t = S.tangents[jn.idx(4)];
+  const toward = jn.end === 0 ? [-t[0], -t[1]] : t;
+  const lane = S.drive === "left" ? -2.5 : 2.5;
+  const c4 = jn.centre(4);
+  const way = Math.sign(A.local(c4[0] + toward[1] * lane, c4[1] - toward[0] * lane, mids[4].s / STEP, 12).u - mids[4].s / STEP);
+  const F = jn.fits[way < 0 ? 0 : 1];
+  const quad = (s0, s1, o0, o1) => {
+    const P = [[s0, o0], [s1, o0], [s1, o1], [s0, o1]].map(([s, o]) => {
+      const [x, z] = A.world(s / STEP, o);
+      return [x, onTop(x, z, A.at(s / STEP).h + 0.04) + 0.003, z];
+    });
+    white.addQuad(P[0], P[1], P[2], P[3], [0, 1, 0], [0, 0], [1, 0], [1, 1], [0, 1]);
+  };
+  for (const [d0, d1] of bands) {
+    const om = sig * (jn.hwM + (d0 + d1) / 2);
+    const sc = sAt(jn.hwM + (d0 + d1) / 2);
+    if (sc === null || !way) continue;
+    const se = F.C[0] + (F.d[0] * (om - F.C[1])) / F.d[1];
+    const from = sc + way * 0.15;
+    const len = (se - from) * way - 0.3;
+    const [on, gap] = style === "uk" ? [0.6, 0.3] : style === "usa" ? [len, 0] : [0.5, 0.4];
+    for (let a = 0; a < len - 0.05; a += on + gap) {
+      const b = Math.min(len, a + on);
+      quad(from + way * a, from + way * b, sig * (jn.hwM + d0), sig * (jn.hwM + d1));
+    }
+  }
+  // The middle line, from where the road now stops on to the give-way line.
+  const stop = jn.hwM + bands[bands.length - 1][1] + 0.6;
+  const strip = (g, p, q, r, off, w) => {
+    const pts = [[p, off - w / 2], [q, off - w / 2], [q, off + w / 2], [p, off + w / 2]].map(([c, o]) => {
+      const x = c[0] + r[0] * o;
+      const z = c[1] + r[1] * o;
+      return [x, onTop(x, z, c[2]), z];
+    });
+    g.addQuad(pts[0], pts[1], pts[2], pts[3], [0, 1, 0], [0, 0], [0, 1], [1, 1], [1, 0]);
+  };
+  for (let m = jn.mCut; m > 0; m--) {
+    const a = mids[m];
+    const b = mids[m - 1];
+    if (a.o <= stop) break;
+    const f = b.o < stop ? (a.o - stop) / (a.o - b.o) : 1;
+    const ca = jn.centre(m);
+    const cb = jn.centre(m - 1);
+    const ha = S.heights[jn.idx(m)] + 0.04;
+    const p = [ca[0], ca[1], ha];
+    const q = [lerp(ca[0], cb[0], f), lerp(ca[1], cb[1], f), ha];
+    const ts = S.tangents[jn.idx(m)];
+    const r = [ts[1], -ts[0]];
+    const i = Math.min(jn.idx(m), jn.idx(m - 1));
+    if (style === "usa") {
+      strip(yellow, p, q, r, -0.14, 0.11);
+      strip(yellow, p, q, r, 0.14, 0.11);
+    } else if (i % 5 < 2) strip(white, p, q, r, 0, 0.14);
+  }
 }
 
 // A motorway (motorway.js): its own width at every sample, three lanes each
@@ -346,7 +505,8 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
   const hw = (i) => road.hws[Math.min(n - 1, i)];
   const share = (i) => widthShare(road, i);
   const isBridge = (i) => road.bridge[Math.min(n - 1, i)];
-  const nearMeet = (i, r) => world.network.isNearMeeting(road.points[Math.min(n - 1, i)][0], road.points[Math.min(n - 1, i)][1], r);
+  const nearPlain = (i, r) => world.network.isNearPlain(road.points[Math.min(n - 1, i)][0], road.points[Math.min(n - 1, i)][1], r);
+  const { inTrim } = joinGaps(road);
   // A flat strip on the road between offsets a(i) and b(i) (from the middle, + is right).
   const paint = (g, a, b, i) => {
     const f0 = F[i];
@@ -397,6 +557,7 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
       surf.addVertex(at(f, hw(i)), f.n, [(2 * hw(i)) / ASPHALT_TILE, v]);
     }
     for (let k = 0; k < c1 - c0; k++) {
+      if (inTrim(c0 + k)) continue;
       const a = base + k * 2;
       surf.addTriangle(a, a + 1, a + 3, F[c0 + k].n);
       surf.addTriangle(a, a + 3, a + 2, F[c0 + k].n);
@@ -405,7 +566,7 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
       const s = share(i);
       const bridge = isBridge(i) || isBridge(i + 1);
       // Gravel verges on land, sloping off into a skirt that hides any gap.
-      if (!bridge && !nearMeet(i, 9)) {
+      if (!bridge && !nearPlain(i, 9) && !inTrim(i)) {
         for (const side of [-1, 1]) {
           const f0 = F[i];
           const f1 = F[i + 1];
@@ -420,7 +581,7 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
       // lines either side of the central reserve, dashes between the lanes;
       // where it narrows, just the edges and a solid line down the middle,
       // and an ordinary dashed middle line where it's as narrow as an ordinary road.
-      if (!nearMeet(i, 8) && !nearMeet(i + 1, 8)) {
+      if (!nearPlain(i, 8) && !nearPlain(i + 1, 8) && !inTrim(i)) {
         for (const side of [-1, 1]) line(lines, (k) => side * (hw(k) - shoulder * share(k) - 0.35 * (1 - share(k))), 0.2, i);
         if (s > 0.98) {
           for (const side of [-1, 1]) {
