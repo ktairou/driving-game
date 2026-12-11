@@ -1114,7 +1114,10 @@ export class Cabin {
     const rev = electric ? Math.round(clamp(v.throttle, 0, 1) * 50) * 2 : Math.round(v.rpm / 50) * 50;
     const fuel = Math.round(f.level * 100);
     const gear = v.forwardSpeed < -0.3 ? 0 : electric ? 1 : v.gear;
-    const warn = (f.level <= 0.2 ? 1 : 0) | (this.damage.damage > 0.4 ? 2 : 0) | (lights ? 4 : 0);
+    // (The indicators' green arrows: 8 left, 16 right, while they flash on.)
+    const ind = this.indicators;
+    const arrow = ind?.side && ind.lit ? (ind.side === "left" ? 8 : 16) : 0;
+    const warn = (f.level <= 0.2 ? 1 : 0) | (this.damage.damage > 0.4 ? 2 : 0) | (lights ? 4 : 0) | arrow;
     const top = this._dialTop(mph);
     const d = this.shownDials;
     const kind = this.style.dials;
@@ -1200,6 +1203,12 @@ export class Cabin {
     else if (kind === "digital") this._dialsDigital(c, mph, electric);
     else if (kind === "classic") this._dialsClassic(c, electric, top);
     else this._dialsRound(c, electric, top);
+    // The indicator arrows, either side of the warning lights (or in the
+    // top corners where those are elsewhere), dark until they flash.
+    const [lx, rx, y] = ARROWS[kind] ?? ARROWS.round;
+    const off = kind === "digital" ? "#141c26" : "#1a1f25";
+    icon(c, lx, y, "left", this.shownDials.warn & 8 ? "#3ddc84" : off);
+    icon(c, rx, y, "right", this.shownDials.warn & 16 ? "#3ddc84" : off);
     this.cluster.update();
   }
 
@@ -1650,11 +1659,27 @@ function classicDial(c, cx, cy, r, max, major, minor, label, red, caption) {
 }
 
 // Small warning symbols, about 20 px across.
+// Where each kind of dials has its indicator arrows: [left x, right x, y].
+const ARROWS = { round: [204, 308, 46], sport: [40, 472, 34], digital: [252, 372, 34], classic: [40, 472, 34] };
+
 function icon(c, x, y, kind, colour) {
   c.fillStyle = colour;
   c.strokeStyle = colour;
   c.lineWidth = 2;
-  if (kind === "fuel") {
+  if (kind === "left" || kind === "right") {
+    // A fat arrow: a head and a short tail.
+    const s = kind === "left" ? -1 : 1;
+    c.beginPath();
+    c.moveTo(x + s * 13, y);
+    c.lineTo(x + s * 1, y - 11);
+    c.lineTo(x + s * 1, y - 5);
+    c.lineTo(x - s * 12, y - 5);
+    c.lineTo(x - s * 12, y + 5);
+    c.lineTo(x + s * 1, y + 5);
+    c.lineTo(x + s * 1, y + 11);
+    c.closePath();
+    c.fill();
+  } else if (kind === "fuel") {
     c.fillRect(x - 7, y - 8, 9, 16);
     c.beginPath();
     c.moveTo(x + 2, y - 4);

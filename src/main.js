@@ -512,6 +512,7 @@ async function start() {
   const minimap = new MiniMap($("minimap"), mapImage);
   // The cockpit seen from the driver's seat (dials, wheel, map screen...).
   const cabin = new Cabin(scene, { vehicle, fuel, damage, daynight, settings, minimap });
+  cabin.indicators = indicators; // (for the arrows on its dials)
   cabin.setCar(car, carEntry);
   // Reversing: the rear camera and the parking sensors.
   const parking = new ParkingAid(scene, { engine, vehicle, colliders, audio, camera: chase.camera, settings });
