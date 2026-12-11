@@ -237,6 +237,8 @@ export class Traffic {
     this._pickLane(car);
     this._place(car, 0);
     car.lane = car.laneTarget;
+    // (No faster than the limit where it's put: through road works, say.)
+    car.speed = Math.min(car.speed, speedLimitAt(car.x, car.z) / 3.6);
   }
 
   _colour() {
@@ -529,6 +531,25 @@ export class Traffic {
       if (gap < look) target = Math.min(target, Math.sqrt(2 * 5 * Math.max(0, gap - 2.4)));
       // Keep to the speed limit, and wait at red lights.
       target = Math.min(target, speedLimitAt(car.x, car.z) / 3.6);
+      // (And a lower one coming up, road works say, slowed for in time:
+      // looked for in the lane it's in, as far ahead as a motorway car
+      // needs to get down to a works limit.)
+      {
+        const rd = car.road;
+        const n = rd.count;
+        const k0 = Math.max(0, Math.min(n - 1, Math.round(car.s)));
+        const [px, pz] = rd.points[k0];
+        const [qx, qz] = rd.tangents[k0];
+        const lat = (car.x - px) * qz - (car.z - pz) * qx; // how far right of the middle line
+        for (let d = 20; d <= (car.motorway ? 240 : 120); d += 20) {
+          let i = Math.round(car.s + (car.dir * d) / ROAD_SAMPLE_STEP);
+          if (rd.closed) i = ((i % n) + n) % n;
+          else if (i < 0 || i >= n) break;
+          const [tx, tz] = rd.tangents[i];
+          const lim = speedLimitAt(rd.points[i][0] + tz * lat, rd.points[i][1] - tx * lat) / 3.6;
+          if (lim < target) target = Math.min(target, Math.sqrt(lim * lim + 2 * 2.5 * d));
+        }
+      }
       // Round a roundabout, steadily; coming up to one, slowing, and giving
       // way to anyone coming round.
       if (car.road.ring) target = Math.min(target, RING_SPEED, this._rbRound(car));

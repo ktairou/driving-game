@@ -27,7 +27,8 @@ import { buildGroundCover } from "./world/groundCover.js";
 import { updateWind } from "./world/wind.js";
 import { buildParks } from "./world/parks.js";
 import { buildFlags, flagPicture } from "./world/flags.js";
-import { SPAWN, LANE_OFFSET } from "./world/layout.js";
+import { SPAWN, LANE_OFFSET, ROAD_SAMPLE_STEP } from "./world/layout.js";
+import { halfWidthAt } from "./world/motorway.js";
 import { loadCar, loadCarLod, loadVehicle, loadVehicleLod } from "./car/carModel.js";
 import { Vehicle } from "./car/vehicle.js";
 import { CarDamage } from "./car/damage.js";
@@ -1468,6 +1469,81 @@ async function start() {
   };
 
   let hornTimer = 0;
+  // Your car keeps to the speed limit (as the speedo's sign shows it, so in
+  // mph too), slowing in good time for a lower one ahead: as fast as it
+  // could still get down to it, braking gently, looking 150 m along the way
+  // you're facing. Free on a drag strip (no limit there), in a race (the
+  // caller), and on the run up to a speed trap.
+  const LIMIT_LOOK = 150;
+  const LIMIT_EASE = 2.5; // m/s², slowing for a lower limit ahead
+  const TRAP_RUN = 400; // metres round a speed trap where you're free, to see how fast you can go
+  const limitMs = (x, z) => {
+    let kmh = speedLimitAt(x, z);
+    if (!Number.isFinite(kmh)) return Infinity;
+    if (settings.units === "mph") kmh = Math.min(kmh, (Math.round((kmh * 0.621371) / 5) * 5) / 0.621371);
+    return kmh / 3.6 - 0.1; // (a hair under, so the speedo never rounds up past it)
+  };
+  let capRoad = null; // the road you're on, for looking ahead along it
+  const speedCapAt = () => {
+    const { x, z } = vehicle;
+    const here = limitMs(x, z);
+    if (!Number.isFinite(here)) return Infinity; // (on a drag strip, run-off and all)
+    const fx = Math.sin(vehicle.heading);
+    const fz = Math.cos(vehicle.heading);
+    let cap = here;
+    // By a speed trap you're free, but only where the limit is the open
+    // road's (never in a town or through road works), and no faster than
+    // you can slow back down to it by the time you're out of the trap's
+    // circle, the way you're going.
+    if (speedLimitAt(x, z) >= 140) {
+      for (const t of traps) {
+        const rx = x - t.x;
+        const rz = z - t.z;
+        const c = rx * rx + rz * rz - TRAP_RUN * TRAP_RUN;
+        if (c >= 0) continue;
+        const b = rx * fx + rz * fz;
+        const out = -b + Math.sqrt(b * b - c);
+        cap = Math.max(cap, Math.sqrt(here * here + 2 * LIMIT_EASE * out));
+      }
+    }
+    // A lower limit ahead (looking as far as it takes to slow down for it):
+    // along the road you're on, round its bends, the way you're facing (off
+    // a road, or past its end, straight on).
+    const look = Math.max(LIMIT_LOOK, (vehicle.speed * vehicle.speed) / (2 * LIMIT_EASE) + 30);
+    if (!capRoad || Math.hypot(x - capRoad.x, z - capRoad.z) > 8) {
+      const nr = world.network.nearest(x, z, vehicle.y);
+      capRoad = { x, z, road: nr && nr.dist < halfWidthAt(nr.road, nr.index) + 3 ? nr.road : null, index: nr?.index ?? 0 };
+    }
+    const rd = capRoad.road;
+    let at = null;
+    if (rd) {
+      // (The sample nearest you, near where it was.)
+      let k = capRoad.index;
+      for (let step = 0; step < 40; step++) {
+        const here2 = (rd.points[k][0] - x) ** 2 + (rd.points[k][1] - z) ** 2;
+        const up = k + 1 < rd.count ? (rd.points[k + 1][0] - x) ** 2 + (rd.points[k + 1][1] - z) ** 2 : Infinity;
+        const down = k > 0 ? (rd.points[k - 1][0] - x) ** 2 + (rd.points[k - 1][1] - z) ** 2 : Infinity;
+        if (up < here2) k++;
+        else if (down < here2) k--;
+        else break;
+      }
+      capRoad.index = k;
+      const dir = rd.tangents[k][0] * fx + rd.tangents[k][1] * fz >= 0 ? 1 : -1;
+      at = (d) => {
+        let i = k + Math.round((dir * d) / ROAD_SAMPLE_STEP);
+        if (rd.closed) i = ((i % rd.count) + rd.count) % rd.count;
+        else if (i < 0 || i >= rd.count) return null;
+        return rd.points[i];
+      };
+    }
+    for (let d = 15; d <= look; d += 15) {
+      const p = at?.(d);
+      const ahead = p ? limitMs(p[0], p[1]) : limitMs(x + fx * d, z + fz * d);
+      // (Down to it a little before it: the brakes take a moment to catch up.)
+      if (ahead < here) cap = Math.min(cap, Math.sqrt(ahead * ahead + 2 * LIMIT_EASE * Math.max(0, d - vehicle.speed * 0.5)));
+    }
+    return cap;
+  };
   const tick = (realDt) => {
     // (A moment of slow motion as you cross a finish line: finishShow.js.)
     const dt = realDt * finishShow.timeScale;
@@ -1506,6 +1582,7 @@ async function start() {
         }
       }
       vehicle.dynamic = [...dynamicCars, ...people.colliders()];
+      vehicle.speedCap = racing ? Infinity : speedCapAt();
       vehicle.update(dt, controls);
     } else if (mode === "fuel") {
       vehicle.dynamic = dynamicCars;

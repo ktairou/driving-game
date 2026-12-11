@@ -246,6 +246,18 @@ export class Vehicle {
     // The brake only ever slows or holds the car; Reverse backs it up
     // (stopping it first if it is still rolling forwards).
     if (pedalBrake > 0) brake += pedalBrake;
+    // The speed limiter (main.js sets speedCap, in m/s; Infinity: none):
+    // the power fades out over the last 1.2 m/s below it, and above it the
+    // brakes come on (harder the further over, up to 4.5 m/s²).
+    this.limiting = false;
+    if (Number.isFinite(this.speedCap) && vLong > 0) {
+      const room = this.speedCap - vLong;
+      if (room < 1.2) {
+        drive *= clamp(room / 1.2, 0, 1);
+        this.limiting = throttle > 0;
+      }
+      if (room < 0) brake += (Math.min(-room * 4, 4.5) * this.mass) / this.brakeForce;
+    }
     // A dead engine drags a little, so the car rolls to a stop rather than creeping on.
     const engineDrag = this.engineOff ? 0.02 : 0;
     const reverse = this.engineOff ? 0 : input.reverse ?? 0;
