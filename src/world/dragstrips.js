@@ -418,19 +418,21 @@ export function buildDragStrips(scene, world, colliders, strips) {
       const t = uv ?? [[w0 / 7, u0 / 7], [w0 / 7, u1 / 7], [w1 / 7, u1 / 7], [w1 / 7, u0 / 7]];
       g(mat).addQuad(P(u0, y, w0), P(u1, y, w0), P(u1, y, w1), P(u0, y, w1), N(0, 1, 0), ...t);
     };
+    // Solid all round (both faces and the ends), so a car can't get onto
+    // or into a barrier from either side.
+    const solid = (u0, u1, w0, w1) => {
+      const [cx, cz] = stripPoint(s, (u0 + u1) / 2, (w0 + w1) / 2);
+      colliders.addBox(cx, cz, Math.abs(w1 - w0) / 2, Math.abs(u1 - u0) / 2, s.heading);
+    };
     const wallAlong = (side, u0, u1) => {
       const w0 = side * WALL;
       const w1 = side * (WALL + WALL_T);
       box(mats.concrete, u0, u1, -0.3, WALL_H, Math.min(w0, w1), Math.max(w0, w1), 3);
-      const [ax, az] = stripPoint(s, u0, w0);
-      const [bx, bz] = stripPoint(s, u1, w0);
-      colliders.addSegment(ax, az, bx, bz);
+      solid(u0, u1, w0, w1);
     };
     const wallAcross = (u, w0, w1) => {
       box(mats.concrete, u, u + WALL_T, -0.3, WALL_H, w0, w1, 3);
-      const [ax, az] = stripPoint(s, u + (u < 1 ? WALL_T : 0), w0);
-      const [bx, bz] = stripPoint(s, u + (u < 1 ? WALL_T : 0), w1);
-      colliders.addSegment(ax, az, bx, bz);
+      solid(u, u + WALL_T, w0, w1);
     };
     const L = s.length;
     const outer = WALL + WALL_T;
@@ -491,11 +493,9 @@ export function buildDragStrips(scene, world, colliders, strips) {
         }
       }
     }
-    {
-      const [ax, az] = stripPoint(s, L - 1.6, -WALL);
-      const [bx, bz] = stripPoint(s, L - 1.6, WALL);
-      colliders.addSegment(ax, az, bx, bz);
-    }
+    // (The tyres and the end wall behind them as one solid block: no gap
+    // between them to get stuck in.)
+    solid(L - 1.6, L, -WALL, WALL);
     // (A mesh of its own per strip: clones would share their instance buffers.)
     const tyreMesh = MeshBuilder.CreateCylinder(`dragTyres_${s.id}`, { diameter: 0.72, height: 0.26, tessellation: 12 }, scene);
     const tbuf = new Float32Array(tyres.length * 16);

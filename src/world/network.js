@@ -1,5 +1,9 @@
 import { clamp, lerp, smoothstep } from "../noise.js";
 import { RACE_TRACKS, ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, ROAD_HALF_WIDTH, BRIDGE_DECK } from "./layout.js";
+
+// A drag strip's road ends this many metres before the strip's far end (its
+// tyre wall), so a car following it or put back on it stops clear of it.
+const DRAG_END_CLEAR = 8;
 import { motorwayWidths, MOTORWAY_HW } from "./motorway.js";
 
 // A motorway crossing a road goes over it on a bridge (a flyover): its
@@ -303,7 +307,9 @@ export class RoadNetwork {
     for (const s of DRAG_STRIPS) {
       const fx = Math.sin(s.heading);
       const fz = Math.cos(s.heading);
-      const count = Math.round(s.length / ROAD_SAMPLE_STEP) + 1;
+      // (The road stops short of the far end, so nothing that follows it,
+      // or is put back on it, ends up in the tyre wall: dragstrips.js.)
+      const count = Math.round((s.length - DRAG_END_CLEAR) / ROAD_SAMPLE_STEP) + 1;
       const points = Array.from({ length: count }, (_, i) => [s.x + fx * i * ROAD_SAMPLE_STEP, s.z + fz * i * ROAD_SAMPLE_STEP]);
       s.height = stripHeight(world, s);
       const drive = world.islandById(s.island).def.drive;

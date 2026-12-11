@@ -617,14 +617,35 @@ async function start() {
   });
 
   const input = new Input();
+  // Back on the road: in the lane at the nearest road point, or the nearest
+  // one either way along the road where the car isn't touching a wall or a
+  // barrier (a road can end at one, like a drag strip's tyre wall).
   const resetCar = () => {
     endRaces();
     const { road: r, index } = world.network.nearest(vehicle.x, vehicle.z, vehicle.y);
-    const [x, z] = r.points[index];
-    const [tx, tz] = r.tangents[index];
-    const isl = world.islandAt(x, z);
-    const lane = isl && isl.def.drive === "left" ? -LANE_OFFSET : LANE_OFFSET;
-    vehicle.place(x + tz * lane, z - tx * lane, Math.atan2(tx, tz), r.heights[index]);
+    const spot = (i) => {
+      const [x, z] = r.points[i];
+      const [tx, tz] = r.tangents[i];
+      const isl = world.islandAt(x, z);
+      const lane = isl && isl.def.drive === "left" ? -LANE_OFFSET : LANE_OFFSET;
+      return { x: x + tz * lane, z: z - tx * lane, heading: Math.atan2(tx, tz), y: r.heights[i] };
+    };
+    const clear = ({ x, z, heading, y }) => {
+      const s = Math.sin(heading);
+      const c = Math.cos(heading);
+      // (A little bigger than the car, so it doesn't start pressed against anything.)
+      return vehicle.hitOffsets.every((off) => !colliders.resolveCircle(x + s * off, z + c * off, vehicle.hitRadius + 0.4, y));
+    };
+    let best = spot(index);
+    for (let k = 0; k <= 60; k++) {
+      const tries = k ? [index - k, index + k] : [index];
+      const found = tries.filter((i) => (r.closed || (i >= 0 && i < r.count))).map((i) => spot((i + r.count) % r.count)).find(clear);
+      if (found) {
+        best = found;
+        break;
+      }
+    }
+    vehicle.place(best.x, best.z, best.heading, best.y);
     damage.repair();
     chase._first = true;
   };
