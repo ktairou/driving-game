@@ -1,38 +1,64 @@
-import { Color3, Matrix, Mesh, MeshBuilder, PBRMaterial, Quaternion, Vector3, VertexData } from "@babylonjs/core";
+import { Color3, DynamicTexture, Matrix, Mesh, PBRMaterial, Quaternion, Texture, Vector3, VertexBuffer, VertexData } from "@babylonjs/core";
+import { lerp, smoothstep } from "../noise.js";
 
 // The driver's hands on the steering wheel, seen from the driver's seat: each
-// hand grips the rim at quarter to three and turns with it, and a bare
-// forearm runs from the wrist down out of view. cabin.js shows them with the
-// cockpit.
+// hand grips the rim at ten to two and turns with it, and a bare forearm runs
+// from the wrist down out of view. cabin.js shows them with the cockpit.
 //
 // The hand is Meta's "generic-hand" from the WebXR Input Profiles (MIT,
 // public/assets/hands/LICENSE.md): a skinned right hand whose 25 joints are
 // all children of one root, each placed in the hand's own space. Here each
 // finger is bent at its three joints just enough to wrap a rim of the wheel's
-// thickness, the skin is worked out once on the CPU and the result kept as a
-// plain mesh (so it costs no more to draw than any other small mesh). The
-// left hand is the same hand mirrored.
+// thickness, the thumb is laid along the rim (its pose searched for, so it
+// rests on the rim rather than in the air), the skin is worked out once on
+// the CPU and the result kept as a plain mesh (so it costs no more to draw
+// than any other small mesh). The left hand is the same hand mirrored.
+//
+// The model has no picture of its own, only a tidy layout for one: the skin
+// is painted into it once, when it loads, from the shape itself (nails on
+// the fingertips, creases over the knuckles, a lighter palm, a faint mottle),
+// with a matching relief map so the nails and creases catch the light.
+//
+// The forearm grows out of the wrist's own edge (the model is cut there along
+// a clean line), so there is no seam: it starts as the wrist's exact shape and
+// becomes an oval, slim at first and fuller toward the elbow.
 
 const URL = "assets/hands/right.glb";
-const SKIN = [0.5, 0.28, 0.175]; // linear
+const SKIN = [0.5, 0.28, 0.175]; // linear: the skin's overall colour (for its glow)
 const FINGER_R = 0.0095; // about half a finger's thickness
+const THUMB_R = 0.0105; // ...and the thumb's
 const DEG = Math.PI / 180;
+const TEX = 1024; // the painted skin's size, in pixels
 const tmp = new Vector3();
 const tmp2 = new Vector3();
 const tmp3 = new Vector3();
 const tmp4 = new Vector3();
+const tmp5 = new Vector3();
+const tmp6 = new Vector3();
 
 // Tuning, for the test pictures (window.__handTune overrides these).
-const TUNE = { thumbIn: 0.6, back: 40, knuckle: 0.3, thumb: [0.15, 0.35, 0.3], scale: 0.95, shift: [0, 0, 0], grip: 30, tilt: 40, cavity: 2.5, inside: 0.45 };
+const TUNE = { back: 40, knuckle: 0.3, scale: 0.95, shift: [0, 0, 0], grip: 30, tilt: 40, cavity: 2.5, inside: 0.45 };
 
-// The model's wrist runs up +y (in its own space) and flares open at the end:
-// that end (above CUT) is trimmed off, and the forearm starts inside the
-// wrist at BAND, sized to fit it there.
-const CUT = 0.07;
-const BAND = [0.06, 0.068];
-const CUFF = { wide: 0.05, thick: 0.03 }; // (worked out from the model when it loads)
-// The forearm's size at the elbow end.
-const ELBOW = { wide: 0.086, thick: 0.068 };
+// The model's wrist runs up +y (in its own space) and rounds off into an
+// end cap above about 0.064: it is cut off flat at CUT, below that, and the
+// forearm starts there.
+const CUT = 0.062;
+// The forearm (full sizes, m): across and front to back at its fullest
+// (`swell`: it fills out between these distances from the wrist) and at
+// the elbow.
+const ARM = { wide: 0.076, thick: 0.062, swell: [0.04, 0.22], elbowWide: 0.07, elbowThick: 0.058 };
+const ROWS = 18; // rings along the forearm
+
+// The skin's colours (sRGB): the back of the hand, the palm, a flush (over
+// the knuckles and in the fingertips) and the nails.
+const PAINT = {
+  back: [190, 141, 111],
+  palm: [210, 160, 138],
+  flush: [198, 116, 98],
+  nail: [226, 182, 172],
+  moon: [236, 208, 198],
+  tip: [240, 226, 214],
+};
 
 // ---- The model file ------------------------------------------------------------
 
@@ -43,7 +69,11 @@ function loadHand() {
       if (!r.ok) throw new Error(`${URL}: ${r.status}`);
       return r.arrayBuffer();
     })
-    .then(parseGlb);
+    .then((buf) => {
+      const d = cutWrist(parseGlb(buf));
+      d.paint = paintSkin(d);
+      return d;
+    });
   return loading;
 }
 
@@ -72,31 +102,435 @@ function parseGlb(buf) {
   return {
     pos: read(prim.attributes.POSITION),
     nrm: read(prim.attributes.NORMAL),
+    uv: read(prim.attributes.TEXCOORD_0),
     jnt: read(prim.attributes.JOINTS_0),
     wgt: read(prim.attributes.WEIGHTS_0),
-    idx: trim(read(prim.indices), read(prim.attributes.POSITION)),
+    idx: read(prim.indices),
     joints,
     invBind: joints.map((_, k) => Matrix.FromArray(ibm, k * 16)),
   };
 }
 
-// The triangles that are not part of the flared end of the wrist.
-function trim(idx, pos) {
-  const keep = [];
-  for (let t = 0; t < idx.length; t += 3) {
-    if ([idx[t], idx[t + 1], idx[t + 2]].some((i) => pos[i * 3 + 1] > CUT)) continue;
-    keep.push(idx[t], idx[t + 1], idx[t + 2]);
+// Cuts the flared end off the wrist along the plane y = CUT: triangles across
+// it are clipped (new corners where their edges cross it), so the wrist ends
+// in a clean ring. `ring`: that ring's corners in order round the wrist, each
+// a list of the vertices there (the model splits some where its picture's
+// layout is cut).
+function cutWrist(d) {
+  const pos = [...d.pos];
+  const nrm = [...d.nrm];
+  const uv = [...d.uv];
+  const jnt = [...d.jnt];
+  const wgt = [...d.wgt];
+  const above = (i) => pos[i * 3 + 1] - CUT;
+  const made = new Map();
+  const onCut = [];
+  // A new corner where the edge from a (kept) to b (cut off) meets the plane.
+  const cross = (a, b) => {
+    const key = a < b ? `${a},${b}` : `${b},${a}`;
+    if (made.has(key)) return made.get(key);
+    const t = above(a) / (above(a) - above(b));
+    const k = pos.length / 3;
+    for (let c = 0; c < 3; c++) pos.push(lerp(pos[a * 3 + c], pos[b * 3 + c], t));
+    pos[k * 3 + 1] = CUT;
+    // (Facing straight out from the wrist, as the forearm will.)
+    const n = [lerp(nrm[a * 3], nrm[b * 3], t), 0, lerp(nrm[a * 3 + 2], nrm[b * 3 + 2], t)];
+    const l = Math.hypot(n[0], n[1], n[2]) || 1;
+    nrm.push(n[0] / l, n[1] / l, n[2] / l);
+    uv.push(lerp(uv[a * 2], uv[b * 2], t), lerp(uv[a * 2 + 1], uv[b * 2 + 1], t));
+    for (let c = 0; c < 4; c++) {
+      jnt.push(jnt[a * 4 + c]);
+      wgt.push(wgt[a * 4 + c]);
+    }
+    made.set(key, k);
+    onCut.push(k);
+    return k;
+  };
+  const idx = [];
+  for (let t = 0; t < d.idx.length; t += 3) {
+    const tri = [d.idx[t], d.idx[t + 1], d.idx[t + 2]];
+    const keep = tri.map((i) => above(i) <= 0);
+    if (keep.every(Boolean)) {
+      idx.push(...tri);
+      continue;
+    }
+    if (!keep.some(Boolean)) continue;
+    // What's left of it (in the same order round), in triangles.
+    const poly = [];
+    for (let e = 0; e < 3; e++) {
+      const p = tri[e];
+      const q = tri[(e + 1) % 3];
+      if (keep[e]) poly.push(p);
+      if (keep[e] !== keep[(e + 1) % 3]) poly.push(keep[e] ? cross(p, q) : cross(q, p));
+    }
+    for (let k = 1; k + 1 < poly.length; k++) idx.push(poly[0], poly[k], poly[k + 1]);
   }
-  return Uint32Array.from(keep);
+  // The ring: corners at the same place together, in order round the wrist.
+  const ring = [];
+  for (const k of onCut) {
+    const g = ring.find((r) => Math.abs(pos[r[0] * 3] - pos[k * 3]) < 1e-6 && Math.abs(pos[r[0] * 3 + 2] - pos[k * 3 + 2]) < 1e-6);
+    if (g) g.push(k);
+    else ring.push([k]);
+  }
+  let cx = 0, cz = 0;
+  for (const r of ring) {
+    cx += pos[r[0] * 3] / ring.length;
+    cz += pos[r[0] * 3 + 2] / ring.length;
+  }
+  const angle = (r) => Math.atan2(pos[r[0] * 3 + 2] - cz, pos[r[0] * 3] - cx);
+  ring.sort((a, b) => angle(a) - angle(b));
+  return {
+    ...d,
+    pos: Float32Array.from(pos),
+    nrm: Float32Array.from(nrm),
+    uv: Float32Array.from(uv),
+    jnt: Uint16Array.from(jnt),
+    wgt: Float32Array.from(wgt),
+    idx: Uint32Array.from(idx),
+    ring,
+  };
 }
+
+// ---- The skin's picture ------------------------------------------------------
+
+// Smooth value noise (0..1) in 3D.
+function hash3(x, y, z) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1274126177)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const fx = x - xi, fy = y - yi, fz = z - zi;
+  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
+  const c = (i, j, k) => hash3(xi + i, yi + j, zi + k);
+  const x00 = lerp(c(0, 0, 0), c(1, 0, 0), u), x10 = lerp(c(0, 1, 0), c(1, 1, 0), u);
+  const x01 = lerp(c(0, 0, 1), c(1, 0, 1), u), x11 = lerp(c(0, 1, 1), c(1, 1, 1), u);
+  return lerp(lerp(x00, x10, v), lerp(x01, x11, v), w);
+}
+
+// Paints the skin into the model's picture layout, from its shape at rest:
+// the colour (sRGB), a relief map (the surface's tilt, for the light) and
+// how shiny it is (green: roughness). Each pixel is worked out from the
+// point of the hand it lands on, so the nails and creases sit exactly on
+// the fingers whatever the layout.
+function paintSkin(d) {
+  const N = TEX;
+  const J = d.joints;
+  const at = (name) => J.findIndex((j) => j.name === name);
+  const nv = d.pos.length / 3;
+  // Each joint's own directions (WebXR: -z along the bone toward the
+  // fingertip, +y the back of the hand, x across the finger).
+  const ax = J.map((j) => ({
+    o: j.t,
+    x: new Vector3(1, 0, 0).rotateByQuaternionToRef(j.q, new Vector3()),
+    y: new Vector3(0, 1, 0).rotateByQuaternionToRef(j.q, new Vector3()),
+    z: new Vector3(0, 0, 1).rotateByQuaternionToRef(j.q, new Vector3()),
+  }));
+  const local = (k, x, y, z, out) => {
+    const a = ax[k];
+    const dx = x - a.o.x, dy = y - a.o.y, dz = z - a.o.z;
+    out[0] = dx * a.x.x + dy * a.x.y + dz * a.x.z;
+    out[1] = dx * a.y.x + dy * a.y.y + dz * a.y.z;
+    out[2] = dx * a.z.x + dy * a.z.y + dz * a.z.z;
+    return out;
+  };
+  // Each vertex's main joint, and how far round it faces the palm (from
+  // that joint's back-of-the-hand direction: 1 palm, -1 back).
+  const dom = new Uint8Array(nv);
+  const palmy = new Float32Array(nv);
+  for (let i = 0; i < nv; i++) {
+    let best = -1;
+    for (let k = 0; k < 4; k++) {
+      if (d.wgt[i * 4 + k] > best) {
+        best = d.wgt[i * 4 + k];
+        dom[i] = d.jnt[i * 4 + k];
+      }
+    }
+    const y = ax[dom[i]].y;
+    palmy[i] = -(d.nrm[i * 3] * y.x + d.nrm[i * 3 + 1] * y.y + d.nrm[i * 3 + 2] * y.z);
+  }
+  // A finger's thickness at a joint: the middle distance of the skin it
+  // carries from the bone.
+  const l3 = [0, 0, 0];
+  const radius = (k) => {
+    const r = [];
+    for (let i = 0; i < nv; i++) {
+      if (dom[i] !== k) continue;
+      local(k, d.pos[i * 3], d.pos[i * 3 + 1], d.pos[i * 3 + 2], l3);
+      r.push(Math.hypot(l3[0], l3[1]));
+    }
+    r.sort((a, b) => a - b);
+    return r.length ? r[r.length >> 1] : 0.008;
+  };
+  // What's painted where: a nail on each fingertip, creases over the
+  // knuckles (kind 0: the big knuckle, 1: the middle one, 2: the last).
+  const feats = [];
+  for (const f of ["thumb", "index-finger", "middle-finger", "ring-finger", "pinky-finger"]) {
+    const thumb = f === "thumb";
+    const dj = at(`${f}-phalanx-distal`);
+    const L = J[at(`${f}-tip`)].t.subtract(J[dj].t).length();
+    const r = radius(dj);
+    feats.push({ nail: true, j: dj, L, r, w: r * (thumb ? 0.7 : 0.66), s0: thumb ? 0.36 : 0.4, reach: L * 1.2 + r });
+    const knuckles = thumb ? [["phalanx-proximal", 0], ["phalanx-distal", 2]] : [["phalanx-proximal", 0], ["phalanx-intermediate", 1], ["phalanx-distal", 2]];
+    for (const [s, kind] of knuckles) {
+      const j = at(`${f}-${s}`);
+      const rk = radius(j);
+      feats.push({ nail: false, j, kind, r: rk, reach: rk * 1.6 + 0.008 });
+    }
+  }
+
+  const col = new Float32Array(N * N * 3);
+  const hgt = new Float32Array(N * N);
+  const rgh = new Float32Array(N * N);
+  const filled = new Uint8Array(N * N);
+  const lc = [0, 0, 0];
+  const shade = (o, px, py, pz, palmV, near) => {
+    // The back of the hand and the (lighter, pinker) palm.
+    const pt = smoothstep(-0.15, 0.55, palmV);
+    let r = lerp(PAINT.back[0], PAINT.palm[0], pt);
+    let g = lerp(PAINT.back[1], PAINT.palm[1], pt);
+    let b = lerp(PAINT.back[2], PAINT.palm[2], pt);
+    // (A fine grain, pixel by pixel.)
+    let h = hash3(Math.floor(px / 0.0004), Math.floor(py / 0.0004), Math.floor(pz / 0.0004)) * 0.00001;
+    let rough = 0.55;
+    let flush = 0, dark = 0, nailM = 0;
+    let nr = 0, ng = 0, nb = 0;
+    for (const f of near) {
+      local(f.j, px, py, pz, lc);
+      const [lx, ly, lz] = lc;
+      if (f.nail) {
+        const s = -lz / f.L; // 0 at the last joint, 1 at the fingertip
+        const X = lx / f.w;
+        if (s > 0.1 && s < 1.4 && Math.abs(lx) < f.r * 1.4) flush += 0.3 * smoothstep(0.5, 1.05, s) * (ly < 0 ? 1 : 0.35);
+        if (ly > 0.2 * f.r && s > 0.15 && Math.abs(X) < 1.6) {
+          const prox = f.s0 + 0.1 * X * X;
+          const dist = 0.985 - 0.05 * X * X;
+          // How far inside the nail's edge (m; less than 0 outside it).
+          const e = Math.min((1 - Math.abs(X)) * f.w, (s - prox) * f.L, (dist - s) * f.L);
+          const m = smoothstep(-0.0001, 0.00025, e);
+          if (m > nailM) {
+            // Pale half-moon at the base, white free edge at the tip.
+            const moon = smoothstep(0.0019, 0.0009, (s - prox) * f.L) * (1 - smoothstep(0.45, 0.8, Math.abs(X)));
+            const tip = smoothstep(0.0017, 0.0007, (dist - s) * f.L);
+            nr = lerp(lerp(PAINT.nail[0], PAINT.moon[0], moon), PAINT.tip[0], tip);
+            ng = lerp(lerp(PAINT.nail[1], PAINT.moon[1], moon), PAINT.tip[1], tip);
+            nb = lerp(lerp(PAINT.nail[2], PAINT.moon[2], moon), PAINT.tip[2], tip);
+            nailM = m;
+          }
+          // The nail stands a little proud; the fold of skin round it is a
+          // touch darker and redder.
+          h += 0.00024 * smoothstep(0, 0.0007, e);
+          const fold = e < 0 ? 1 - smoothstep(0, 0.0007, -e) : 0;
+          flush += 0.25 * fold;
+          dark += 0.08 * fold;
+          h -= 0.00006 * fold;
+          rough = lerp(rough, 0.22, m);
+        }
+      } else if (ly > 0) {
+        const top = smoothstep(0.15, 0.7, ly / f.r);
+        if (f.kind === 0) {
+          // The big knuckles: a soft flush.
+          flush += 0.24 * Math.exp(-(lx * lx + lz * lz) / (2 * 0.0062 * 0.0062)) * top;
+        } else {
+          // Fine creases across the top of the middle and last knuckles.
+          const band = f.kind === 1 ? 0.0062 : 0.0042;
+          const gap = f.kind === 1 ? 0.0012 : 0.001;
+          const amp = (1 - smoothstep(band * 0.4, band, Math.abs(lz))) * (1 - smoothstep(0.4, 0.85, Math.abs(lx) / f.r)) * top;
+          if (amp > 0) {
+            const u = lz + (0.9 * lx * lx) / f.r;
+            const line = Math.pow(0.5 + 0.5 * Math.cos((2 * Math.PI * u) / gap), 5);
+            flush += 0.2 * amp;
+            dark += 0.15 * line * amp;
+            h -= 0.00007 * line * amp;
+            rough = lerp(rough, 0.62, amp);
+          }
+        }
+      } else if (f.kind > 0) {
+        // The creases on the palm side of each finger joint: two lines.
+        const amp = (1 - smoothstep(0.5, 0.95, Math.abs(lx) / f.r)) * smoothstep(0.2, 0.6, -ly / f.r);
+        const line = 1 - smoothstep(0.00015, 0.0004, Math.abs(Math.abs(lz + 0.0004) - 0.0007));
+        dark += 0.13 * line * amp;
+        h -= 0.00008 * line * amp;
+      }
+    }
+    const fl = Math.min(0.45, flush);
+    r = lerp(r, PAINT.flush[0], fl);
+    g = lerp(g, PAINT.flush[1], fl);
+    b = lerp(b, PAINT.flush[2], fl);
+    r = lerp(r, nr, nailM);
+    g = lerp(g, ng, nailM);
+    b = lerp(b, nb, nailM);
+    // A faint mottle, as real skin has.
+    const mot = 1 - Math.min(0.3, dark) + (vnoise(px / 0.004, py / 0.004, pz / 0.004) - 0.5) * 0.07 + (vnoise(px / 0.0013, py / 0.0013, pz / 0.0013) - 0.5) * 0.035;
+    o.r = r * mot;
+    o.g = g * mot;
+    o.b = b * mot;
+    o.h = h;
+    o.rough = rough;
+  };
+
+  // Every triangle, laid out flat in the picture: each pixel inside it.
+  const { pos, nrm, uv, idx } = d;
+  const o = { r: 0, g: 0, b: 0, h: 0, rough: 0 };
+  let area3 = 0, area2 = 0;
+  const ctr = new Vector3();
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    const x0 = uv[a * 2] * N, y0 = uv[a * 2 + 1] * N;
+    const x1 = uv[b * 2] * N, y1 = uv[b * 2 + 1] * N;
+    const x2 = uv[c * 2] * N, y2 = uv[c * 2 + 1] * N;
+    const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+    if (Math.abs(area) < 1e-9) continue;
+    const A = Vector3.FromArray(pos, a * 3), B = Vector3.FromArray(pos, b * 3), C = Vector3.FromArray(pos, c * 3);
+    area3 += Vector3.Cross(B.subtract(A), C.subtract(A)).length() / 2;
+    area2 += Math.abs(area) / 2;
+    ctr.copyFrom(A).addInPlace(B).addInPlace(C).scaleInPlace(1 / 3);
+    const rad = Math.max(Vector3.Distance(ctr, A), Vector3.Distance(ctr, B), Vector3.Distance(ctr, C));
+    const near = feats.filter((f) => Vector3.Distance(ctr, J[f.j].t) < rad + f.reach);
+    const minX = Math.max(0, Math.floor(Math.min(x0, x1, x2))), maxX = Math.min(N - 1, Math.ceil(Math.max(x0, x1, x2)));
+    const minY = Math.max(0, Math.floor(Math.min(y0, y1, y2))), maxY = Math.min(N - 1, Math.ceil(Math.max(y0, y1, y2)));
+    for (let py = minY; py <= maxY; py++) {
+      for (let px = minX; px <= maxX; px++) {
+        const sx = px + 0.5, sy = py + 0.5;
+        const w1 = ((sx - x0) * (y2 - y0) - (x2 - x0) * (sy - y0)) / area;
+        const w2 = ((x1 - x0) * (sy - y0) - (sx - x0) * (y1 - y0)) / area;
+        const w0 = 1 - w1 - w2;
+        if (w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4) continue;
+        const p = py * N + px;
+        const X = A.x * w0 + B.x * w1 + C.x * w2;
+        const Y = A.y * w0 + B.y * w1 + C.y * w2;
+        const Z = A.z * w0 + B.z * w1 + C.z * w2;
+        shade(o, X, Y, Z, palmy[a] * w0 + palmy[b] * w1 + palmy[c] * w2, near);
+        col[p * 3] = o.r;
+        col[p * 3 + 1] = o.g;
+        col[p * 3 + 2] = o.b;
+        hgt[p] = o.h;
+        rgh[p] = o.rough;
+        filled[p] = 1;
+      }
+    }
+  }
+  // Spread the edges outward a few pixels (so the picture's blurred, smaller
+  // copies don't pick up the empty space between the pieces), then the rest
+  // plain skin. (Only the pixels along the edge each time.)
+  const NN = N * N;
+  const mark = new Uint8Array(NN);
+  let front = [];
+  const near4 = (p, k) => (k === 0 ? (p % N > 0 ? p - 1 : -1) : k === 1 ? (p % N < N - 1 ? p + 1 : -1) : k === 2 ? p - N : p + N < NN ? p + N : -1);
+  for (let p = 0; p < NN; p++) {
+    if (filled[p]) continue;
+    for (let k = 0; k < 4; k++) {
+      const q = near4(p, k);
+      if (q >= 0 && filled[q]) {
+        front.push(p);
+        mark[p] = 1;
+        break;
+      }
+    }
+  }
+  for (let pass = 0; pass < 8 && front.length; pass++) {
+    const vals = new Float32Array(front.length * 5);
+    for (let i = 0; i < front.length; i++) {
+      const p = front[i];
+      let n = 0;
+      for (let k = 0; k < 4; k++) {
+        const q = near4(p, k);
+        if (q < 0 || !filled[q]) continue;
+        n++;
+        vals[i * 5] += col[q * 3];
+        vals[i * 5 + 1] += col[q * 3 + 1];
+        vals[i * 5 + 2] += col[q * 3 + 2];
+        vals[i * 5 + 3] += hgt[q];
+        vals[i * 5 + 4] += rgh[q];
+      }
+      for (let c = 0; c < 5; c++) vals[i * 5 + c] /= n;
+    }
+    const next = [];
+    for (let i = 0; i < front.length; i++) {
+      const p = front[i];
+      col[p * 3] = vals[i * 5];
+      col[p * 3 + 1] = vals[i * 5 + 1];
+      col[p * 3 + 2] = vals[i * 5 + 2];
+      hgt[p] = vals[i * 5 + 3];
+      rgh[p] = vals[i * 5 + 4];
+      filled[p] = 1;
+    }
+    for (const p of front) {
+      for (let k = 0; k < 4; k++) {
+        const q = near4(p, k);
+        if (q >= 0 && !filled[q] && !mark[q]) {
+          mark[q] = 1;
+          next.push(q);
+        }
+      }
+    }
+    front = next;
+  }
+  const color = new Uint8ClampedArray(N * N * 4);
+  const normal = new Uint8ClampedArray(N * N * 4);
+  const rough = new Uint8ClampedArray(N * N * 4);
+  // (m of the hand's surface per pixel, for the relief's slopes)
+  const mpp = Math.sqrt(area3 / Math.max(1e-9, area2));
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const p = y * N + x;
+      const q = p * 4;
+      color[q + 3] = normal[q + 3] = rough[q + 3] = 255;
+      if (!filled[p]) {
+        color[q] = PAINT.back[0];
+        color[q + 1] = PAINT.back[1];
+        color[q + 2] = PAINT.back[2];
+        normal[q] = normal[q + 1] = 128;
+        normal[q + 2] = 255;
+        rough[q + 1] = 0.55 * 255;
+        continue;
+      }
+      color[q] = col[p * 3];
+      color[q + 1] = col[p * 3 + 1];
+      color[q + 2] = col[p * 3 + 2];
+      const hx = (hgt[y * N + Math.min(N - 1, x + 1)] - hgt[y * N + Math.max(0, x - 1)]) / (2 * mpp);
+      const hy = (hgt[Math.min(N - 1, y + 1) * N + x] - hgt[Math.max(0, y - 1) * N + x]) / (2 * mpp);
+      const l = Math.sqrt(hx * hx + hy * hy + 1);
+      normal[q] = (0.5 - (0.5 * hx) / l) * 255;
+      normal[q + 1] = (0.5 + (0.5 * hy) / l) * 255;
+      normal[q + 2] = (0.5 + 0.5 / l) * 255;
+      rough[q + 1] = rgh[p] * 255; // (red and blue stay 0: not metal)
+    }
+  }
+  return { color, normal, rough };
+}
+
+// The painted colour (sRGB, 0..255) round a point of the layout.
+function sampleColor(paint, u, v) {
+  const N = TEX;
+  const cx = Math.round(u * N - 0.5), cy = Math.round(v * N - 0.5);
+  const s = [0, 0, 0];
+  let n = 0;
+  for (let y = cy - 1; y <= cy + 1; y++) {
+    for (let x = cx - 1; x <= cx + 1; x++) {
+      if (x < 0 || y < 0 || x >= N || y >= N) continue;
+      const p = (y * N + x) * 4;
+      s[0] += paint.color[p];
+      s[1] += paint.color[p + 1];
+      s[2] += paint.color[p + 2];
+      n++;
+    }
+  }
+  return s.map((c) => c / Math.max(1, n));
+}
+const toLinear = (c) => Math.pow((c / 255 + 0.055) / 1.055, 2.4);
 
 // ---- Posing ----------------------------------------------------------------------
 
-// The hand gripping a rim of tube radius `rt`, in a frame where the rim's tube
-// runs along +z through the origin, +x points away from the wheel's middle
-// and +y toward the driver (as cabin.js gives it). Returns the mesh and its
-// wrist point.
-function buildHand(scene, data, rt) {
+// The thumb's pose found for each wheel (they're all searched the same way).
+const thumbs = new Map();
+
+// The hand gripping a rim of tube radius `rt` on a wheel of radius `R` (to
+// the middle of the tube), in a frame where the rim's tube runs along +z
+// through the origin, +x points away from the wheel's middle and +y toward
+// the driver (as cabin.js gives it). Returns the mesh and its wrist.
+function buildHand(scene, data, rt, R) {
   const tune = { ...TUNE, ...(typeof window !== "undefined" ? window.__handTune : null) };
   const J = data.joints;
   const at = (name) => J.findIndex((j) => j.name === name);
@@ -148,26 +582,45 @@ function buildHand(scene, data, rt) {
     const toward = Vector3.Cross(axis, seg).normalize();
     centres.push(a.add(b).scale(0.5).add(toward.scale(rho)));
   }
-  // The thumb: across the rim's face toward the wheel's middle, a little bent.
-  curl(["thumb-metacarpal", "thumb-phalanx-proximal", "thumb-phalanx-distal", "thumb-tip"], [...tune.thumb, 0], bendAxis, Quaternion.RotationAxis(palm, tune.thumbIn));
   const centre = centres.reduce((s, c) => s.addInPlace(c), new Vector3()).scaleInPlace(1 / centres.length);
 
-  // The wrist where the forearm goes in: the middle and size of the skin
-  // in a thin slice across it.
-  const cuffAt = new Vector3();
-  let na = 0, aMin = 1, aMax = -1, pMin = 1, pMax = -1;
-  for (let i = 0; i < data.pos.length; i += 3) {
-    const y = data.pos[i + 1];
-    if (y < BAND[0] || y > BAND[1]) continue;
-    const p = Vector3.FromArray(data.pos, i);
-    cuffAt.addInPlace(p);
-    na++;
-    const a = Vector3.Dot(p, across), b = Vector3.Dot(p, palm);
-    aMin = Math.min(aMin, a); aMax = Math.max(aMax, a); pMin = Math.min(pMin, b); pMax = Math.max(pMax, b);
-  }
-  cuffAt.scaleInPlace(1 / Math.max(1, na));
-  CUFF.wide = (aMax - aMin) * 0.94 * tune.scale;
-  CUFF.thick = (pMax - pMin) * 0.94 * tune.scale;
+  // Into the rim's frame: the grip's middle on the rim, index finger at the
+  // top, the back of the hand out and toward the driver (`back` degrees round
+  // from straight out), the fingers over the far side of the rim.
+  const back = tune.back * DEG;
+  const T = {
+    along: new Vector3(Math.sin(back), -Math.cos(back), 0),
+    palm: new Vector3(-Math.cos(back), -Math.sin(back), 0),
+    across: new Vector3(0, 0, -1),
+  };
+  // Slanted across the rim, so the wrist leans down toward the elbow.
+  const tl = tune.tilt * DEG;
+  const al = T.along.scale(Math.cos(tl)).subtract(T.across.scale(Math.sin(tl)));
+  T.across = T.across.scale(Math.cos(tl)).add(T.along.scale(Math.sin(tl)));
+  T.along = al;
+  const shift = Vector3.FromArray(tune.shift);
+  const place = (p, out, isNormal) => {
+    const d = isNormal ? p : p.subtract(centre).scaleInPlace(tune.scale);
+    const a = Vector3.Dot(d, along);
+    const b = Vector3.Dot(d, palm);
+    const c = Vector3.Dot(d, across);
+    out.set(T.along.x * a + T.palm.x * b + T.across.x * c, T.along.y * a + T.palm.y * b + T.across.y * c, T.along.z * a + T.palm.z * b + T.across.z * c);
+    if (!isNormal) out.addInPlace(shift);
+    return out;
+  };
+
+  // The thumb: laid along the rim on the driver's side, touching it. It
+  // swings and rolls at its base and bends at its three joints (each about
+  // its own bending axis); the pose is searched for once per wheel.
+  const thumb = ["thumb-metacarpal", "thumb-phalanx-proximal", "thumb-phalanx-distal", "thumb-tip"];
+  const tIds = thumb.map(at);
+  const own = (k, ids) => new Vector3(-1, 0, 0).rotateByQuaternionToRef(J[ids[k]].q, new Vector3());
+  const bone0 = J[tIds[1]].t.subtract(J[tIds[0]].t).normalize();
+  const setThumb = (x) =>
+    curl(thumb, [x[2], x[3], x[4], 0], own, Quaternion.RotationAxis(palm, x[0]).multiply(Quaternion.RotationAxis(bone0, x[1])));
+  const key = `${rt.toFixed(4)} ${R.toFixed(4)} ${JSON.stringify(tune)}`;
+  if (!thumbs.has(key)) thumbs.set(key, findThumb(setThumb, P, tIds, place, rt, R, tune, [...["index-finger", "middle-finger"].flatMap((f) => ["phalanx-intermediate", "phalanx-distal", "tip"].map((s) => place(P[at(`${f}-${s}`)], new Vector3(), false)))]));
+  setThumb(thumbs.get(key));
 
   // Skin the mesh in the new pose.
   const skinM = J.map((_, k) => data.invBind[k].multiply(Matrix.Compose(Vector3.One(), Q[k], P[k])));
@@ -195,31 +648,6 @@ function buildHand(scene, data, rt) {
     const l = Math.hypot(nx, ny, nz) || 1;
     nrm[i * 3] = nx / l; nrm[i * 3 + 1] = ny / l; nrm[i * 3 + 2] = nz / l;
   }
-
-  // Into the rim's frame: the grip's middle on the rim, index finger at the
-  // top, the back of the hand out and toward the driver (`back` degrees round
-  // from straight out), the fingers over the far side of the rim.
-  const back = tune.back * DEG;
-  const T = {
-    along: new Vector3(Math.sin(back), -Math.cos(back), 0),
-    palm: new Vector3(-Math.cos(back), -Math.sin(back), 0),
-    across: new Vector3(0, 0, -1),
-  };
-  // Slanted across the rim, so the wrist leans down toward the elbow.
-  const tl = tune.tilt * DEG;
-  const al = T.along.scale(Math.cos(tl)).subtract(T.across.scale(Math.sin(tl)));
-  T.across = T.across.scale(Math.cos(tl)).add(T.along.scale(Math.sin(tl)));
-  T.along = al;
-  const shift = Vector3.FromArray(tune.shift);
-  const place = (p, out, isNormal) => {
-    const d = isNormal ? p : p.subtract(centre).scaleInPlace(tune.scale);
-    const a = Vector3.Dot(d, along);
-    const b = Vector3.Dot(d, palm);
-    const c = Vector3.Dot(d, across);
-    out.set(T.along.x * a + T.palm.x * b + T.across.x * c, T.along.y * a + T.palm.y * b + T.across.y * c, T.along.z * a + T.palm.z * b + T.across.z * c);
-    if (!isNormal) out.addInPlace(shift);
-    return out;
-  };
   for (let i = 0; i < n; i++) {
     v.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
     place(v, o, false);
@@ -254,6 +682,12 @@ function buildHand(scene, data, rt) {
     shade += s / n;
     col[i * 4] = s; col[i * 4 + 1] = s * (0.97 + 0.03 * s); col[i * 4 + 2] = s * (0.95 + 0.05 * s); col[i * 4 + 3] = 1;
   }
+  // The painted skin's layout (the picture's rows run the other way up).
+  const uvs = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    uvs[i * 2] = data.uv[i * 2];
+    uvs[i * 2 + 1] = 1 - data.uv[i * 2 + 1];
+  }
 
   // The two frames must have the same handedness, or this would be a left hand.
   const det = Vector3.Dot(Vector3.Cross(along, palm), across) * Vector3.Dot(Vector3.Cross(T.along, T.palm), T.across);
@@ -270,32 +704,133 @@ function buildHand(scene, data, rt) {
   vd.normals = nrm;
   vd.indices = idx;
   vd.colors = col;
+  vd.uvs = uvs;
   vd.applyToMesh(hand);
-  // Where the forearm joins: the open end of the wrist, and which way is across it.
-  // (The cuff moves with the wrist joint, which the pose leaves where it was.)
-  const wrist = place(cuffAt, new Vector3(), false);
+  // The wrist's cut edge, where the forearm grows from: each corner's place,
+  // its surface's direction, its colour (painted, times its shade); and
+  // which ways are up the arm and across the wrist.
+  const ring = data.ring.map((g) => {
+    const i = g[0];
+    const nn = new Vector3();
+    for (const k of g) nn.addInPlace(Vector3.FromArray(nrm, k * 3));
+    const paint = sampleColor(data.paint, data.uv[i * 2], data.uv[i * 2 + 1]).map(toLinear);
+    return { p: Vector3.FromArray(pos, i * 3), n: nn.normalize(), paint, shade: col[i * 4] };
+  });
+  const up = place(new Vector3(0, 1, 0), new Vector3(), true);
   const acrossOut = place(across, new Vector3(), true);
-  return { hand, wrist, across: acrossOut, det, shade };
+  return { hand, ring, up, across: acrossOut, det, shade };
 }
 
-// The forearm: an oval tube from y = 0 (the wrist, flattened like it) to
-// y = 1 (the elbow), across along x. Stretched to length every frame.
-function makeArm(scene) {
-  const arm = MeshBuilder.CreateCylinder("handArm", { height: 1, diameter: 1, tessellation: 20, subdivisions: 8, cap: Mesh.NO_CAP }, scene);
-  arm.bakeTransformIntoVertices(Matrix.Translation(0, 0.5, 0));
-  const p = arm.getVerticesData("position");
-  for (let i = 0; i < p.length; i += 3) {
-    const t = Math.min(1, Math.max(0, p[i + 1]));
-    const k = Math.sqrt(t); // widens quickly above the wrist, then evenly
-    p[i] *= CUFF.wide + (ELBOW.wide - CUFF.wide) * k;
-    p[i + 2] *= CUFF.thick + (ELBOW.thick - CUFF.thick) * k;
+// Searches for the thumb's pose: its middle and tip resting on the rim's
+// driver-side face and pointing on up it (toward 12 o'clock, as a thumb
+// lies on a wheel), its base clear of it, and clear of the fingers. `set(x)`
+// poses it (x: swing, roll, then its three bends); P: the joints' places.
+function findThumb(set, P, ids, place, rt, R, tune, fingers) {
+  const lo = [-1.0, -0.8, -0.4, -0.2, -0.15];
+  const hi = [1.6, 0.8, 0.9, 1.0, 1.3];
+  const rhoT = rt + THUMB_R * tune.scale;
+  const q = new Vector3();
+  const s = new Vector3();
+  const W = [0.15, 0.3, 0.7, 1, 1, 1];
+  const cost = (x) => {
+    set(x);
+    let e = 0;
+    // (How far round the wheel, as a distance along the rim.)
+    const round = (p) => {
+      place(p, q, false);
+      return Math.atan2(q.z, q.x + R) * R;
+    };
+    const rise = round(P[ids[3]]) - round(P[ids[1]]);
+    if (rise < 0.03) e += 0.02 * (0.03 - rise) * (0.03 - rise);
+    for (let k = 0; k < 6; k++) {
+      const a = P[ids[k >> 1]], b = P[ids[(k + 1) >> 1]];
+      s.copyFrom(a).addInPlace(b).scaleInPlace(0.5); // (even k: half way; odd: the joint)
+      place(s, q, false);
+      // Distance from the rim's middle (the rim curves round the wheel's
+      // middle at -R along x) and how far round toward the driver.
+      const rad = Math.hypot(q.x + R, q.z) - R;
+      const dd = Math.hypot(rad, q.y);
+      const th = Math.atan2(q.y, rad);
+      const want = rhoT + (k <= 1 ? 0.006 : 0); // (the ball of the thumb is thicker)
+      e += W[k] * (dd - want) * (dd - want);
+      if (dd < want - 0.001) e += 30 * (want - 0.001 - dd) * (want - 0.001 - dd);
+      if (k >= 3) {
+        const out = Math.max(0, 0.75 - th, th - 2.1);
+        e += 2e-4 * out * out;
+      }
+      if (k >= 2) {
+        for (const c of fingers) {
+          const cd = Vector3.Distance(q, c);
+          if (cd < 0.019) e += 4 * (0.019 - cd) * (0.019 - cd);
+        }
+      }
+    }
+    return e + 3e-6 * (x[1] * x[1] + x[2] * x[2] + x[3] * x[3] + x[4] * x[4]);
+  };
+  // A coarse look over all of it, then closer round the best.
+  let best = null;
+  let bestE = Infinity;
+  const steps = [9, 3, 4, 4, 4];
+  const x = [0, 0, 0, 0, 0];
+  const walk = (k) => {
+    if (k === 5) {
+      const e = cost(x);
+      if (e < bestE) {
+        bestE = e;
+        best = [...x];
+      }
+      return;
+    }
+    for (let i = 0; i < steps[k]; i++) {
+      x[k] = lo[k] + ((hi[k] - lo[k]) * i) / (steps[k] - 1);
+      walk(k + 1);
+    }
+  };
+  walk(0);
+  for (const step of [0.12, 0.05, 0.02]) {
+    for (let pass = 0, better = true; better && pass < 30; pass++) {
+      better = false;
+      for (let k = 0; k < 5; k++) {
+        for (const dir of [-1, 1]) {
+          const y = [...best];
+          y[k] = Math.min(hi[k], Math.max(lo[k], y[k] + dir * step));
+          const e = cost(y);
+          if (e < bestE) {
+            bestE = e;
+            best = y;
+            better = true;
+          }
+        }
+      }
+    }
   }
-  arm.setVerticesData("position", p);
-  const nr = [];
-  VertexData.ComputeNormals(p, arm.getIndices(), nr);
-  arm.setVerticesData("normal", nr);
+  return best;
+}
+
+// ---- The forearm -------------------------------------------------------------------
+
+// A tube of ROWS rings of n corners (placed every frame by Hands.update).
+function makeArm(scene, n) {
+  const arm = new Mesh("handArm", scene);
+  const idx = [];
+  for (let r = 0; r + 1 < ROWS; r++) {
+    for (let i = 0; i < n; i++) {
+      const a = r * n + i, b = r * n + ((i + 1) % n), c = (r + 1) * n + ((i + 1) % n), d = (r + 1) * n + i;
+      idx.push(a, b, c, a, c, d);
+    }
+  }
+  const vd = new VertexData();
+  vd.positions = new Float32Array(ROWS * n * 3);
+  vd.normals = new Float32Array(ROWS * n * 3);
+  vd.colors = new Float32Array(ROWS * n * 4).fill(1);
+  vd.indices = idx;
+  vd.applyToMesh(arm, true);
   return arm;
 }
+
+// The rings' places along the forearm (0 at the wrist, 1 at the elbow):
+// closer together near the wrist, where its shape changes.
+const ROW_T = Array.from({ length: ROWS }, (_, r) => Math.pow(r / (ROWS - 1), 1.7));
 
 export class Hands {
   constructor(scene) {
@@ -303,10 +838,18 @@ export class Hands {
     const m = new PBRMaterial("handSkin", scene);
     m.albedoColor = new Color3(...SKIN);
     m.metallic = 0;
-    m.roughness = 0.5;
+    m.roughness = 0.55;
     // (A little of their own light: under the roof they'd be in deep shade.)
     m.emissiveColor = new Color3(...SKIN).scale(0.06);
     this.mat = m;
+    // The forearms: plain skin, its colour in their vertices.
+    const a = new PBRMaterial("handArmSkin", scene);
+    a.albedoColor = Color3.White();
+    a.metallic = 0;
+    a.roughness = 0.55;
+    a.emissiveColor = m.emissiveColor.clone();
+    a.backFaceCulling = false;
+    this.armMat = a;
     this.sides = [];
     this.shown = false;
     this.body = null;
@@ -315,9 +858,33 @@ export class Hands {
     loadHand()
       .then((d) => {
         this.data = d;
+        this._skin(d.paint);
         if (this._wanted) this.attach(this._wanted);
       })
       .catch((err) => console.warn("Hands did not load", err));
+  }
+
+  // The painted skin onto the hands' material.
+  _skin(paint) {
+    const tex = (name, px, srgb) => {
+      const t = new DynamicTexture(name, { width: TEX, height: TEX }, this.scene, true, Texture.TRILINEAR_SAMPLINGMODE);
+      t.getContext().putImageData(new ImageData(px, TEX, TEX), 0, 0);
+      t.update(true);
+      t.gammaSpace = srgb;
+      t.wrapU = t.wrapV = Texture.CLAMP_ADDRESSMODE;
+      return t;
+    };
+    const m = this.mat;
+    m.albedoColor = Color3.White();
+    m.albedoTexture = tex("handSkinColour", paint.color, true);
+    m.bumpTexture = tex("handSkinRelief", paint.normal, false);
+    m.bumpTexture.level = 1;
+    m.metallicTexture = tex("handSkinShine", paint.rough, false);
+    m.useRoughnessFromMetallicTextureGreen = true;
+    m.useMetallnessFromMetallicTextureBlue = true;
+    m.useRoughnessFromMetallicTextureAlpha = false;
+    m.metallic = 1;
+    m.roughness = 1;
   }
 
   // Hold the wheel. `node`: what spins with it. In its space: `centre` of the
@@ -344,15 +911,14 @@ export class Hands {
       // up the rim toward 12 on both sides (so the index finger is on top).
       const out = r.scale(s * Math.cos(g)).add(u.scale(Math.sin(g)));
       const tan = u.scale(Math.cos(g)).subtract(r.scale(s * Math.sin(g)));
-      const { hand, wrist, across, det, shade } = buildHand(this.scene, this.data, rt);
+      const built = buildHand(this.scene, this.data, rt, R);
+      const { hand, det, shade } = built;
       this.det = det;
       // Into the wheel's space: x out from the middle, y toward the driver,
       // z up the rim. (Mirrored for the other hand: a left hand, not a copy.)
       const at = centre.add(out.scale(R));
       const M = Matrix.FromValues(out.x, out.y, out.z, 0, a.x, a.y, a.z, 0, tan.x, tan.y, tan.z, 0, at.x, at.y, at.z, 1);
       hand.bakeTransformIntoVertices(M);
-      const wristLocal = Vector3.TransformCoordinates(wrist, M);
-      const acrossLocal = Vector3.TransformNormal(across, M).normalize();
       hand.parent = node;
       hand.material = this.mat;
       hand.isPickable = false;
@@ -362,18 +928,51 @@ export class Hands {
       const xBody = Vector3.TransformCoordinates(Vector3.TransformCoordinates(at, nodeWorld), invBody).x;
       // The elbow: low beside the seat, out of view.
       const elbow = new Vector3(eye.x + Math.sign(xBody || s) * 0.24, eye.y - 0.55, eye.z - 0.08);
-      const arm = makeArm(this.scene);
-      // (The same overall shade as the hand, so there's no line at the wrist.)
-      const nv = arm.getTotalVertices();
-      const ac = new Float32Array(nv * 4);
-      for (let i = 0; i < nv; i++) ac.set([shade, shade * (0.97 + 0.03 * shade), shade * (0.95 + 0.05 * shade), 1], i * 4);
-      arm.setVerticesData("color", ac);
-      arm.material = this.mat;
+      // The wrist's edge in the hand's own space, and each corner of it
+      // measured from the wrist's middle: across (a), front to back (b) and
+      // along the arm (h), and the same for its surface's direction.
+      const up = Vector3.TransformNormal(built.up, M).normalize();
+      const ring = built.ring.map((c) => ({ ...c, p: Vector3.TransformCoordinates(c.p, M), n: Vector3.TransformNormal(c.n, M).normalize() }));
+      const W0 = ring.reduce((sum, c) => sum.addInPlace(c.p), new Vector3()).scaleInPlace(1 / ring.length);
+      const acr = Vector3.TransformNormal(built.across, M);
+      const x0 = acr.subtract(up.scale(Vector3.Dot(acr, up))).normalize();
+      const z0 = Vector3.Cross(x0, up);
+      let A0 = 0, B0 = 0;
+      const rim = ring.map((c) => {
+        const d = c.p.subtract(W0);
+        const e = { a: Vector3.Dot(d, x0), b: Vector3.Dot(d, z0), h: Vector3.Dot(d, up), na: Vector3.Dot(c.n, x0), nb: Vector3.Dot(c.n, z0), nh: Vector3.Dot(c.n, up), paint: c.paint, shade: c.shade };
+        A0 += (2 * e.a * e.a) / ring.length;
+        B0 += (2 * e.b * e.b) / ring.length;
+        return e;
+      });
+      // (The oval as big round as the wrist: the same spread either way.)
+      A0 = Math.sqrt(A0);
+      B0 = Math.sqrt(B0);
+      for (const e of rim) {
+        // Where it goes round the oval further up the arm.
+        const l = Math.hypot(e.a / A0, e.b / B0) || 1;
+        e.cos = e.a / A0 / l;
+        e.sin = e.b / B0 / l;
+      }
+      const nr = rim.length;
+      const arm = makeArm(this.scene, nr);
+      // Coloured as the wrist's edge (its paint and shade), so there's no
+      // line; the shade fades to the hand's overall shade a little way up.
+      const ac = new Float32Array(ROWS * nr * 4);
+      for (let row = 0; row < ROWS; row++) {
+        const f = smoothstep(0, 0.12, ROW_T[row]);
+        for (let i = 0; i < nr; i++) {
+          const { paint, shade: own } = rim[i];
+          const sh = lerp(own, shade, f);
+          ac.set([paint[0] * sh, paint[1] * sh, paint[2] * sh, 1], (row * nr + i) * 4);
+        }
+      }
+      arm.setVerticesData(VertexBuffer.ColorKind, ac);
+      arm.material = this.armMat;
       arm.isPickable = false;
       arm.renderingGroupId = group;
       arm.alwaysSelectAsActiveMesh = true;
-      arm.rotationQuaternion = new Quaternion();
-      this.sides.push({ hand, arm, wristLocal, acrossLocal, elbow });
+      this.sides.push({ hand, arm, elbow, W0, up, x0, rim, A0, B0, pos: new Float32Array(ROWS * nr * 3), nrm: new Float32Array(ROWS * nr * 3) });
     }
     this._wanted = opts;
     this._apply();
@@ -408,23 +1007,70 @@ export class Hands {
     if (!this.shown || !this.body) return;
     const bodyWorld = this.body.computeWorldMatrix(true);
     for (const s of this.sides) {
-      const wrist = Vector3.TransformCoordinatesToRef(s.wristLocal, s.hand.computeWorldMatrix(true), tmp);
-      const elbow = Vector3.TransformCoordinatesToRef(s.elbow, bodyWorld, tmp2);
-      s.arm.position.copyFrom(wrist);
-      const d = elbow.subtract(wrist);
-      const len = d.length();
-      s.arm.scaling.set(1, len, 1);
-      // Turned so its flat sides line up with the back of the hand.
-      d.scaleInPlace(1 / len);
-      const x = Vector3.TransformNormalToRef(s.acrossLocal, s.hand.getWorldMatrix(), tmp3);
-      x.subtractInPlace(d.scale(Vector3.Dot(x, d))).normalize();
-      const z = Vector3.CrossToRef(x, d, tmp4);
-      Quaternion.RotationQuaternionFromAxisToRef(x, d, z, s.arm.rotationQuaternion);
+      const Mh = s.hand.computeWorldMatrix(true);
+      const W = Vector3.TransformCoordinatesToRef(s.W0, Mh, tmp);
+      const U = Vector3.TransformNormalToRef(s.up, Mh, tmp2).normalize();
+      const X0 = Vector3.TransformNormalToRef(s.x0, Mh, tmp3);
+      const E = Vector3.TransformCoordinatesToRef(s.elbow, bodyWorld, tmp4);
+      const L = Vector3.Distance(W, E);
+      const ex = E.x - W.x, ey = E.y - W.y, ez = E.z - W.z;
+      // It leaves the wrist in line with the hand, then bends toward the
+      // elbow; only a little when the hand is turned far round (at full
+      // lock), as a wrist can only bend so far.
+      const lean = 0.04 + 0.26 * smoothstep(0.1, 0.8, (U.x * ex + U.y * ey + U.z * ez) / L);
+      const ux = U.x * L * lean, uy = U.y * L * lean, uz = U.z * L * lean;
+      const n = s.rim.length;
+      for (let row = 0; row < ROWS; row++) {
+        const t = ROW_T[row];
+        const t2 = t * t, t3 = t2 * t;
+        // Along a gentle curve from the wrist to the elbow.
+        const h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
+        const cx = W.x + h10 * ux + h01 * ex + h11 * ex;
+        const cy = W.y + h10 * uy + h01 * ey + h11 * ey;
+        const cz = W.z + h10 * uz + h01 * ez + h11 * ez;
+        const d10 = 3 * t2 - 4 * t + 1, d01 = -6 * t2 + 6 * t, d11 = 3 * t2 - 2 * t;
+        const D = tmp5.set(d10 * ux + (d01 + d11) * ex, d10 * uy + (d01 + d11) * ey, d10 * uz + (d01 + d11) * ez).normalize();
+        const Xr = tmp6.copyFrom(X0).subtractInPlace(D.scale(Vector3.Dot(X0, D))).normalize();
+        const Zx = Xr.y * D.z - Xr.z * D.y, Zy = Xr.z * D.x - Xr.x * D.z, Zz = Xr.x * D.y - Xr.y * D.x;
+        // Its size here: slim at the wrist, fuller up the arm, a little less
+        // at the elbow; and how far it has become an oval.
+        const dist = t * L;
+        const grow = smoothstep(ARM.swell[0], ARM.swell[1], dist);
+        const ease = smoothstep(L - 0.08, L, dist);
+        const A = s.A0 + (ARM.wide / 2 - s.A0) * grow - ((ARM.wide - ARM.elbowWide) / 2) * ease;
+        const B = s.B0 + (ARM.thick / 2 - s.B0) * grow - ((ARM.thick - ARM.elbowThick) / 2) * ease;
+        const oval = smoothstep(0, 0.13, dist);
+        for (let i = 0; i < n; i++) {
+          const e = s.rim[i];
+          const a = lerp(e.a, A * e.cos, oval);
+          const b = lerp(e.b, B * e.sin, oval);
+          const h = lerp(e.h, 0, oval);
+          const k = (row * n + i) * 3;
+          s.pos[k] = cx + Xr.x * a + D.x * h + Zx * b;
+          s.pos[k + 1] = cy + Xr.y * a + D.y * h + Zy * b;
+          s.pos[k + 2] = cz + Xr.z * a + D.z * h + Zz * b;
+          // Its surface's direction: the wrist's own, becoming the oval's.
+          const ol = Math.hypot(B * e.cos, A * e.sin) || 1;
+          const na = lerp(e.na, (B * e.cos) / ol, oval);
+          const nb = lerp(e.nb, (A * e.sin) / ol, oval);
+          const nh = lerp(e.nh, 0, oval);
+          let nx = Xr.x * na + D.x * nh + Zx * nb;
+          let ny = Xr.y * na + D.y * nh + Zy * nb;
+          let nz = Xr.z * na + D.z * nh + Zz * nb;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          s.nrm[k] = nx / nl;
+          s.nrm[k + 1] = ny / nl;
+          s.nrm[k + 2] = nz / nl;
+        }
+      }
+      s.arm.updateVerticesData(VertexBuffer.PositionKind, s.pos);
+      s.arm.updateVerticesData(VertexBuffer.NormalKind, s.nrm);
     }
     const e = Math.round(light * 20) / 20;
     if (e !== this.light) {
       this.light = e;
       this.mat.emissiveColor.set(SKIN[0] * 0.06 * e, SKIN[1] * 0.06 * e, SKIN[2] * 0.06 * e);
+      this.armMat.emissiveColor.copyFrom(this.mat.emissiveColor);
     }
   }
 }
