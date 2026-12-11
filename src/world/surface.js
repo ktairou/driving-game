@@ -32,14 +32,18 @@ export class Surface {
     for (const road of world.network.roads) {
       const n = road.count;
       const segs = road.closed ? n : n - 1;
+      // (A road's end where it joins another is the junction's apron instead: below.)
+      const trimmed = (i) => road.trims?.some(([a, b]) => i >= a && i < b);
       for (let i = 0; i < segs; i++) {
-        // (A road's end where it joins another is the junction's apron instead: below.)
-        if (road.trims?.some(([a, b]) => i >= a && i < b)) continue;
+        if (trimmed(i)) continue;
         const j = (i + 1) % n;
         const a = road.points[i];
         const b = road.points[j];
         const hw = Math.max(halfWidthAt(road, i), halfWidthAt(road, j));
-        const seg = { ax: a[0], az: a[1], bx: b[0], bz: b[1], ha: road.heights[i] + LIFT, hb: road.heights[j] + LIFT, wa: halfWidthAt(road, i), wb: halfWidthAt(road, j) };
+        // (Ends with no segment beyond them: the road stops square there.)
+        const openA = (!road.closed && i === 0) || trimmed((i - 1 + n) % n);
+        const openB = (!road.closed && j === n - 1) || trimmed(j);
+        const seg = { ax: a[0], az: a[1], bx: b[0], bz: b[1], ha: road.heights[i] + LIFT, hb: road.heights[j] + LIFT, wa: halfWidthAt(road, i), wb: halfWidthAt(road, j), openA, openB };
         const reach = hw + SHOULDER + 0.2;
         const gx0 = Math.floor((Math.min(a[0], b[0]) - reach) / CELL);
         const gx1 = Math.floor((Math.max(a[0], b[0]) + reach) / CELL);
@@ -84,6 +88,7 @@ export class Surface {
     if (!list) return null;
     let core = null; // the highest asphalt over the point
     let edge = null; // the highest shoulder
+    let wedge = null; // asphalt only round the outside of a bend
     for (const s of list) {
       if (s.apron) {
         const h = apronHeight(s.apron, x, z);
@@ -94,10 +99,17 @@ export class Surface {
       const abz = s.bz - s.az;
       const len2 = abx * abx + abz * abz || 1e-6;
       const t0 = ((x - s.ax) * abx + (z - s.az) * abz) / len2;
-      if (t0 < -0.02 || t0 > 1.02) continue;
       const t = t0 < 0 ? 0 : t0 > 1 ? 1 : t0;
       const hw = s.wa + (s.wb - s.wa) * t;
       const d = Math.hypot(x - (s.ax + abx * t), z - (s.az + abz * t));
+      if (t0 < -0.02 || t0 > 1.02) {
+        // (Past a sample where the road bends on, within its width of that
+        // sample: the outside of the bend, which no segment covers square on.)
+        if ((t0 < 0 ? s.openA : s.openB) || d > hw) continue;
+        const h = t0 < 0 ? s.ha : s.hb;
+        if (y === undefined || h <= y + stepUp) wedge = wedge === null ? h : Math.max(wedge, h);
+        continue;
+      }
       if (d > hw + SHOULDER) continue;
       const on = d <= hw;
       const h = s.ha + (s.hb - s.ha) * t - (on ? 0 : (SHOULDER_DROP * (d - hw)) / SHOULDER);
@@ -107,6 +119,7 @@ export class Surface {
     }
     // (Where another road joins, road.js leaves its shoulder out: asphalt wins.
     // But not a road far below: the edge of a flyover over it is what you're on.)
+    if (core === null) core = wedge;
     if (core !== null && (edge === null || core >= edge - 0.3)) return { h: core, core: true };
     return edge === null ? null : { h: edge, core: false };
   }
@@ -138,8 +151,21 @@ export class Surface {
     this.pads.push({ x, z, ux, uz, hu, hw, top, r: Math.hypot(hu, hw) });
   }
 
+  // The same, a triangle (the pavement round a town junction's corners).
+  addTriPad(a, b, c, top) {
+    const x = (a[0] + b[0] + c[0]) / 3;
+    const z = (a[1] + b[1] + c[1]) / 3;
+    const r = Math.max(...[a, b, c].map((p) => Math.max(Math.abs(p[0] - x), Math.abs(p[1] - z))));
+    this.pads.push({ x, z, tri: [a, b, c], top, r });
+  }
+
   pad(x, z, y, stepUp, top) {
     for (const p of this.pads) {
+      if (p.tri) {
+        if (Math.abs(x - p.x) > p.r || Math.abs(z - p.z) > p.r || !inTriangle(x, z, p.tri)) continue;
+        if (p.top > top && (y === undefined || p.top <= y + stepUp)) top = p.top;
+        continue;
+      }
       const rx = x - p.x;
       const rz = z - p.z;
       if (Math.abs(rx) > p.r || Math.abs(rz) > p.r) continue;
@@ -148,4 +174,12 @@ export class Surface {
     }
     return top;
   }
+}
+
+function inTriangle(x, z, [a, b, c]) {
+  const s = (p, q) => (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0]);
+  const d1 = s(a, b);
+  const d2 = s(b, c);
+  const d3 = s(c, a);
+  return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
 }

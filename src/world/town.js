@@ -327,30 +327,51 @@ export async function buildTown(scene, world, colliders) {
     // Pavements both sides of the main street.
     const walk = builder(paversMat);
     const curbH = 0.12;
-    // Pavement pieces between side streets.
-    const cuts = [...new Set(crossXs.map((x) => Math.round(x)))].sort((a, b) => a - b);
-    const pieces = [];
-    let from = sx0;
-    for (const cx of cuts) {
-      if (cx - 8 > from) pieces.push([from, cx - 8]);
-      from = Math.max(from, cx + 8);
+    const grassy = BRIGHT && (t.style === "british" || t.style === "city");
+    // Where side streets leave it, on the side they leave from: a junction
+    // with an apron (junctions.js) from one end of its curves to the other;
+    // any other side street (a crossroads) 8 m either side of it.
+    const ownJoins = (world.network.joins ?? []).filter((jn) => {
+      const [x, z] = jn.road.points[jn.end];
+      return jn.town && jn.main === mainRoad && x > sx0 - 20 && x < sx1 + 20 && Math.abs(z - sz) < 15;
+    });
+    const cutsOn = { [-1]: [], [1]: [] };
+    for (const jn of ownJoins) {
+      const c = jn.centre(jn.mCut);
+      const xs = jn.sides.map((s) => s.pts[1].x);
+      cutsOn[Math.sign(c[1] - sz)].push([Math.min(...xs), Math.max(...xs)]);
     }
-    if (from < sx1) pieces.push([from, sx1]);
+    const apronRoads = new Set(ownJoins.map((jn) => jn.road));
+    for (const r of world.network.roads) {
+      if (r === mainRoad || apronRoads.has(r)) continue;
+      for (const [x, z] of r.points) {
+        if (x < sx0 - 10 || x > sx1 + 10 || Math.abs(z - sz) > 12) continue;
+        for (const side of [-1, 1]) if (side * (z - sz) > ROAD_HALF_WIDTH - 2) cutsOn[side].push([x - 8, x + 8]);
+      }
+    }
+    const inCut = (side, x, pad) => cutsOn[side].some(([a, b]) => x > a - pad && x < b + pad);
     for (const side of [-1, 1]) {
       const zi = sz + side * ROAD_HALF_WIDTH;
       const zo = sz + side * (ROAD_HALF_WIDTH + SIDEWALK + 2);
       const y = ground + 0.04 + curbH;
       const za = Math.min(zi, zo);
       const zb = Math.max(zi, zo);
+      // Pavement pieces between them.
+      const pieces = [];
+      let from = sx0;
+      for (const [a, b] of [...cutsOn[side]].sort((p, q) => p[0] - q[0])) {
+        if (a > from) pieces.push([from, a]);
+        from = Math.max(from, b);
+      }
+      if (from < sx1) pieces.push([from, sx1]);
       for (const [px0, px1] of pieces) {
         world.addSlab(px0, px1, za, zb, y);
         if (BRIGHT) {
           // Kerb, grass strip, paving, outwards from the road.
-          const grass = t.style === "british" || t.style === "city";
           const bands = [
             [kerbMat, 0, 0.3],
-            ...(grass ? [[vergeMat, 0.3, 1.4]] : []),
-            [paversMat, grass ? 1.4 : 0.3, SIDEWALK + 2],
+            ...(grassy ? [[vergeMat, 0.3, 1.4]] : []),
+            [paversMat, grassy ? 1.4 : 0.3, SIDEWALK + 2],
           ];
           for (const [mat, d0, d1] of bands) {
             const z0 = zi + side * d0;
@@ -364,6 +385,73 @@ export async function buildTown(scene, world, colliders) {
           walk.addQuad([px0, ground - 0.2, zi], [px1, ground - 0.2, zi], [px1, y, zi], [px0, y, zi], [0, 0, -side], [px0 / 2, 0], [px1 / 2, 0], [px1 / 2, 0.15], [px0 / 2, 0.15]);
         }
         if (px1 - px0 > 20) pavementSpots.push({ island: isl.id, x0: px0 + 3, x1: px1 - 3, z: sz + side * (ROAD_HALF_WIDTH + 2.4), y });
+      }
+    }
+    // Round each junction's curves: the kerb following the apron's edges,
+    // the pavement filling the corner out to where the main street's
+    // pavement and one as wide up the side street would meet.
+    const PAVE = SIDEWALK + 2;
+    for (const jn of ownJoins) {
+      for (const sd of jn.sides) {
+        const K = sd.pts.slice(1); // (from where the curve leaves the main street)
+        const first = K[0];
+        const last = K[K.length - 1];
+        const top = (p) => p.y + curbH;
+        // The far corner: the main street's pavement's outer line, crossed
+        // with the side street's, as offset from its last stretch.
+        const o0 = [first.x + first.n[0] * PAVE, first.z + first.n[1] * PAVE];
+        const o1 = [last.x + last.n[0] * PAVE, last.z + last.n[1] * PAVE];
+        const pr = K[Math.max(0, K.length - 4)];
+        const d1 = [last.x - pr.x, last.z - pr.z];
+        let Q = null;
+        if (Math.abs(d1[1]) > 1e-3) {
+          // (The main street runs along x, so its pavement's outer line is z = o0's.)
+          const s = (o0[1] - o1[1]) / d1[1];
+          Q = [o1[0] + d1[0] * s, o0[1]];
+          // (Not where the side street leaves at a slant and they meet far off.)
+          if (Math.hypot(Q[0] - o0[0], Q[1] - o0[1]) > PAVE * 2.5 || Math.sign(Q[1] - sz) !== Math.sign(o0[1] - sz) || Math.abs(Q[1] - sz) < Math.abs(o0[1] - sz) - 0.5) Q = null;
+        }
+        const yQ = top(first);
+        // Bands out from the kerb line, as on the straight: kerb, grass, then
+        // the paving out to the far corner.
+        const at = (p, d) => [p.x + p.n[0] * d, top(p), p.z + p.n[1] * d];
+        const flat = (g, a, b, c) => {
+          const n0 = g.addVertex(a, [0, 1, 0], [a[0] / 2, a[2] / 2]);
+          const n1 = g.addVertex(b, [0, 1, 0], [b[0] / 2, b[2] / 2]);
+          const n2 = g.addVertex(c, [0, 1, 0], [c[0] / 2, c[2] / 2]);
+          g.addTriangle(n0, n1, n2, [0, 1, 0]);
+          // (The car's wheels and you on foot rest on it: surface.js.)
+          world.surface.addTriPad([a[0], a[2]], [b[0], b[2]], [c[0], c[2]], Math.min(a[1], b[1], c[1]));
+        };
+        const band = (g, d0, d1) => {
+          for (let i = 0; i + 1 < K.length; i++) {
+            flat(g, at(K[i], d0), at(K[i + 1], d0), at(K[i + 1], d1));
+            flat(g, at(K[i], d0), at(K[i + 1], d1), at(K[i], d1));
+          }
+        };
+        const kerbG = BRIGHT ? builder(kerbMat) : walk;
+        const paveG = walk;
+        let inner = 0;
+        if (BRIGHT) {
+          band(kerbG, 0, 0.3);
+          inner = 0.3;
+          if (grassy) {
+            band(builder(vergeMat), 0.3, 1.4);
+            inner = 1.4;
+          }
+        }
+        if (Q) {
+          const q = [Q[0], yQ, Q[1]];
+          flat(paveG, at(first, inner), at(first, PAVE), q);
+          for (let i = 0; i + 1 < K.length; i++) flat(paveG, at(K[i], inner), q, at(K[i + 1], inner));
+          flat(paveG, at(last, inner), q, at(last, PAVE));
+        } else band(paveG, inner, Math.min(PAVE, 3));
+        // The kerb's face, down to the road.
+        for (let i = 0; i + 1 < K.length; i++) {
+          const a = K[i];
+          const b = K[i + 1];
+          kerbG.addQuad([a.x, a.y - 0.25, a.z], [b.x, b.y - 0.25, b.z], [b.x, top(b), b.z], [a.x, top(a), a.z], [-a.n[0], 0, -a.n[1]], [0, 0], [1, 0], [1, 0.15], [0, 0.15]);
+        }
       }
     }
     // Red surface and give-way triangles where each side street meets the main street.
@@ -393,8 +481,8 @@ export async function buildTown(scene, world, colliders) {
       }
     }
     for (let x = sx0 + 10, k = 0; x < sx1 - 5; x += 32, k++) {
-      if (onSideStreet(x, 10)) continue;
       const side = k % 2 === 0 ? 1 : -1;
+      if (onSideStreet(x, 10) || inCut(side, x, 2)) continue;
       const z = sz + side * (ROAD_HALF_WIDTH + 0.8);
       const yaw = side > 0 ? Math.PI : 0;
       lampMatrices.push(Matrix.Compose(Vector3.One(), Quaternion.RotationYawPitchRoll(yaw, 0, 0), new Vector3(x, ground + 0.16, z)));

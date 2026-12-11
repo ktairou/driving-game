@@ -1,6 +1,7 @@
 import { MeshBuilder, StandardMaterial, Color3, Matrix, Quaternion, Vector3 } from "@babylonjs/core";
 import { mulberry32 } from "../noise.js";
 import { inTown } from "./road.js";
+import { offAprons } from "./junctions.js";
 import { dragStripAt } from "./dragstrips.js";
 import { worksLimitAt } from "./roadworks.js";
 import { ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP } from "./layout.js";
@@ -77,9 +78,11 @@ export class TrafficLights {
           const island = world.islandAt(px, pz);
           const side = island && island.def.drive === "left" ? -1 : 1;
           // right of travel = (dz, -dx)
-          const x = px + dz * side * (ROAD_HALF_WIDTH + 0.7);
-          const z = pz - dx * side * (ROAD_HALF_WIDTH + 0.7);
-          const y = world.getHeight(x, z);
+          let x = px + dz * side * (ROAD_HALF_WIDTH + 0.7);
+          let z = pz - dx * side * (ROAD_HALF_WIDTH + 0.7);
+          // (Not out on a junction's apron: back on the kerb round its curve.)
+          [x, z] = offAprons(net.joins ?? [], x, z, 0.7);
+          const y = world.surfaceHeight(x, z);
           colliders.addCircle(x, z, 0.18);
           // Faces the traffic coming towards it.
           heads.push({ x, y, z, yaw: Math.atan2(-dx, -dz) });

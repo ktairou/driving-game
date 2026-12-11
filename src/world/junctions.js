@@ -188,7 +188,9 @@ function makeJoin(j) {
   if (FB.C[0] - FA.C[0] < 4) return null;
 
   const end = S.points[idx(0)];
-  const town = !!townAt(end[0], end[1], 20);
+  // (In a town, on its main street: kerbs and pavements round it, town.js.)
+  const tw = townAt(end[0], end[1], 20);
+  const town = !!tw && Math.abs(end[1] - tw.street.z) < 15;
   const corner = (F, away) => {
     const d = F.d;
     const alpha = Math.acos(clamp(away * d[0], -1, 1));
@@ -461,4 +463,25 @@ export function apronHeight(join, x, z) {
     if (l1 >= -1e-4 && l2 >= -1e-4 && l3 >= -1e-4) return l1 * P[a + 1] + l2 * P[b + 1] + l3 * P[c + 1];
   }
   return null;
+}
+
+// (x, z), or if it is on a junction's apron, the nearest point of the
+// apron's curved sides, `gap` out beyond them (for posts placed by the road).
+export function offAprons(joins, x, z, gap) {
+  for (const jn of joins) {
+    if (apronHeight(jn, x, z) === null) continue;
+    let best = null;
+    let bd = Infinity;
+    for (const sd of jn.sides) {
+      for (const p of sd.pts) {
+        const d = Math.hypot(p.x - x, p.z - z);
+        if (d < bd) {
+          bd = d;
+          best = p;
+        }
+      }
+    }
+    return [best.x + best.n[0] * gap, best.z + best.n[1] * gap];
+  }
+  return [x, z];
 }
