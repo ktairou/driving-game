@@ -18,6 +18,7 @@ import { buildLandmarks } from "./world/landmarks.js";
 import { buildNature } from "./world/nature.js";
 import { buildXmas } from "./world/xmas.js";
 import { buildRoundabouts } from "./world/roundabouts.js";
+import { planCarParks, buildCarParks } from "./world/carParks.js";
 import { ChristmasElf, elfPortrait } from "./world/elf.js";
 import { buildShops } from "./world/shops.js";
 import { buildGroundCover } from "./world/groundCover.js";
@@ -159,6 +160,8 @@ async function start() {
   const townCameras = planTownCameras(world);
   // ...and the street race start gates (no trees on their posts).
   const streetRaces = planStreetRaces(world);
+  // ...and a car park by each town (after all the others, so it keeps clear of them).
+  const carParks = planCarParks(world);
   setProgress(0.22, "Laying the land and sea…");
   await nextFrame();
   buildTerrain(scene, world);
@@ -171,6 +174,7 @@ async function start() {
   const town = await buildTown(scene, world, colliders);
   const landmarks = buildLandmarks(scene, world, colliders);
   const stationParts = buildStations(scene, world, colliders, stations);
+  const carParkParts = buildCarParks(scene, world, colliders, carParks);
   const homeParts = buildHome(scene, world, colliders, home);
   // (The rooms are lit by their own lamp, never the sun.)
   home.parts = homeParts;
@@ -180,7 +184,7 @@ async function start() {
   const landmarkModels = new LandmarkModels(scene, world, colliders);
   const londonEye = new LondonEye(scene, world, colliders);
   const parks = buildParks(scene, world, colliders, town.parks, preset, town.lampGlow);
-  town.lampSpots.push(...stationParts.lampSpots, ...parks.lampSpots, ...dragParts.lampSpots);
+  town.lampSpots.push(...stationParts.lampSpots, ...carParkParts.lampSpots, ...parks.lampSpots, ...dragParts.lampSpots);
   const flags = buildFlags(scene, world, colliders, { roofs: town.roofs, parks: town.parks, stations, strips });
   // (Mixed in near the front, so some people stroll in the parks even when there are few people.)
   parks.walkSpots.forEach((sp, i) => town.pavementSpots.splice(Math.min(town.pavementSpots.length, i * 3), 0, sp));
@@ -248,6 +252,11 @@ async function start() {
   );
   const lights = new TrafficLights(scene, world, colliders);
   const traffic = new Traffic(scene, world, [{ id: "gt", mesh: lod, length: 4.6, halfWidth: 1.0, weight: 1, parked: true, coloured: true, tailLamps: lod.metadata?.tailLamps }, ...kinds.filter(Boolean)], preset);
+  // Cars in the car parks' bays: about half full (fewer on a slower setting).
+  {
+    const share = 0.55 * Math.min(1, Math.max(0.5, preset.parked / 38));
+    for (const p of carParks) for (const b of p.bays) if (b.pick < share) traffic.addParked(b.x, b.z, b.yaw, traffic._colour(), traffic._pickType(true).id).kerb = true;
+  }
   traffic.lights = lights;
   // Brake lights and a soft shadow under every vehicle (yours is the extra one).
   const carFx = new CarFx(scene, traffic.maxInstances + 1);
@@ -271,7 +280,7 @@ async function start() {
 
   sky.light.excludedMeshes.push(...homeParts.inside.meshes, ...shops.meshes);
   const csm = createShadows(scene, sky.light, chase.camera, preset);
-  for (const m of [...car.shadowMeshes, ...town.casters, ...nature.casters, ...cover.casters, ...road.casters, ...landmarks.casters, ...londonEye.casters, ...traffic.types.map((t) => t.mesh), ...lights.casters, ...stationParts.casters, ...homeParts.casters, ...parks.casters, ...flags.casters, ...dragParts.casters, ...trapParts.casters, ...gateParts.casters]) csm.addShadowCaster(m, false);
+  for (const m of [...car.shadowMeshes, ...town.casters, ...nature.casters, ...cover.casters, ...road.casters, ...landmarks.casters, ...londonEye.casters, ...traffic.types.map((t) => t.mesh), ...lights.casters, ...stationParts.casters, ...carParkParts.casters, ...homeParts.casters, ...parks.casters, ...flags.casters, ...dragParts.casters, ...trapParts.casters, ...gateParts.casters]) csm.addShadowCaster(m, false);
   // Only what's near you is put through the shadow pass. Left to itself it
   // works through every caster on the whole map, for every cascade, every
   // frame: about a third of the frame's time on an iPad's setting. The near
@@ -1002,6 +1011,8 @@ async function start() {
     return n[0].toUpperCase() + n.slice(1);
   };
   for (const s of stations) PLACES.push({ name: shortName(s), country: s.island.name, x: s.x, z: s.z, station: s });
+  // Car parks: listed with the towns.
+  for (const p of carParks) PLACES.push({ name: p.name, country: p.island.name, x: p.ox, z: p.oz, carPark: p });
   // Drag strips: picking one drives you into its staging box.
   setDragStrips(strips);
   for (const s of strips) {
@@ -1894,7 +1905,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, colliders, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, colliders, carParks, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

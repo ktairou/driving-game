@@ -176,9 +176,11 @@ export class Surface {
   }
 
   // A flat top drawn over levelled ground (a drive, a forecourt, a strip):
-  // centre (x, z), half sizes hu along (ux, uz) and hw across it.
-  addPad(x, z, ux, uz, hu, hw, top) {
-    this.pads.push({ x, z, ux, uz, hu, hw, top, r: Math.hypot(hu, hw) });
+  // centre (x, z), half sizes hu along (ux, uz) and hw across it. (`grade`:
+  // it rises this much per metre along (ux, uz), as a car park beside a road
+  // that climbs.)
+  addPad(x, z, ux, uz, hu, hw, top, grade = 0) {
+    this.pads.push({ x, z, ux, uz, hu, hw, top, grade, r: Math.hypot(hu, hw) });
   }
 
   // The same, a triangle (the pavement round a town junction's corners).
@@ -199,8 +201,10 @@ export class Surface {
       const rx = x - p.x;
       const rz = z - p.z;
       if (Math.abs(rx) > p.r || Math.abs(rz) > p.r) continue;
-      if (Math.abs(rx * p.ux + rz * p.uz) > p.hu || Math.abs(rx * p.uz - rz * p.ux) > p.hw) continue;
-      if (p.top > top && (y === undefined || p.top <= y + stepUp)) top = p.top;
+      const along = rx * p.ux + rz * p.uz;
+      if (Math.abs(along) > p.hu || Math.abs(rx * p.uz - rz * p.ux) > p.hw) continue;
+      const pt = p.top + (p.grade ? p.grade * along : 0);
+      if (pt > top && (y === undefined || pt <= y + stepUp)) top = pt;
     }
     return top;
   }
