@@ -68,12 +68,25 @@ export class Surface {
         z0 = Math.min(z0, jn.pos[v + 2]);
         z1 = Math.max(z1, jn.pos[v + 2]);
       }
-      for (let gz = Math.floor(z0 / CELL); gz <= Math.floor(z1 / CELL); gz++) {
-        for (let gx = Math.floor(x0 / CELL); gx <= Math.floor(x1 / CELL); gx++) {
-          const k = gx * 100003 + gz;
-          let list = this.cells.get(k);
-          if (!list) this.cells.set(k, (list = []));
-          list.push({ apron: jn });
+      const file = (x0, x1, z0, z1, item) => {
+        for (let gz = Math.floor(z0 / CELL); gz <= Math.floor(z1 / CELL); gz++) {
+          for (let gx = Math.floor(x0 / CELL); gx <= Math.floor(x1 / CELL); gx++) {
+            const k = gx * 100003 + gz;
+            let list = this.cells.get(k);
+            if (!list) this.cells.set(k, (list = []));
+            list.push(item);
+          }
+        }
+      };
+      file(x0, x1, z0, z1, { apron: jn });
+      // Its gravel edges in the country (road.js: drawJoins), as a road's.
+      if (jn.town) continue;
+      for (const sd of jn.sides) {
+        for (let i = 0; i + 1 < sd.pts.length; i++) {
+          const a = sd.pts[i];
+          const b = sd.pts[i + 1];
+          const r = SHOULDER + 0.2;
+          file(Math.min(a.x, b.x) - r, Math.max(a.x, b.x) + r, Math.min(a.z, b.z) - r, Math.max(a.z, b.z) + r, { verge: [a, b] });
         }
       }
     }
@@ -93,6 +106,19 @@ export class Surface {
       if (s.apron) {
         const h = apronHeight(s.apron, x, z);
         if (h !== null && (y === undefined || h <= y + stepUp)) core = core === null ? h : Math.max(core, h);
+        continue;
+      }
+      if (s.verge) {
+        const [a, b] = s.verge;
+        const abx = b.x - a.x;
+        const abz = b.z - a.z;
+        const t = Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz || 1e-6)));
+        const nx = a.n[0] + (b.n[0] - a.n[0]) * t;
+        const nz = a.n[1] + (b.n[1] - a.n[1]) * t;
+        const d = (x - a.x - abx * t) * nx + (z - a.z - abz * t) * nz;
+        if (d < 0 || d > SHOULDER || Math.hypot(x - a.x - abx * t, z - a.z - abz * t) > d + 0.05) continue;
+        const h = a.y + (b.y - a.y) * t - 0.005 - (SHOULDER_DROP * d) / SHOULDER;
+        if (y === undefined || h <= y + stepUp) edge = edge === null ? h : Math.max(edge, h);
         continue;
       }
       const abx = s.bx - s.ax;

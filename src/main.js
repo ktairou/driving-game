@@ -629,7 +629,12 @@ async function start() {
       const [tx, tz] = r.tangents[i];
       const isl = world.islandAt(x, z);
       const lane = isl && isl.def.drive === "left" ? -LANE_OFFSET : LANE_OFFSET;
-      return { x: x + tz * lane, z: z - tx * lane, heading: Math.atan2(tx, tz), y: r.heights[i] };
+      // (On a junction's apron the road's own height is not what is drawn
+      // there, junctions.js: the surface's, nearest that.)
+      const px = x + tz * lane;
+      const pz = z - tx * lane;
+      const onApron = r.trims?.some(([a, b]) => i >= a && i <= b);
+      return { x: px, z: pz, heading: Math.atan2(tx, tz), y: onApron ? world.surfaceHeight(px, pz, r.heights[i] + 1.5) : r.heights[i] };
     };
     const clear = ({ x, z, heading, y }) => {
       const s = Math.sin(heading);

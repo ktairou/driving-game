@@ -6,7 +6,6 @@ import { apronHeight, apronOutline } from "./junctions.js";
 
 const CELL = 2; // physics height grid spacing in metres
 const GROUND_STEP = 6; // terrain.js: metres between the drawn ground's points
-const CAP_REACH = 8.5; // a ground point's triangles reach this far from it (6 m squares, cut corner to corner)
 const ROAD_BLEND = 34; // width of the cut / fill slope beside the road
 const SEA_FLOOR = -24;
 
@@ -419,37 +418,50 @@ export class Island {
 
     // The drawn ground (terrain.js) has a point only every 6 m, too few to
     // follow a junction's curved edges: between a point under the road and
-    // one up a bank it would rise over the edge. So round each junction,
-    // every ground point whose triangles could reach its apron is kept below
-    // the lowest edge near it (terrain.js and surface.js both apply it).
-    // (Where a road beside is higher, its gravel edge goes deeper to meet
-    // the ground: road.js.)
+    // one up a bank it would rise over the edge. So round each junction's
+    // edges (and its gravel edges, out to where they meet the ground), the
+    // ground's triangles under them are lowered, each just enough, a few
+    // times over (terrain.js and surface.js both apply it).
     this.groundCaps = new Map();
+    const limits = []; // [x, z, the most the ground may be there]
     for (const jn of network.joins ?? []) {
       const ring = apronOutline(jn);
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-      for (const [px, pz] of ring) {
-        x0 = Math.min(x0, px);
-        x1 = Math.max(x1, px);
-        z0 = Math.min(z0, pz);
-        z1 = Math.max(z1, pz);
+      if (!ring.some(([x, z]) => this.contains(x, z))) continue;
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i];
+        const b = ring[(i + 1) % ring.length];
+        const k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])));
+        for (let s = 0; s < k; s++) limits.push([lerp(a[0], b[0], s / k), lerp(a[1], b[1], s / k), lerp(a[2], b[2], s / k) - 0.06]);
       }
-      const i0 = Math.floor((x0 - CAP_REACH - minX) / GROUND_STEP);
-      const i1 = Math.ceil((x1 + CAP_REACH - minX) / GROUND_STEP);
-      const j0 = Math.floor((z0 - CAP_REACH - minZ) / GROUND_STEP);
-      const j1 = Math.ceil((z1 + CAP_REACH - minZ) / GROUND_STEP);
-      for (let j = j0; j <= j1; j++) {
-        for (let i = i0; i <= i1; i++) {
-          const px = minX + i * GROUND_STEP;
-          const pz = minZ + j * GROUND_STEP;
-          let low = Infinity;
-          for (const [rx, rz, ry] of ring) if (Math.abs(rx - px) < CAP_REACH && Math.abs(rz - pz) < CAP_REACH && ry < low) low = ry;
-          if (low === Infinity) continue;
-          const key = i * 100003 + j;
-          const cap = low - 0.2;
-          if (!(this.groundCaps.get(key) <= cap)) this.groundCaps.set(key, cap);
+      if (jn.town) continue;
+      for (const sd of jn.sides) {
+        for (const p of sd.pts) {
+          limits.push([p.x + p.n[0] * 0.8, p.z + p.n[1] * 0.8, p.y - 0.1]);
+          limits.push([p.x + p.n[0] * 1.6, p.z + p.n[1] * 1.6, p.y - 0.14]);
         }
       }
+    }
+    const ground = (i, j) => this.groundPoint(i, j);
+    for (let pass = 0; pass < 6 && limits.length; pass++) {
+      let moved = 0;
+      for (const [x, z, top] of limits) {
+        const fx = (x - minX) / GROUND_STEP;
+        const fz = (z - minZ) / GROUND_STEP;
+        const i = Math.floor(fx);
+        const j = Math.floor(fz);
+        const tx = fx - i;
+        const tz = fz - j;
+        // (terrain.js: triangles (i,j)(i+1,j)(i+1,j+1) and (i,j)(i+1,j+1)(i,j+1).)
+        const corners = tx >= tz ? [[i, j], [i + 1, j], [i + 1, j + 1]] : [[i, j], [i + 1, j + 1], [i, j + 1]];
+        const h00 = ground(i, j);
+        const h11 = ground(i + 1, j + 1);
+        const h = tx >= tz ? h00 + tx * (ground(i + 1, j) - h00) + tz * (h11 - ground(i + 1, j)) : h00 + tz * (ground(i, j + 1) - h00) + tx * (h11 - ground(i, j + 1));
+        const over = h - top;
+        if (over <= 0) continue;
+        moved++;
+        for (const [ci, cj] of corners) this.groundCaps.set(ci * 100003 + cj, ground(ci, cj) - over - 0.01);
+      }
+      if (!moved) break;
     }
   }
 

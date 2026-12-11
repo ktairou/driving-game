@@ -389,6 +389,14 @@ export class Traffic {
     car.y = p.y + 0.04;
     car.yaw = Math.atan2(dx, dz);
     car.pitch = -Math.atan(p.slope * car.dir);
+    // (Over a junction's apron, where the road's own heights are not what is
+    // drawn there (junctions.js): on the surface itself.)
+    if (car.road.trims?.some(([a, b]) => car.s >= a - 1 && car.s <= b + 1)) {
+      const w = this.world;
+      const h = (d) => w.surfaceHeight(car.x + dx * d, car.z + dz * d, car.y + 1.5);
+      car.y = h(0);
+      car.pitch = -Math.atan((h(1.5) - h(-1.5)) / 3);
+    }
   }
 
   // How sharply the road bends over the next stretch (radians per metre).
