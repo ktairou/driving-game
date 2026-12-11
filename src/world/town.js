@@ -332,7 +332,7 @@ export async function buildTown(scene, world, colliders) {
     // with an apron (junctions.js) from one end of its curves to the other;
     // any other side street (a crossroads) 8 m either side of it.
     const ownJoins = (world.network.joins ?? []).filter((jn) => {
-      const [x, z] = jn.road.points[jn.end];
+      const [x, z] = jn.pt;
       return jn.town && jn.main === mainRoad && x > sx0 - 20 && x < sx1 + 20 && Math.abs(z - sz) < 15;
     });
     const cutsOn = { [-1]: [], [1]: [] };

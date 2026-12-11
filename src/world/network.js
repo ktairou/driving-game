@@ -475,14 +475,15 @@ export class RoadNetwork {
       ...this.junctions.map((j) => ({ x: j.road.points[j.end][0], z: j.road.points[j.end][1] })),
       ...this.crossings.map((c) => ({ x: c.x, z: c.z })),
     ];
-    // Rounded corners where a road ends on another (junctions.js). The rest
-    // (crossroads, drag strips, junctions too close together) stay plain:
-    // road.js just leaves gaps in the paint and gravel round them.
+    // Rounded corners where a road ends on another or crosses it
+    // (junctions.js). The rest (drag strips, junctions too close together)
+    // stay plain: road.js just leaves gaps in the paint and gravel round them.
     this.joins = buildJoins(this);
     const joined = new Set(this.joins.map((jn) => jn.junction));
+    const crossed = (c) => this.joins.filter((jn) => jn.junction.crossing === c).length === 2;
     this.plainPoints = [
       ...this.junctions.filter((j) => !joined.has(j)).map((j) => ({ x: j.road.points[j.end][0], z: j.road.points[j.end][1] })),
-      ...this.crossings.map((c) => ({ x: c.x, z: c.z })),
+      ...this.crossings.filter((c) => !crossed(c)).map((c) => ({ x: c.x, z: c.z })),
     ];
   }
 

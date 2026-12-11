@@ -108,6 +108,18 @@ export function buildJoins(network) {
     const join = makeJoin(j);
     if (join) joins.push(join);
   }
+  // A crossroads: the road crossing, either side of the one it crosses, as
+  // two roads joining it (in a town, the one crossing its main street).
+  for (const c of network.crossings) {
+    const t = townAt(c.x, c.z, 20);
+    const alongX = (r, i) => Math.abs(r.tangents[i][0]) > 0.9;
+    const aMain = t ? alongX(c.a, c.i) : true;
+    const [M, at, S, base] = aMain ? [c.a, c.i, c.b, c.j] : [c.b, c.j, c.a, c.i];
+    for (const dir of [1, -1]) {
+      const join = makeJoin({ road: S, other: M, at, base, dir, crossing: c });
+      if (join) joins.push(join);
+    }
+  }
   // Two on the same side of a road whose corners would overlap: both stay plain.
   const clash = new Set();
   for (const a of joins) {
@@ -132,8 +144,12 @@ function makeJoin(j) {
   const M = j.other;
   if (M.strip || M.motorway) return null;
   const n = S.count;
-  const e = j.end;
-  const idx = (m) => (e === 0 ? m : n - 1 - m);
+  // (Samples counted away from where it meets the other road: from its end,
+  // or for a crossroads from the crossing, one way.)
+  const base = j.base ?? (j.end === 0 ? 0 : n - 1);
+  const dir = j.dir ?? (j.end === 0 ? 1 : -1);
+  const room = S.closed ? n : dir > 0 ? n - 1 - base : base;
+  const idx = (m) => (S.closed ? (((base + dir * m) % n) + n) % n : base + dir * m);
   const A = new Along(M);
   const hwM = halfWidthAt(M, j.at);
   const centre = (m) => S.points[idx(m)];
@@ -147,7 +163,7 @@ function makeJoin(j) {
     const w = halfWidthAt(S, idx(m)) * sd;
     return [c[0] + r[0] * w, c[1] + r[1] * w];
   };
-  const mMax = Math.min(n - 3, 40);
+  const mMax = Math.min(room - 2, 40);
   if (mMax < 12) return null;
   for (let k = -12; k <= 12; k++) if (M.bridge[A.idx(j.at + k)]) return null;
   for (let m = 0; m <= mMax; m++) if (S.bridge[idx(m)]) return null;
@@ -367,11 +383,14 @@ function makeJoin(j) {
   }
 
   // The trim: the joining road's last mCut segments.
-  const trim = e === 0 ? [0, mCut] : [n - 1 - mCut, n - 1];
+  const trim = dir > 0 ? [base, base + mCut] : [base - mCut, base];
+  if (trim[0] < 0 || trim[1] > n - 1) return null; // (across the start of a loop)
   return {
     junction: j,
     road: S,
-    end: e,
+    end: j.end,
+    dir,
+    pt: S.points[idx(0)],
     main: M,
     side,
     town,

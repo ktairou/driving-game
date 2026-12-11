@@ -439,7 +439,7 @@ function giveWay(jn, white, yellow, onTop) {
   };
   // Which way along the road joined the lane coming in lies from the middle.
   const t = S.tangents[jn.idx(4)];
-  const toward = jn.end === 0 ? [-t[0], -t[1]] : t;
+  const toward = [-t[0] * jn.dir, -t[1] * jn.dir];
   const lane = S.drive === "left" ? -2.5 : 2.5;
   const c4 = jn.centre(4);
   const way = Math.sign(A.local(c4[0] + toward[1] * lane, c4[1] - toward[0] * lane, mids[4].s / STEP, 12).u - mids[4].s / STEP);
