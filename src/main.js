@@ -20,6 +20,7 @@ import { buildXmas } from "./world/xmas.js";
 import { buildRoundabouts } from "./world/roundabouts.js";
 import { planCarParks, buildCarParks } from "./world/carParks.js";
 import { planRunningTracks, buildRunningTracks } from "./world/runningTracks.js";
+import { planSpeedSigns, SpeedSigns } from "./world/speedSigns.js";
 import { ChristmasElf, elfPortrait } from "./world/elf.js";
 import { buildShops } from "./world/shops.js";
 import { buildGroundCover } from "./world/groundCover.js";
@@ -179,6 +180,7 @@ async function start() {
   const stationParts = buildStations(scene, world, colliders, stations);
   const carParkParts = buildCarParks(scene, world, colliders, carParks);
   const trackParts = buildRunningTracks(scene, world, colliders, runningTracks);
+  const speedSigns = new SpeedSigns(scene, world, colliders, planSpeedSigns(world), settings.units);
   const homeParts = buildHome(scene, world, colliders, home);
   // (The rooms are lit by their own lamp, never the sun.)
   home.parts = homeParts;
@@ -1831,6 +1833,7 @@ async function start() {
     }
     // Speed limit sign, in the same units as the speed; the speed turns red when over.
     const limitKmh = speedLimitAt(vehicle.x, vehicle.z);
+    speedSigns.setUnits(settings.units); // (the signs by the road too)
     const limit = settings.units === "mph" ? Math.round((limitKmh * 0.621371) / 5) * 5 : limitKmh;
     if (limit !== shownLimit) {
       shownLimit = limit;
@@ -1911,7 +1914,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, colliders, carParks, runningTracks, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, colliders, carParks, runningTracks, speedSigns, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 
