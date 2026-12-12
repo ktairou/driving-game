@@ -50,6 +50,12 @@ export class World {
   }
 
   // Natural ground, before roads (used while planning the roads).
+  // (As baseHeight, but as if there were no rivers.)
+  dryHeight(x, z) {
+    const i = this.islandAt(x, z);
+    return i ? i.dryHeight(x, z) : SEA_FLOOR;
+  }
+
   baseHeight(x, z) {
     const i = this.islandAt(x, z);
     return i ? i.baseHeight(x, z) : SEA_FLOOR;

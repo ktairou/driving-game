@@ -4,6 +4,7 @@ import { halfWidthAt } from "./motorway.js";
 import { buildCurve } from "./network.js";
 import { apronHeight, apronOutline } from "./junctions.js";
 import { ISLAND_R } from "./roundabouts.js";
+import { carveRiver } from "./rivers.js";
 
 const CELL = 2; // physics height grid spacing in metres
 const GROUND_STEP = 6; // terrain.js: metres between the drawn ground's points
@@ -265,7 +266,13 @@ export class Island {
     return lerp(shore, SEA_FLOOR, smoothstep(d.coast - 120, d.coast + 40, reach));
   }
 
+  // The land before any road: with the rivers cut into it (rivers.js), or as
+  // it would be without them.
   baseHeight(x, z) {
+    return carveRiver(this.dryHeight(x, z), x, z);
+  }
+
+  dryHeight(x, z) {
     let h = this._natural(x, z);
     for (const k of this.hills) h += k.h * (1 - smoothstep(0, k.r, Math.hypot(x - k.x, z - k.z)));
     for (const p of this.plateaus) h = lerp(p.h, h, smoothstep(p.r, p.r + 50, Math.hypot(x - p.x, z - p.z)));

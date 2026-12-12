@@ -1,5 +1,5 @@
 import { clamp, lerp, smoothstep } from "../noise.js";
-import { RACE_TRACKS, ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, ROAD_HALF_WIDTH, BRIDGE_DECK, NARROW, TOWNS, BACK, BACK_STREETS } from "./layout.js";
+import { RACE_TRACKS, ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, ROAD_HALF_WIDTH, BRIDGE_DECK, NARROW, TOWNS, BACK, BACK_STREETS, RIVER_DECK } from "./layout.js";
 
 // A drag strip's road ends this many metres before the strip's far end (its
 // tyre wall), so a car following it or put back on it stops clear of it.
@@ -8,6 +8,7 @@ import { motorwayWidths, MOTORWAY_HW } from "./motorway.js";
 import { buildJoins } from "./junctions.js";
 import { planRoundabouts, RING_R, RING_HW } from "./roundabouts.js";
 import { planSlips } from "./slips.js";
+import { riverSpans } from "./rivers.js";
 
 // A motorway crossing a road goes over it on a bridge (a flyover): its
 // surface this far above the road's, which leaves 5.5 m of headroom under
@@ -307,6 +308,17 @@ function relaxBends(points, minR = 30) {
   }
 }
 
+// Marks where a road crosses the rivers as bridge, high enough over the
+// water, and says where (rivers.js riverSpans).
+function overRivers(id, points, h, bridge) {
+  const spans = riverSpans(id, points);
+  for (const s of spans) {
+    for (let i = s.i0; i <= s.i1; i++) bridge[i] = true;
+    for (let i = Math.max(0, s.i0 - 8); i <= Math.min(points.length - 1, s.i1 + 8); i++) h[i] = Math.max(h[i], RIVER_DECK);
+  }
+  return spans;
+}
+
 // (layout.js NARROW: one lane each way.)
 const narrow = { hw: NARROW.hw, lanes: NARROW.lanes, laneW: NARROW.lane };
 
@@ -320,16 +332,17 @@ export class RoadNetwork {
       const points = buildCurve(isl.road, ROAD_SAMPLE_STEP, true);
       straighten(points);
       const island = world.islandById(isl.id);
-      const raw = points.map(([x, z]) => Math.max(world.baseHeight(x, z), 2.5));
-      const bridge = points.map(([x, z]) => world.baseHeight(x, z) < 1.5);
+      const raw = points.map(([x, z]) => Math.max(world.dryHeight(x, z), 2.5));
+      const bridge = points.map(([x, z]) => world.dryHeight(x, z) < 1.5);
       raw.forEach((v, i) => bridge[i] && (raw[i] = BRIDGE_DECK.beam));
+      const rivers = overRivers(isl.id, points, raw, bridge);
       smoothHeights(raw, true, 22, 4);
       for (let i = 0; i < points.length; i++) {
         const town = island.townBlend(points[i][0], points[i][1], 70);
         raw[i] = lerp(raw[i], town.h, town.w);
       }
       limitGrade(raw, true, 0.09);
-      this._add({ id: isl.id, island: isl.id, closed: true, points, heights: raw, bridge, drive: isl.drive, style: null });
+      this._add({ id: isl.id, island: isl.id, closed: true, points, heights: raw, bridge, rivers, drive: isl.drive, style: null });
     }
 
     // Open roads: the roads inside each country first, then the bridges
@@ -348,9 +361,10 @@ export class RoadNetwork {
       if (!c.back) relaxBends(points);
       this._reach(points);
       const deck = BRIDGE_DECK[c.bridgeStyle];
-      const base = points.map(([x, z]) => world.baseHeight(x, z));
+      const base = points.map(([x, z]) => world.dryHeight(x, z));
       const bridge = base.map((b) => b < 1.5);
       const h = base.map((b, i) => (bridge[i] ? deck : Math.max(b, 2.5)));
+      const rivers = overRivers(c.id, points, h, bridge);
       smoothHeights(h, false, 22, 4);
       const n = points.length;
       // Flat through towns, like the main streets they cross.
@@ -382,7 +396,7 @@ export class RoadNetwork {
         // Its middle, for anything that wants to know where it is.
         [tower.x, tower.z] = points[Math.round((i0 + i1) / 2)];
       }
-      const road = this._add({ id: c.id, island: c.island ?? null, closed: false, points, heights: h, bridge, drive: c.drive, style: c.bridge ?? null, from: c.from, to: c.to, towerSpan, country: !!c.country, ...(c.back ? { back: c.back, hw: BACK.hw, lanes: BACK.lanes, laneW: BACK.laneW } : {}) });
+      const road = this._add({ id: c.id, island: c.island ?? null, closed: false, points, heights: h, bridge, rivers, drive: c.drive, style: c.bridge ?? null, from: c.from, to: c.to, towerSpan, country: !!c.country, ...(c.back ? { back: c.back, hw: BACK.hw, lanes: BACK.lanes, laneW: BACK.laneW } : {}) });
       if (startJ) this.junctions.push({ road, end: 0, other: startJ.road, at: startJ.at });
       if (endJ) this.junctions.push({ road, end: n - 1, other: endJ.road, at: endJ.at });
     }
@@ -430,9 +444,11 @@ export class RoadNetwork {
       const points = buildCurve(m.points, ROAD_SAMPLE_STEP, false);
       const n = points.length;
       const deck = BRIDGE_DECK.motorway;
-      const base = points.map(([x, z]) => world.baseHeight(x, z));
+      const base = points.map(([x, z]) => world.dryHeight(x, z));
       const bridge = base.map((b) => b < 1.5);
+      const sea = bridge.slice();
       const h = base.map((b, i) => (bridge[i] ? deck : Math.max(b, 2.5)));
+      const rivers = overRivers(m.id, points, h, bridge);
       smoothHeights(h, false, 40, 5);
       for (const isl of world.islands) {
         for (let i = 0; i < n; i++) {
@@ -467,7 +483,7 @@ export class RoadNetwork {
         }
       }
       limitGrade(h, false, 0.05, new Set([0, n - 1, ...flyover]));
-      for (let i = 0; i < n; i++) if (bridge[i] && !flyover.has(i)) h[i] = Math.max(h[i], deck * 0.6);
+      for (let i = 0; i < n; i++) if (sea[i] && !flyover.has(i)) h[i] = Math.max(h[i], deck * 0.6);
       // Round off the sharp tops and bottoms of the climbs (at the top of a
       // flyover's ramp, a sharp edge throws a fast car off the road for a
       // moment): each height becomes the average of those within 16 m either
@@ -487,7 +503,7 @@ export class RoadNetwork {
       }
       const drive = world.islandById(m.island).def.drive;
       const hws = motorwayWidths(n, ROAD_SAMPLE_STEP, !!startJ, !!endJ);
-      const road = this._add({ id: m.id, name: m.name, island: m.island, closed: false, points, heights: h, bridge, drive, style: null, motorway: true, hws, flyover, signs: m.signs ?? null });
+      const road = this._add({ id: m.id, name: m.name, island: m.island, closed: false, points, heights: h, bridge, rivers, drive, style: null, motorway: true, hws, flyover, signs: m.signs ?? null });
       if (startJ) this.junctions.push({ road, end: 0, other: startJ.road, at: startJ.at });
       if (endJ) this.junctions.push({ road, end: n - 1, other: endJ.road, at: endJ.at });
     }

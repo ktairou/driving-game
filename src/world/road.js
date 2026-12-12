@@ -7,6 +7,7 @@ import { TOWNS, ISLANDS, ROAD_HALF_WIDTH, ROAD_LANE, ROAD_LANES, ROAD_SAMPLE_STE
 import { MOTORWAY_HW, halfWidthAt, laneOffset, widthShare } from "./motorway.js";
 import { slipBeside } from "./slips.js";
 import { SEA_FLOOR } from "./islands.js";
+import { buildRiverBridge, wallMaterial } from "./riverBridges.js";
 import { buildTowerBridge } from "./towerBridge.js";
 import { isParkingKerb } from "./parking.js";
 import { apronHeight } from "./junctions.js";
@@ -139,6 +140,7 @@ export function buildRoad(scene, world, colliders) {
     const F = frames(road);
     if (road.motorway) {
       buildMotorway(scene, world, road, F, { asphaltTop, gravel, white, steel, concrete }, keep, colliders, nearCasters);
+      for (const s of road.rivers ?? []) buildRiverBridge(scene, road, F, s, keep, nearCasters);
       continue;
     }
     const hw = road.hw ?? ROAD_HALF_WIDTH;
@@ -306,6 +308,7 @@ export function buildRoad(scene, world, colliders) {
       const b0 = Math.max(0, r0 - 6);
       const b1 = Math.min(closed ? r1raw + 6 : n - 1, r1raw + 6);
       const pieces = (tower && tower.i0 >= b0 && tower.i1 <= b1 ? [[b0, tower.i0], [tower.i1, b1]] : [[b0, b1]]).filter(([p0, p1]) => p1 > p0);
+      const river = road.rivers?.find((s) => s.i0 >= r0 && s.i1 <= r1raw);
       const deck = new GeometryBuilder();
       const walls = new GeometryBuilder();
       for (const [p0, p1] of pieces) {
@@ -335,7 +338,7 @@ export function buildRoad(scene, world, colliders) {
       const piers = [];
       for (let k = b0 + 10; k < b1 - 6; k += 20) {
         const f = F[k % n];
-        if (!isBridge(k) || (tower && k > tower.i0 - 4 && k < tower.i1 + 4)) continue;
+        if (river || !isBridge(k) || (tower && k > tower.i0 - 4 && k < tower.i1 + 4)) continue;
         const ground = Math.max(world.baseHeight(f.c[0], f.c[2]), SEA_FLOOR);
         const hgt = f.c[1] - 1.4 - ground;
         if (hgt < 2) continue;
@@ -345,10 +348,11 @@ export function buildRoad(scene, world, colliders) {
         piers.push(pier);
       }
       if (deck.vertexCount) keep(deck.toMesh(`bridgeDeck_${road.id}_${r0}`, scene), concrete, true);
-      if (walls.vertexCount) keep(walls.toMesh(`bridgeWalls_${road.id}_${r0}`, scene), road.style === "suspension" ? red : concrete, true);
+      if (walls.vertexCount) keep(walls.toMesh(`bridgeWalls_${road.id}_${r0}`, scene), road.style === "suspension" ? red : (river && wallMaterial(scene, road, river)) || concrete, true);
       if (piers.length) keep(Mesh.MergeMeshes(piers, true, true), concrete, true);
 
-      if (road.style === "suspension") buildSuspension(scene, F, n, b0, b1, red, keep);
+      if (river) buildRiverBridge(scene, road, F, river, keep, nearCasters);
+      else if (road.style === "suspension") buildSuspension(scene, F, n, b0, b1, red, keep);
     }
     // (Tower Bridge is long, so its stretches cast shadows only when you're
     // near them: main.js adds and drops them.)

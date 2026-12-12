@@ -323,12 +323,12 @@ export const TOWN_CAMERAS = [
 // the Statue of Liberty race now comes to its finish from the south, so its
 // run-out was moved on past the finish that way.)
 export const STREET_RACES = [
-  { id: "street-big-ben", name: "Big Ben to Stonehenge", island: "britain", x: -403.46, z: -138.36, heading: 3.0827, start: [-405.07, -108.4], via: [[721.29, -73.95]], finish: [-310.5, 364.2], runout: [-401.61, 145.39], length: 3042 },
+  { id: "street-big-ben", name: "Big Ben to Stonehenge", island: "britain", x: -403.46, z: -138.36, heading: 3.0827, start: [-405.07, -108.4], via: [[721.29, -73.95]], finish: [-346.8, 311.64], runout: [-401.61, 145.39], length: 2978 },
   { id: "street-stonehenge", name: "Stonehenge to Tower Bridge", island: "britain", x: -99.1, z: 9.42, heading: -1.782, start: [-69.94, 16.47], via: [[-727.81, -310.12]], finish: [724.93, 41.47], runout: [624.44, 254.28], length: 2902 },
   { id: "street-eiffel-tower", name: "Eiffel Tower to Notre-Dame", island: "france", x: 2673.73, z: -128.8, heading: -0.0158, start: [2674.37, -158.8], via: [[3328.9, -179.3]], finish: [2515.62, -239.42], runout: [2282, -294], length: 2242 },
   { id: "street-pyramids", name: "Pyramids to Abu Simbel", island: "egypt", x: -25.55, z: -2688.65, heading: -2.9505, start: [-19.7, -2659.23], via: [[-231.35, -3216.96]], finish: [494.67, -2230.15], runout: [286.38, -2115.73], length: 2796 },
-  { id: "street-statue-of-liberty", name: "Statue of Liberty to Mount Rushmore", island: "usa", x: -2189.8, z: 350.36, heading: -0.5859, start: [-2174.08, 324.82], via: [[-2352.46, 452.8], [-2614.96, -163.84]], finish: [-3305.57, 203.53], runout: [-3159.38, 391.17], length: 2452 },
-  { id: "street-empire-state-building", name: "Empire State Building to Hollywood sign", island: "usa", x: -2820.52, z: 310.16, heading: 0.0233, start: [-2820.64, 280.16], via: [[-2640.84, 697.27]], finish: [-2834.61, -518], runout: [-2594.79, -518.76], length: 3250 },
+  { id: "street-statue-of-liberty", name: "Statue of Liberty to Mount Rushmore", island: "usa", x: -2201.29, z: 366.74, heading: -0.638, start: [-2184.37, 341.97], via: [[-2352.46, 452.8], [-2614.96, -163.84]], finish: [-3318.82, 174.41], runout: [-3159.38, 391.17], length: 2400 },
+  { id: "street-empire-state-building", name: "Empire State Building to Hollywood sign", island: "usa", x: -2813.71, z: 208.59, heading: -0.194, start: [-2806.94, 179.37], via: [[-2640.84, 697.27]], finish: [-2834.61, -518], runout: [-2594.79, -518.76], length: 3352 },
   // (Lap races on the race tracks, RACE_TRACKS above: three times round.)
   { id: "track-egypt-3", name: "Desert Circuit · 3 laps", island: "egypt", x: 151.27, z: -2368.53, heading: 1.5609, start: [121.27, -2368.55], via: [[241.58, -2245.07], [44.86, -2196.22], [121.27, -2368.55], [241.58, -2245.07], [44.86, -2196.22], [121.27, -2368.55], [241.58, -2245.07], [44.86, -2196.22]], finish: [159.27, -2368.43], runout: [319.32, -2331.67], length: 2990 },
 ];
@@ -362,6 +362,28 @@ export const RACE_TRACKS = [
   { id: "track-egypt", name: "Desert Circuit", island: "egypt", points: [[31.6, -2363.1], [101.6, -2368.1], [181.6, -2368.1], [261.6, -2365.6], [311.6, -2343.1], [326.6, -2298.1], [301.6, -2255.6], [251.6, -2243.1], [206.6, -2263.1], [171.6, -2293.1], [131.6, -2288.1], [116.6, -2248.1], [141.6, -2208.1], [101.6, -2183.1], [41.6, -2198.1], [1.6, -2243.1], [-8.4, -2308.1], [1.6, -2348.1]], link: [[97.3, -2114], [94.5, -2182.6]] },
 ];
 
+// Rivers (rivers.js), in metres, not stretched: each from the sea (its first
+// point) to its spring. `hw`: half its width. `bridges`: the kind of bridge
+// (riverBridges.js) for each road it crosses, in order along that road.
+export const RIVERS = [
+  { id: "britainRiver", island: "britain", hw: 24,
+    points: [[-600, 1010], [-560, 900], [-500, 760], [-440, 600], [-390, 470], [-325, 365], [-200, 375], [-60, 360], [90, 330], [200, 265], [290, 160], [380, 100], [470, 62], [560, 25], [650, 55], [740, 90], [850, 110], [1010, 115]],
+    bridges: { britain: [{ kind: "stone" }, { kind: "cable" }], britainNorth: [{ kind: "chain", paint: [0.1, 0.32, 0.2] }], britainEast: [{ kind: "arch", paint: [0.62, 0.1, 0.07] }] } },
+  { id: "franceRiver", island: "france", hw: 24,
+    points: [[1890, 330], [2060, 335], [2150, 335], [2230, 340], [2330, 375], [2420, 440], [2500, 525], [2560, 610], [2600, 690], [2620, 790], [2640, 900]],
+    bridges: { franceNorthCoast: [{ kind: "arch", paint: [0.8, 0.84, 0.86] }, { kind: "stone" }] } },
+  { id: "franceSouthRiver", island: "france", hw: 22,
+    points: [[3440, -930], [3400, -780], [3385, -640], [3300, -520], [3190, -460], [3125, -400], [3080, -310], [3040, -215], [3000, -150]],
+    bridges: { france: [{ kind: "royal", paint: [0.35, 0.5, 0.45] }], motorwayFrance: [{ kind: "cable" }] } },
+  { id: "nile", island: "egypt", hw: 26,
+    points: [[430, -1900], [390, -2020], [368, -2090], [372, -2170], [415, -2290], [430, -2400], [412, -2475], [380, -2580], [330, -2720], [260, -2850], [130, -2880], [10, -2870], [-70, -2820], [-130, -2760]],
+    bridges: { egypt: [{ kind: "pharaoh" }], egyptPyramids: [{ kind: "pharaoh" }], egyptEast: [{ kind: "cable" }], egyptSouthEast: [{ kind: "arch", paint: [0.85, 0.6, 0.18] }] } },
+  { id: "usaRiver", island: "usa", hw: 20,
+    points: [[-1890, 340], [-2050, 345], [-2175, 320], [-2290, 290], [-2400, 285], [-2520, 290], [-2640, 296], [-2740, 304], [-2820, 308], [-2920, 300], [-3040, 285], [-3180, 270], [-3330, 235], [-3450, 240], [-3600, 250]],
+    bridges: { usa: [{ kind: "truss", paint: [0.16, 0.36, 0.42] }, { kind: "truss", paint: [0.5, 0.12, 0.07] }], usaSouth: [{ kind: "cable" }], usaEast: [{ kind: "chain", paint: [0.65, 0.12, 0.05] }] } },
+];
+
+export const RIVER_DECK = 7; // the lowest a road crosses one (metres above the water)
 // Deck heights above the sea. Tower Bridge sits lower, like the real one, so
 // the road can climb up to it from the beach within the grade limit.
 export const BRIDGE_DECK = { beam: 14, suspension: 22, tower: 9, motorway: 12 };
@@ -489,13 +511,13 @@ const TOWN_PLANS = {
   ] },
   Ashby: { north: 178, south: 100, back: [
     { d: 75, x0: 176, x1: 520 },
-    { d: 148, x0: 340, x1: 500, from: 75 },
+    { d: 148, x0: 340, x1: 484, from: 75 },
     { d: -72, x0: 200, x1: 420 },
   ] },
   Paris: { north: 104, south: 176, back: [
     { d: 75, x0: 2400, x1: 2890 },
     { d: -75, x0: 2400, x1: 2890 },
-    { d: -146, x0: 2738, x1: 2866, from: -75 },
+    { d: -146, x0: 2738, x1: 2850, from: -75 },
   ] },
   Belleville: { north: 104, south: 176, back: [
     { d: 75, x0: 2766, x1: 3044 },
