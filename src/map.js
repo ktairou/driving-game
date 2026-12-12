@@ -170,9 +170,12 @@ export function renderMapImage(world, parks = []) {
     ctx.lineJoin = "round";
     ctx.stroke();
   };
-  for (const r of world.network.roads) drawRoad(r, 7, "#3b3f45");
-  for (const r of world.network.roads) drawRoad(r, 3.5, r.closed ? "#f4f1e8" : "#ffe08a");
-  // Motorways: wide and blue.
+  const ordinary = world.network.roads.filter((r) => !r.slip);
+  for (const r of ordinary) drawRoad(r, 7, "#3b3f45");
+  for (const r of ordinary) drawRoad(r, 3.5, r.closed ? "#f4f1e8" : "#ffe08a");
+  // Motorways: wide and blue (and their slip roads, narrower).
+  for (const r of world.network.roads) if (r.slip) drawRoad(r, 6, "#16326e");
+  for (const r of world.network.roads) if (r.slip) drawRoad(r, 3, "#4f8ef7");
   for (const r of world.network.roads) if (r.motorway) drawRoad(r, 11, "#16326e");
   for (const r of world.network.roads) if (r.motorway) drawRoad(r, 6.5, "#4f8ef7");
   // Drag strips: wide and dark.

@@ -1,10 +1,11 @@
 import { MeshBuilder, Mesh, Vector3, DynamicTexture, Color3 } from "@babylonjs/core";
-import { lerp } from "../noise.js";
+import { clamp, lerp, smoothstep } from "../noise.js";
 import { GeometryBuilder, normalize, cross } from "../geom.js";
 import { surfaceMaterial, plainMaterial, rgb, cleanTarmac, cloneMaterial } from "./materials.js";
 import { LOOK } from "../look.js";
 import { TOWNS, ISLANDS, ROAD_HALF_WIDTH, ROAD_LANE, ROAD_LANES, ROAD_SAMPLE_STEP, MOTORWAY } from "./layout.js";
-import { halfWidthAt, laneOffset, widthShare } from "./motorway.js";
+import { MOTORWAY_HW, halfWidthAt, laneOffset, widthShare } from "./motorway.js";
+import { slipBeside } from "./slips.js";
 import { SEA_FLOOR } from "./islands.js";
 import { buildTowerBridge } from "./towerBridge.js";
 import { isParkingKerb } from "./parking.js";
@@ -150,11 +151,14 @@ export function buildRoad(scene, world, colliders) {
     // --- Asphalt -----------------------------------------------------------
     const surf = shared?.surf ?? new GeometryBuilder();
     const base = surf.vertexCount;
+    // (A slip road stops at the edge of the motorway it runs beside.)
+    const slip = road.slip;
+    const reach = (i, side) => (slip && side === slip.toward ? clamp(slip.w[i] - MOTORWAY_HW + 0.6, -hw, hw) : hw);
     for (let i = 0; i <= segs; i++) {
       const f = F[i % n];
       const v = (i * ROAD_SAMPLE_STEP) / ASPHALT_TILE;
-      surf.addVertex(at(f, -hw), f.n, [0, v]);
-      surf.addVertex(at(f, hw), f.n, [(2 * hw) / ASPHALT_TILE, v]);
+      surf.addVertex(at(f, -reach(i % n, -1)), f.n, [0, v]);
+      surf.addVertex(at(f, reach(i % n, 1)), f.n, [(2 * hw) / ASPHALT_TILE, v]);
     }
     // Where a road ends on another, its last stretch is the junction's
     // apron instead (junctions.js), and the road it joins has no edge of its
@@ -184,6 +188,7 @@ export function buildRoad(scene, world, colliders) {
       if (side === innerSide) continue;
       for (let k = 0; k < segs; k++) {
         if (bare(k) || bare(k + 1) || inTrim(k) || inMouth(k, side)) continue;
+        if (slip && side === slip.toward && k >= slip.gore - 2) continue;
         const f0 = F[k % n];
         const f1 = F[(k + 1) % n];
         const v0 = f0.along / 4;
@@ -206,7 +211,8 @@ export function buildRoad(scene, world, colliders) {
       g.addQuad(at(f0, off - w / 2), at(f1, off - w / 2), at(f1, off + w / 2), at(f0, off + w / 2), f0.n, [0, 0], [0, 1], [1, 1], [1, 0]);
     };
     const isUK = road.island === "britain";
-    for (let i = 0; i < segs; i++) {
+    if (slip) slipLines(road, F, lines, inTrim, inMouth);
+    for (let i = 0; i < segs && !slip; i++) {
       if (nearPlain(i, hw + 0.5) || nearPlain(i + 1, hw + 0.5) || inTrim(i)) continue;
       for (const side of [-1, 1]) {
         if (inMouth(i, side)) continue;
@@ -248,6 +254,7 @@ export function buildRoad(scene, world, colliders) {
         if (rb || isBridge(i) || nearMeet(i, hw + 10) || inTown(f.c[0], f.c[2], 30) || !world.isClear(f.c[0], f.c[2])) return false;
         // (Nor across the mouth of a road that joins it at a slant.)
         const q = at(f, side * railOff);
+        if (slip && (world.getRoadDistance(q[0], q[2]) < ROAD_HALF_WIDTH + 0.3 || (side === slip.toward && i > slip.gore - 4))) return false;
         if (nearMeet(i, hw + 40) && world.getRoadDistance(q[0], q[2]) < hw + 0.5) return false;
         const p = at(f, side * (hw + 9));
         return f.c[1] - world.baseHeight(p[0], p[2]) > 2.5;
@@ -360,6 +367,38 @@ export function buildRoad(scene, world, colliders) {
   return { meshes, casters, nearCasters };
 }
 
+// A slip road's paint: a solid line along its outer edge, which runs into
+// the motorway's own as it tapers in, and one along its inner edge up to
+// where it comes alongside (from there the motorway's dashes: buildMotorway),
+// with white stripes over the wedge between the two.
+const SLIP_NOSE = 10; // samples past `gore` where the wedge comes to its point
+const MW_EDGE = MOTORWAY_HW - MOTORWAY.shoulder; // the motorway's edge line
+function slipLines(road, F, lines, inTrim, inMouth) {
+  const { gore, toward, w } = road.slip;
+  const n = road.count;
+  const hw = road.hw;
+  const out = (i) => {
+    const t = smoothstep(n - 30, n - 1, i);
+    return -toward * lerp(hw - 0.35, MW_EDGE - 0.1 - w[i], t);
+  };
+  const inn = (i) => toward * Math.min(hw - 0.35, lerp(hw - 0.35, w[i] - MW_EDGE, smoothstep(gore - 4, gore + SLIP_NOSE, i)));
+  const line = (off, wide, i) => lines.addQuad(at(F[i], off(i) - wide / 2), at(F[i + 1], off(i + 1) - wide / 2), at(F[i + 1], off(i + 1) + wide / 2), at(F[i], off(i) + wide / 2), F[i].n, [0, 0], [0, 1], [1, 1], [1, 0]);
+  for (let i = 0; i + 1 < n; i++) {
+    if (inTrim(i)) continue;
+    if (!inMouth(i, -toward)) line(out, 0.15, i);
+    if (i < gore + SLIP_NOSE && !inMouth(i, toward)) line(inn, 0.15, i);
+    // The stripes, slanting forwards from the motorway's edge line.
+    if (i > gore - 16 && i < gore + SLIP_NOSE - 3 && i % 3 === 0 && w[i] - hw < MOTORWAY_HW + 0.5) {
+      const a = (k) => toward * Math.min(w[k] - MW_EDGE, hw + 6.5);
+      if (Math.abs(a(i) - inn(i)) < 0.8) continue;
+      const on = (p, m) => [p[0] - F[i].right[2] * m, p[1], p[2] + F[i].right[0] * m];
+      const p = at(F[i], a(i));
+      const q = at(F[i + 2], inn(i + 2));
+      lines.addQuad(p, on(p, 0.6), on(q, 0.6), q, F[i].n, [0, 0], [0, 1], [1, 1], [1, 0]);
+    }
+  }
+}
+
 // Which of a road's segments are left to a junction's apron (its end, where
 // it joins another), and which lie across the mouth of a road joining it, on
 // which side (junctions.js).
@@ -456,6 +495,9 @@ function giveWay(jn, white, yellow, onTop) {
   const c4 = jn.centre(4);
   const way = Math.sign(A.local(c4[0] + toward[1] * lane, c4[1] - toward[0] * lane, mids[4].s / STEP, 12).u - mids[4].s / STEP);
   const F = jn.fits[way < 0 ? 0 : 1];
+  // (A slip road off a motorway is all one way: its line goes right across.
+  // One onto a motorway is only driven into: no line, and no middle line on either.)
+  if (S.slip?.on) return;
   const quad = (s0, s1, o0, o1) => {
     const P = [[s0, o0], [s1, o0], [s1, o1], [s0, o1]].map(([s, o]) => {
       const [x, z] = A.world(s / STEP, o);
@@ -468,7 +510,8 @@ function giveWay(jn, white, yellow, onTop) {
     const sc = sAt(jn.hwM + (d0 + d1) / 2);
     if (sc === null || !way) continue;
     const se = F.C[0] + (F.d[0] * (om - F.C[1])) / F.d[1];
-    const from = sc + way * 0.15;
+    const G = jn.fits[way < 0 ? 1 : 0];
+    const from = S.slip ? G.C[0] + (G.d[0] * (om - G.C[1])) / G.d[1] + way * 0.3 : sc + way * 0.15;
     const len = (se - from) * way - 0.3;
     const [on, gap] = style === "uk" ? [0.6, 0.3] : style === "usa" ? [len, 0] : [0.5, 0.4];
     for (let a = 0; a < len - 0.05; a += on + gap) {
@@ -476,6 +519,7 @@ function giveWay(jn, white, yellow, onTop) {
       quad(from + way * a, from + way * b, sig * (jn.hwM + d0), sig * (jn.hwM + d1));
     }
   }
+  if (S.slip) return;
   // The middle line, from where the road now stops on to the give-way line.
   const stop = jn.hwM + bands[bands.length - 1][1] + 0.6;
   const strip = (g, p, q, r, off, w) => {
@@ -580,6 +624,7 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
       // Gravel verges on land, sloping off into a skirt that hides any gap.
       if (!bridge && !nearPlain(i, ROAD_HALF_WIDTH + 1.5) && !inTrim(i)) {
         for (const side of [-1, 1]) {
+          if (slipBeside(world.network, road, i, side)) continue;
           const f0 = F[i];
           const f1 = F[i + 1];
           const v0 = f0.along / 4;
@@ -594,7 +639,11 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
       // where it narrows, just the edges and a solid line down the middle,
       // and an ordinary dashed middle line where it's as narrow as an ordinary road.
       if (!nearPlain(i, ROAD_HALF_WIDTH + 0.5) && !nearPlain(i + 1, ROAD_HALF_WIDTH + 0.5) && !inTrim(i)) {
-        for (const side of [-1, 1]) line(lines, (k) => side * (hw(k) - shoulder * share(k) - 0.35 * (1 - share(k))), 0.2, i);
+        for (const side of [-1, 1]) {
+          const m = slipBeside(world.network, road, i, side, SLIP_NOSE);
+          // (Beside a slip road: short dashes, to cross either way.)
+          if (!m || i % 2 === 0) line(lines, (k) => side * (hw(k) - shoulder * share(k) - 0.35 * (1 - share(k))), 0.2, i);
+        }
         if (s > 0.98) {
           for (const side of [-1, 1]) {
             line(lines, () => side * (median - 0.25), 0.15, i);
@@ -617,6 +666,7 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
       // Barriers along both edges on land (bridges have their own walls).
       if (s > 0.5 && !bridge) {
         for (const side of [-1, 1]) {
+          if (slipBeside(world.network, road, i, side)) continue;
           box(steel, (k) => side * (hw(k) + 0.25), (k) => side * (hw(k) + 0.45), 0, 0.78, i);
           wall(side * (hw(i) + 0.25), i);
         }

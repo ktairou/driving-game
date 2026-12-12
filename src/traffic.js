@@ -123,10 +123,17 @@ export class Traffic {
       this.junctionsByRoad.get(j.other).push(j);
     }
 
+    // Where slip roads (slips.js) leave and join each motorway.
+    this.slipsByRoad = new Map();
+    for (const m of world.network.merges) {
+      if (!this.slipsByRoad.has(m.motorway)) this.slipsByRoad.set(m.motorway, []);
+      this.slipsByRoad.get(m.motorway).push(m);
+    }
+
     // Spread evenly along all the roads laid end to end, so long roads get
     // more cars than short ones and every road gets its share.
     // (Not round a roundabout: cars only go on one from its arms.)
-    const roads = world.network.roads.filter((r) => r.style !== "drag" && !r.ring);
+    const roads = world.network.roads.filter((r) => r.style !== "drag" && !r.ring && !r.slip);
     // Samples of the roads that aren't motorways, every 20 m, by square, for
     // bringing their cars back near you.
     this.localCells = new Map();
@@ -346,6 +353,10 @@ export class Traffic {
     if (car.road.hws) {
       const shut = closedLane(car.road, car.s, car.dir);
       if (shut === k) k = shut === 0 ? 1 : k - 1;
+      // (Turning off soon: in the slow lane. Else out of it where others are
+      // coming on from a slip road.)
+      if (car.exit) k = 0;
+      else if (k === 0 && shut !== 1 && this._joiners(car)) k = 1;
     } else if (k === 0 && n > 2 && inTown(x, z, 10)) k = 1;
     return k;
   }
@@ -615,7 +626,7 @@ export class Traffic {
       // room to stop for a queue, or a car stopped in the lane.)
       const look = Math.max(36, 16 + car.speed * 3);
       const ahead = (ox, oz, r, length) => {
-        if (merging) r += 2;
+        if (merging || Math.abs(car.lane - (car.laneTarget ?? car.lane)) > 1.2) r += 2; // (or changing lanes)
         const rx = ox - car.x;
         const rz = oz - car.z;
         const along = rx * fx + rz * fz;
@@ -666,6 +677,10 @@ export class Traffic {
       // way to anyone coming round.
       if (car.road.ring) target = Math.min(target, RING_SPEED, this._rbRound(car));
       else if (car.road.rbArms) target = Math.min(target, this._rbEntry(car));
+      // (Waiting for room to join a motorway: not past the end of its lane.)
+      if (car.joinBy && car.road.slip) target = Math.min(target, Math.max(3, (car.joinBy - car.s) * ROAD_SAMPLE_STEP * 0.35));
+      // Speeding up along a slip road onto one.
+      else if (car.road.slip?.on && car.s > car.road.slip.gore - 15) target = Math.min(Math.max(target, 22), speedLimitAt(car.x, car.z) / 3.6, gap < look ? Math.sqrt(10 * Math.max(0, gap - 2.4)) : Infinity);
       // Slow for the end of a road that runs into another (to turn onto it).
       if (!car.road.closed) {
         const left = (car.dir > 0 ? car.road.count - 1 - car.s : car.s) * ROAD_SAMPLE_STEP - TURN_K * ROAD_SAMPLE_STEP;
@@ -818,8 +833,85 @@ export class Traffic {
     return true;
   }
 
+  // Whether a slip road joins a little way ahead with anyone on it.
+  _joiners(car) {
+    for (const m of this.slipsByRoad.get(car.road) ?? []) {
+      if (!m.on || m.dir !== car.dir) continue;
+      const left = (m.at - car.s) * car.dir * ROAD_SAMPLE_STEP;
+      if (left < 0 || left > 330) continue;
+      if (this.cars.some((o) => o.moving && o.road === m.road)) return true;
+    }
+    return false;
+  }
+
+  // Onto a motorway from a slip road's extra lane, once there's room in the
+  // slow lane, or off a motorway's slow lane onto a slip road. Both run side
+  // by side there, so it just carries on, easing across into its new lane.
+  _slipRoads(car) {
+    const road = car.road;
+    if (road.slip?.on) {
+      const { gore, w, beside, motorway, dir } = road.slip;
+      const last = w.length - 1;
+      const i = Math.min(last, Math.round(car.s));
+      if (i < gore + 8) return false;
+      // (Room: nobody in the slow lane just ahead, beside or catching up.)
+      const s = beside[i] + (car.s - i) * dir;
+      const tight = i > last - 16;
+      const blocked = this.cars.some((o) => {
+        if (!o.moving || o.road !== motorway || o.dir !== dir || Math.abs(o.lane) < laneOffset(motorway, s, 0) - 2.6) return false;
+        const ahead = (o.s - s) * dir * ROAD_SAMPLE_STEP;
+        return ahead > -(tight ? 7 : 10) - Math.max(0, o.speed - car.speed) * (tight ? 1 : 2.5) && ahead < 9;
+      });
+      if (blocked && i < last - 2) {
+        car.joinBy = last - 6;
+        return false;
+      }
+      const sign = road.drive === "left" ? -1 : 1;
+      car.lane = sign * (w[i] + car.lane * sign);
+      car.road = motorway;
+      car.s = s;
+      car.prevS = s;
+      car.dir = dir;
+      car.joinBy = undefined;
+      this._pickLane(car);
+      return true;
+    }
+    const list = this.slipsByRoad.get(road);
+    if (!list) return false;
+    for (const m of list) {
+      if (m.on || m.dir !== car.dir) continue;
+      const { w, beside } = m.road.slip;
+      // (Where the extra lane is fully there, and where a car should have
+      // made up its mind, 300 m before.)
+      const full = w.length - 1 - 24;
+      const to = (beside[full] - car.s) * car.dir * ROAD_SAMPLE_STEP;
+      if (to > 300 || to < -30) continue;
+      if (car.exitFor !== m) {
+        car.exitFor = m;
+        car.exit = to > 120 && this.rand() < 0.3 ? m : null;
+      }
+      if (car.exit !== m || to > 0) return false;
+      car.exit = null;
+      const sign = road.drive === "left" ? -1 : 1;
+      const now = car.lane * sign; // (metres out from the motorway's middle)
+      if (now < laneOffset(road, car.s, 0) - 1) return false; // (it never got across: carries on)
+      let i = full;
+      while (i > m.road.slip.gore && (beside[i] - car.s) * car.dir < 0) i--;
+      car.lane = sign * (now - w[i]);
+      car.road = m.road;
+      car.s = i;
+      car.prevS = i;
+      car.dir = -1;
+      this._pickLane(car);
+      return true;
+    }
+    return false;
+  }
+
   _handleEnds(car) {
     car.holding = false;
+    if (this._slipRoads(car)) return;
+    if (car.road.slip?.on && car.dir > 0) return;
     if (this._roundabout(car)) return;
     const road = car.road;
     const n = road.count;

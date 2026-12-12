@@ -404,7 +404,17 @@ export const MOTORWAYS = [
 
 // Slip roads onto and off the motorways (slips.js layOut says what each
 // field is; found with searchSlips and frozen here).
-export const SLIPS = [];
+export const SLIPS = [
+  { motorway: "motorwayBritain", i: 410, side: 1, e: -1, road: "britainSouthEast", k: 176 },
+  { motorway: "motorwayBritain", i: 106, side: 1, e: 1, road: "britainHills", k: 164 },
+  { motorway: "motorwayBritain", i: 178, side: -1, e: -1, road: "toEgypt", k: 38 },
+  { motorway: "motorwayBritain", i: 466, side: -1, e: -1, road: "britainSouthEast", k: 404 },
+  { motorway: "motorwayFrance", i: 386, side: 1, e: 1, road: "franceAvenue", k: 776 },
+  { motorway: "motorwayEgypt", i: 362, side: 1, e: 1, road: "egypt", k: 788 },
+  { motorway: "motorwayEgypt", i: 226, side: -1, e: 1, road: "egyptPyramids", k: 440 },
+  { motorway: "motorwayUSA", i: 474, side: 1, e: 1, road: "usaSouth", k: 104 },
+  { motorway: "motorwayUSA", i: 266, side: 1, e: -1, road: "usaMidtown", k: 50 },
+];
 
 // Where the car starts: west end of Britain's main street, facing east,
 // in the left-hand lane (Britain drives on the left).

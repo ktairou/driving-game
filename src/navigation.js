@@ -1,4 +1,4 @@
-import { clamp } from "./noise.js";
+import { clamp, lerp, smoothstep } from "./noise.js";
 import { inTown } from "./world/road.js";
 import { speedLimitAt } from "./world/trafficLights.js";
 import { LANE_OFFSET, ROAD_LANE, ROAD_SAMPLE_STEP } from "./world/layout.js";
@@ -80,6 +80,13 @@ export class Navigator {
     }
     for (const rb of world.network.roundabouts ?? []) for (const a of rb.arms) link(this.offset[a.road.index] + a.base, this.offset[rb.ring.index] + a.k, 1);
     for (const j of world.network.junctions) link(this.offset[j.road.index] + j.end, this.offset[j.other.index] + j.at, 1);
+    // Slip roads onto and off the motorways, one way each (slips.js).
+    for (const m of world.network.merges) {
+      const a = this.offset[m.road.index] + m.road.count - 1;
+      const b = this.offset[m.motorway.index] + m.at;
+      if (m.on) this.adj[a].push([b, 1]);
+      else this.adj[b].push([a, 1]);
+    }
     for (const c of world.network.crossings) link(this.offset[c.a.index] + c.i, this.offset[c.b.index] + c.j, 1);
   }
 
@@ -96,7 +103,7 @@ export class Navigator {
     // (Which side to drive on, for bridges between countries.)
     // (`lane`: how far out from this line to drive, the middle lane of three
     // or five: motorway.js. `fast`: on a motorway.)
-    return { x: road.points[i][0], z: road.points[i][1], y: road.heights[i], drive: road.drive, lane: laneOffset(road, i), fast: !!road.hws };
+    return { road, i, x: road.points[i][0], z: road.points[i][1], y: road.heights[i], drive: road.drive, lane: laneOffset(road, i), fast: !!road.hws };
   }
 
   // Shortest drive between two points, as a list of road points. (With
@@ -127,6 +134,7 @@ export class Navigator {
     for (let u = goal; u !== -1; u = prev[u]) nodes.push(u);
     nodes.reverse();
     const points = nodes.map((n) => this._point(n));
+    this._joinMotorway(points);
     // Round off sharp corners (e.g. turning onto a bridge road) so the
     // car follows a curve instead of a right angle (wide enough for the lane,
     // well out from the middle of the road, to have one too). `lane` eases the
@@ -149,6 +157,41 @@ export class Navigator {
       }
     }
     return { points, length: dist[goal] };
+  }
+
+  // Where a route goes onto a motorway from a slip road, or off it onto one:
+  // the slip road meets the motorway at its slow lane, well out from the line
+  // down its middle that the route otherwise follows. So the route itself
+  // moves over, from (or to) the slow lane, over the next (last) 200 m.
+  _joinMotorway(points) {
+    const OVER = 100; // samples
+    const n = points.length;
+    for (let k = 1; k < n; k++) {
+      const a = points[k - 1];
+      const b = points[k];
+      const on = !!a.road.slip && b.road === a.road.slip.motorway;
+      const off = !!b.road.slip && a.road === b.road.slip.motorway;
+      if (!on && !off) continue;
+      const slip = (on ? a : b).road.slip;
+      const w = slip.w[slip.w.length - 1];
+      for (let m = 0; m < OVER; m++) {
+        const p = points[on ? k + m : k - 1 - m];
+        if (!p || p.road !== slip.motorway || p.moved) break;
+        const t = smoothstep(0, OVER, m);
+        const lane = p.lane * t;
+        const out = lerp(w, p.lane, t) - lane; // how far the route is out from the middle
+        const [tx, tz] = p.road.tangents[p.i];
+        p.x += slip.side * tz * out;
+        p.z -= slip.side * tx * out;
+        p.lane = lane;
+        p.moved = true;
+      }
+    }
+    for (const p of points) {
+      delete p.road;
+      delete p.i;
+      delete p.moved;
+    }
   }
 
   // Road points between `min` and `max` metres' drive from (x, z), not on

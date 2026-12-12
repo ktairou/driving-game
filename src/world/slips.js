@@ -16,6 +16,7 @@ import { MOTORWAY_HW, widthShare } from "./motorway.js";
 //   slip: { on (leads onto the motorway), motorway, dir (the way the
 //     carriageway goes along the motorway's samples), side (+1 its right),
 //     gore (the sample from which it overlaps the motorway's edge),
+//     toward (which side of it the motorway is, going up its samples: +1 right),
 //     at (the motorway's sample beside its last one),
 //     w, beside (each sample's distance out from the motorway's middle, and
 //     the motorway's sample beside it) }
@@ -128,7 +129,7 @@ function layOut(net, def, buildCurve) {
     M,
     R,
     road: {
-      id: `slip-${M.id}-${def.i}-${on ? "on" : "off"}`,
+      id: `slip-${M.id}-${def.i}-${side > 0 ? "r" : "l"}-${on ? "on" : "off"}`,
       island: M.island,
       closed: false,
       points,
@@ -140,29 +141,30 @@ function layOut(net, def, buildCurve) {
       lanes: 1,
       laneW: 4.6,
       oneWay: on ? 1 : -1,
-      slip: { on, motorway: M, dir, side, gore: g, at: at[m - 1].i, w: at.map((a) => a.w), beside: at.map((a) => a.i) },
+      slip: { on, motorway: M, dir, side, toward: -side * e, gore: g, at: at[m - 1].i, w: at.map((a) => a.w), beside: at.map((a) => a.i) },
     },
   };
 }
 
 // The slip road lying against a motorway's edge (one side) at its sample i,
 // if any: no barrier there, and dashes instead of the edge line.
-export function slipBeside(net, motorway, i, side) {
+// (`from`: only from that many of the slip road's samples further on.)
+export function slipBeside(net, motorway, i, side, from = -6) {
   for (const m of net.merges ?? []) {
     if (m.motorway !== motorway || m.side !== side) continue;
     const { beside: b, gore } = m.road.slip;
-    const a0 = b[gore];
+    const a0 = b[clamp(gore + from, 0, b.length - 1)];
     const a1 = b[b.length - 1];
-    if (i >= Math.min(a0, a1) - 2 && i <= Math.max(a0, a1)) return m;
+    if (i >= Math.min(a0, a1) && i < Math.max(a0, a1)) return m;
   }
   return null;
 }
 
 // --- Choosing them (a planning tool: the game uses layout.js SLIPS) -----------
 
-// Every slip road that would fit, best first, each clear of those before it.
-export function searchSlips(net, world, buildCurve, { most = 6, apart = 190 } = {}) {
-  const keepOff = [
+// Round things the slip roads keep clear of: [x, z, r].
+function keepOffs(net) {
+  return [
     ...ISLANDS.flatMap((isl) => isl.landmarks.map((lm) => [lm.x, lm.z, (lm.base ?? 30) / 2 + 14])),
     ...[...FUEL_STATIONS, HOME].map((f) => {
       const p = net.roads.find((r) => r.id === f.road).points[f.index];
@@ -173,6 +175,16 @@ export function searchSlips(net, world, buildCurve, { most = 6, apart = 190 } = 
     ...RACE_TRACKS.flatMap((t) => t.points.map(([x, z]) => [x, z, 40])),
     ...DRAG_STRIPS.flatMap((s) => Array.from({ length: 30 }, (_, k) => [s.x + (Math.sin(s.heading) * s.length * k) / 29, s.z + (Math.cos(s.heading) * s.length * k) / 29, 55])),
   ];
+}
+
+// Whether each of SLIPS still fits, now that other things have been built.
+export function checkSlips(net, world, buildCurve) {
+  return SLIPS.map((def) => [def.motorway, def.i, fits(net, world, def, buildCurve, keepOffs(net), (why) => why, true)]);
+}
+
+// Every slip road that would fit, best first, each clear of those before it.
+export function searchSlips(net, world, buildCurve, { most = 6, apart = 190, loose = 1 } = {}) {
+  const keepOff = keepOffs(net);
   const found = [];
   const why = {};
   const no = (k) => ((why[k] = (why[k] ?? 0) + 1), null);
@@ -198,9 +210,9 @@ export function searchSlips(net, world, buildCurve, { most = 6, apart = 190 } = 
               if (Math.abs(dx) > 300 || Math.abs(dz) > 300) continue;
               const back = -(dx * tx + dz * tz) * e; // how far behind
               const out = (dx * tz - dz * tx) * side; // how far out
-              if (back < 40 || out < 26 || back > 280 || out > 200 || out > back * 2) continue;
+              if (back < 40 || out < 26 || back > 320 || out > 240 || out > back * 2.4) continue;
               const def = { motorway: M.id, i, side, e, road: R.id, k };
-              const score = fits(net, world, def, buildCurve, keepOff, no);
+              const score = fits(net, world, def, buildCurve, keepOff, no, false, loose);
               if (score !== null) found.push({ def, score });
             }
           }
@@ -210,19 +222,24 @@ export function searchSlips(net, world, buildCurve, { most = 6, apart = 190 } = 
   }
   found.sort((a, b) => a.score - b.score);
   const picked = [];
-  for (const f of found) {
+  const leadsOn = (d) => d.e === d.side * (net.roads.find((r) => r.id === d.motorway).drive === "left" ? -1 : 1);
+  // (First the best one onto each motorway and the best one off it.)
+  const firsts = [];
+  for (const id of new Set(found.map((f) => f.def.motorway))) for (const on of [true, false]) firsts.push(...found.filter((f) => f.def.motorway === id && leadsOn(f.def) === on).slice(0, 60));
+  for (const f of [...firsts, ...found]) {
     const mine = picked.filter((p) => p.def.motorway === f.def.motorway);
-    if (mine.length >= most) continue;
+    if (mine.length >= most || (firsts.includes(f) && mine.some((p) => leadsOn(p.def) === leadsOn(f.def)))) continue;
     // Not close behind another on the same side, nor touching any other.
     if (mine.some((p) => p.def.side === f.def.side && Math.abs(p.def.i - f.def.i) * STEP < apart + BESIDE + TAPER)) continue;
     const a = layOut(net, f.def, buildCurve).road.points;
     if (picked.some((p) => p.points.some((q) => a.some((v) => Math.hypot(q[0] - v[0], q[1] - v[1]) < 34)))) continue;
     picked.push({ ...f, points: a });
   }
-  return { count: found.length, why, picked: picked.map((p) => ({ ...p.def, score: +p.score.toFixed(1) })) };
+  return { count: found.length, on: found.filter((f) => leadsOn(f.def)).map((f) => f.def.motorway).reduce((o, k) => ({ ...o, [k]: (o[k] ?? 0) + 1 }), {}), why, picked: picked.map((p) => ({ on: leadsOn(p.def), ...p.def, score: +p.score.toFixed(1) })) };
 }
 
-function fits(net, world, def, buildCurve, keepOff, no) {
+// (`built`: it's there already; not compared with itself.)
+function fits(net, world, def, buildCurve, keepOff, no, built = false, loose = 1.15) {
   const p = layOut(net, def, buildCurve);
   if (!p) return no("gore");
   const { points, heights } = p.road;
@@ -236,10 +253,10 @@ function fits(net, world, def, buildCurve, keepOff, no) {
     if (d > Math.PI) d = 2 * Math.PI - d;
     tight = Math.min(tight, d > 1e-3 ? (4 * STEP) / d : Infinity);
   }
-  if (tight < MIN_RADIUS) return no("bend");
+  if (tight < MIN_RADIUS / loose) return no("bend");
   let steep = 0;
   for (let i = 2; i < n; i++) steep = Math.max(steep, Math.abs(heights[i] - heights[i - 2]) / (2 * STEP));
-  if (steep > STEEPEST) return no("steep");
+  if (steep > STEEPEST * loose) return no("steep");
   // (Only overlapping the motorway once, at its end.)
   for (let i = 0; i < g; i++) if (w[i] < MOTORWAY_HW + SLIP_HW) return no("edge");
   let cut = 0;
@@ -251,11 +268,11 @@ function fits(net, world, def, buildCurve, keepOff, no) {
     if (TOWNS.some((t) => Math.abs(x - t.cx) < t.hx + 25 && Math.abs(z - t.cz) < t.hz + 25)) return no("town");
     if (keepOff.some(([kx, kz, r]) => Math.abs(kx - x) < r && Math.abs(kz - z) < r && Math.hypot(kx - x, kz - z) < r)) return no("near");
   }
-  if (cut > 12) return no("cut");
-  if (net.junctions.some((j) => Math.hypot(j.road.points[j.end][0] - points[0][0], j.road.points[j.end][1] - points[0][1]) < 75)) return no("junction");
+  if (cut > 12 * loose * loose) return no("cut");
+  if (net.junctions.some((j) => !(built && j.road.slip) && Math.hypot(j.road.points[j.end][0] - points[0][0], j.road.points[j.end][1] - points[0][1]) < 75)) return no("junction");
   for (let q = -14; q <= 14; q++) if (p.R.bridge[clamp(def.k + q, 0, p.R.count - 1)]) return no("bridge");
   for (const r of net.roads) {
-    if (r === p.M) continue;
+    if (r === p.M || (built && r.slip)) continue;
     const clear = (r.hws ? MOTORWAY_HW : (r.hw ?? ROAD_HALF_WIDTH)) + SLIP_HW + 6;
     for (let i = r === p.R ? 24 : 0; i < n; i += 3) {
       const j = net._nearestOn(r, points[i], clear);
