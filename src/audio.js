@@ -349,6 +349,44 @@ export class GameAudio {
     if (this.master) this.master.gain.setTargetAtTime(this.enabled && !this.paused ? 0.9 : 0, this.ctx.currentTime, 0.08);
   }
 
+  // Aboard a plane: how loud its engines are, 0 to 1 (and softer, duller, in
+  // the cabin). Made the first time it's needed.
+  setJet(level, inside) {
+    if (!this.ctx || (!this.jet && !level)) return;
+    if (!this.jet) {
+      const ctx = this.ctx;
+      const src = (buffer, rate) => {
+        const s = ctx.createBufferSource();
+        s.buffer = buffer;
+        s.loop = true;
+        s.playbackRate.value = rate;
+        s.start();
+        return s;
+      };
+      const tone = ctx.createBiquadFilter();
+      tone.type = "lowpass";
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const whine = ctx.createOscillator();
+      whine.type = "triangle";
+      const whineGain = ctx.createGain();
+      whineGain.gain.value = 0;
+      src(noiseBuffer(ctx, 3, true), 1).connect(tone);
+      const hiss = ctx.createGain();
+      hiss.gain.value = 0.25;
+      src(noiseBuffer(ctx, 2), 0.8).connect(hiss).connect(tone);
+      tone.connect(gain).connect(this.master);
+      whine.connect(whineGain).connect(this.master);
+      whine.start();
+      this.jet = { tone, gain, whine, whineGain };
+    }
+    const j = this.jet;
+    this._set(j.tone.frequency, (inside ? 260 : 620) + level * (inside ? 420 : 1300), 0.4);
+    this._set(j.gain.gain, level * (inside ? 0.42 : 0.5), 0.35);
+    this._set(j.whine.frequency, 300 + level * 620, 0.6);
+    this._set(j.whineGain.gain, level * (inside ? 0.006 : 0.014), 0.4);
+  }
+
   _set(param, value, time = 0.08) {
     param.setTargetAtTime(value, this.ctx.currentTime, time);
   }

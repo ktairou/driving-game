@@ -483,6 +483,72 @@ button {
   bottom: calc(150px + var(--safe-b));
 }
 
+/* Aboard a plane: only the map, the time, weather and sound buttons stay. */
+.hud-fly .pedals,
+.hud-fly .drive-extras,
+.hud-fly #steer-zone,
+.hud-fly .speedo,
+.hud-fly .indicators,
+.hud-fly #btn-camera,
+.hud-fly #btn-garage,
+.hud-fly #btn-reset,
+.hud-fly #btn-photo,
+.hud-fly .action {
+  display: none;
+}
+
+.hud-fly #fly-chip {
+  font-size: 15px;
+}
+
+.fade {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: #05080c;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s ease;
+}
+
+.fade.on {
+  opacity: 1;
+}
+
+/* At an airport: the places you can fly to. */
+.fly-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.fly-list button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 18px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.fly-list img {
+  height: 26px;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+.fly-list small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .hud-fuel .pedals,
 .hud-fuel .drive-extras,
 .hud-fuel #steer-zone,

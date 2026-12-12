@@ -209,7 +209,7 @@ export async function buildTown(scene, world, colliders) {
     for (const r of world.network.roads) {
       if (r === mainRoad) continue;
       for (const [x, z] of r.points) if (Math.abs(x - t.cx) < t.hx + 40 && Math.abs(z - t.cz) < t.hz + 40) sideSamples.push([x, z, (r.hw ?? ROAD_HALF_WIDTH) + 1.5]);
-      if (r.back) continue; // (narrow: no red surface across it)
+      if (r.back || r.airport) continue; // (narrow: no red surface across it)
       const edge = ROAD_HALF_WIDTH + 0.6;
       for (let i = 0; i + 1 < r.points.length; i++) {
         const [ax, az] = r.points[i];

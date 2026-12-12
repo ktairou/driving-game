@@ -20,6 +20,9 @@ import { buildXmas, planParkXmas } from "./world/xmas.js";
 import { buildCandyCanes } from "./world/candyCanes.js";
 import { buildRoundabouts } from "./world/roundabouts.js";
 import { planCarParks, buildCarParks } from "./world/carParks.js";
+import { planAirports, buildAirports } from "./world/airports.js";
+import { Planes } from "./world/planes.js";
+import { Flights, VIEWS } from "./flight.js";
 import { planRunningTracks, buildRunningTracks } from "./world/runningTracks.js";
 import { planSpeedSigns, SpeedSigns } from "./world/speedSigns.js";
 import { Plates } from "./plates.js";
@@ -152,6 +155,8 @@ async function start() {
   const world = new World();
   // Road works on the motorways (before traffic and the speed limits use them).
   planRoadworks(world);
+  // The airports are kept clear of everything planned after them.
+  const airports = planAirports(world);
   const colliders = new Colliders();
   // Fuel stations are planned before the ground is built, so it can be levelled under them.
   const stations = planStations(world);
@@ -183,6 +188,10 @@ async function start() {
   const stationParts = buildStations(scene, world, colliders, stations);
   const carParkParts = buildCarParks(scene, world, colliders, carParks);
   const trackParts = buildRunningTracks(scene, world, colliders, runningTracks);
+  const planes = new Planes(scene);
+  const airportParts = buildAirports(scene, world, colliders, planes);
+  road.nearCasters.push(...airportParts.nearCasters);
+  const flights = new Flights(scene, world, airports, planes);
   const speedSigns = new SpeedSigns(scene, world, colliders, planSpeedSigns(world), settings.units);
   const homeParts = buildHome(scene, world, colliders, home);
   // (The rooms are lit by their own lamp, never the sun.)
@@ -193,8 +202,9 @@ async function start() {
   const landmarkModels = new LandmarkModels(scene, world, colliders);
   const londonEye = new LondonEye(scene, world, colliders);
   const parks = buildParks(scene, world, colliders, town.parks, preset, town.lampGlow);
-  town.lampSpots.push(...stationParts.lampSpots, ...carParkParts.lampSpots, ...trackParts.lampSpots, ...parks.lampSpots, ...dragParts.lampSpots);
+  town.lampSpots.push(...stationParts.lampSpots, ...carParkParts.lampSpots, ...airportParts.lampSpots, ...trackParts.lampSpots, ...parks.lampSpots, ...dragParts.lampSpots);
   const flags = buildFlags(scene, world, colliders, { roofs: town.roofs, parks: town.parks, stations, strips });
+  airportParts.walkSpots.forEach((sp, i) => town.pavementSpots.splice(Math.min(town.pavementSpots.length, i * 5 + 2), 0, sp));
   // (Mixed in near the front, so some people stroll in the parks even when there are few people.)
   parks.walkSpots.forEach((sp, i) => town.pavementSpots.splice(Math.min(town.pavementSpots.length, i * 3), 0, sp));
   setProgress(0.42, "Planting trees…");
@@ -299,7 +309,7 @@ async function start() {
 
   sky.light.excludedMeshes.push(...homeParts.inside.meshes, ...shops.meshes);
   const csm = createShadows(scene, sky.light, chase.camera, preset);
-  for (const m of [...car.shadowMeshes, ...town.casters, ...nature.casters, ...cover.casters, ...road.casters, ...landmarks.casters, ...londonEye.casters, ...traffic.types.map((t) => t.mesh), ...lights.casters, ...stationParts.casters, ...carParkParts.casters, ...trackParts.casters, ...homeParts.casters, ...parks.casters, ...flags.casters, ...dragParts.casters, ...trapParts.casters, ...gateParts.casters]) csm.addShadowCaster(m, false);
+  for (const m of [...car.shadowMeshes, ...town.casters, ...nature.casters, ...cover.casters, ...road.casters, ...landmarks.casters, ...londonEye.casters, ...traffic.types.map((t) => t.mesh), ...lights.casters, ...stationParts.casters, ...carParkParts.casters, ...trackParts.casters, ...planes.casters, ...homeParts.casters, ...parks.casters, ...flags.casters, ...dragParts.casters, ...trapParts.casters, ...gateParts.casters]) csm.addShadowCaster(m, false);
   // Only what's near you is put through the shadow pass. Left to itself it
   // works through every caster on the whole map, for every cascade, every
   // frame: about a third of the frame's time on an iPad's setting. The near
@@ -611,7 +621,7 @@ async function start() {
 
   // ---------- Who is where ----------
   let mode = "drive"; // or "foot"
-  const playerPos = () => (mode === "drive" ? { x: vehicle.x, y: vehicle.y, z: vehicle.z } : { x: people.player.x, y: people.player.y, z: people.player.z });
+  const playerPos = () => (mode === "drive" || mode === "fly" ? { x: vehicle.x, y: vehicle.y, z: vehicle.z } : { x: people.player.x, y: people.player.y, z: people.player.z });
 
   // ---------- Photo mode ----------
   // The world pauses (like an open menu) and the camera circles you.
@@ -746,6 +756,7 @@ async function start() {
   const setMode = (m) => {
     // (Whisked off somewhere while riding the London Eye: you're off it.)
     if (londonEye.ride && m !== "foot") londonEye.leave();
+    if (flights.flight && m !== "fly") leavePlane();
     if (homeParts.inside.on && m !== "foot") {
       homeParts.inside.leave();
       weather.indoors = false;
@@ -760,11 +771,100 @@ async function start() {
     input.footMode = foot;
     $("hud").classList.toggle("hud-foot", foot);
     $("hud").classList.toggle("hud-fuel", m === "fuel");
+    $("hud").classList.toggle("hud-fly", m === "fly");
     // (An <svg> ignores the `hidden` property, so use display.)
     $("wheel").style.display = m === "drive" ? "" : "none";
     $("stick").hidden = !foot;
     people.player.hidden = !foot;
     chase._first = true;
+  };
+  // ---------- Flying to another country (flight.js) ----------
+  // Stopped anywhere at an airport: Fly somewhere, then pick where. The
+  // picture fades out, and you're in your seat at the end of the runway.
+  const flyPanel = $("fly-panel");
+  let fading = false;
+  const fade = (then) => {
+    if (fading) return;
+    fading = true;
+    $("fade").classList.add("on");
+    setTimeout(() => {
+      then();
+      $("fade").classList.remove("on");
+      fading = false;
+    }, 650);
+  };
+  const flyTo = (from, to) => {
+    endRaces();
+    autodriver.stop();
+    $("auto-chip").hidden = true;
+    guide = null;
+    flights.start(from, to);
+    setMode("fly");
+    car.root.setEnabled(false);
+    $("fly-chip").hidden = false;
+  };
+  // Off the plane, wherever it is: the car is yours to drive again.
+  const leavePlane = () => {
+    const to = flights.finish();
+    $("fly-chip").hidden = true;
+    audio.setJet(0, true);
+    car.root.setEnabled(true);
+    chase.camera.maxZ = preset.viewDistance;
+    chase.camera.upVector.set(0, 1, 0);
+    weather.indoors = false;
+    return to;
+  };
+  const land = () => {
+    if (!flights.flight) return;
+    const to = leavePlane();
+    traffic.clearAround(to.spot.x, to.spot.z, 45);
+    vehicle.place(to.spot.x, to.spot.z, to.spot.heading, to.ground + 1);
+    setMode("drive");
+    toast(`Welcome to ${to.name}`);
+  };
+  $("btn-fly").addEventListener("click", () => {
+    const from = flights.at(vehicle.x, vehicle.z);
+    if (!from || mode !== "drive") return;
+    const list = $("fly-list");
+    list.innerHTML = "";
+    for (const to of airports) {
+      if (to === from) continue;
+      button(list, `<img src="${COUNTRIES.find((c) => c.id === to.island).flag}" alt=""><span>${to.def.name}<small>${to.name}</small></span>`, () => {
+        flyPanel.hidden = true;
+        fade(() => flyTo(from, to));
+      });
+    }
+    flyPanel.hidden = false;
+  });
+  $("btn-fly-close").addEventListener("click", () => (flyPanel.hidden = true));
+  $("btn-fly-view").addEventListener("click", () => flights.flight && flights.nextView());
+  $("btn-fly-skip").addEventListener("click", () => fade(land));
+  let flyDrag = null;
+  canvas.addEventListener("pointerdown", (e) => mode === "fly" && (flyDrag = [e.pointerId, e.clientX, e.clientY]));
+  canvas.addEventListener("pointermove", (e) => {
+    if (!flyDrag || flyDrag[0] !== e.pointerId) return;
+    flights.drag(flyDrag[1] - e.clientX, flyDrag[2] - e.clientY);
+    flyDrag = [e.pointerId, e.clientX, e.clientY];
+  });
+  for (const t of ["pointerup", "pointercancel"]) canvas.addEventListener(t, () => (flyDrag = null));
+  // Once a frame while you're aboard.
+  const fly = (dt) => {
+    flights.update(dt);
+    const f = flights.flight;
+    const p = flights.plane.root.position;
+    // (Your car goes along in the hold: everything that follows it follows the plane.)
+    vehicle.x = p.x;
+    vehicle.y = p.y;
+    vehicle.z = p.z;
+    vehicle.heading = flights.plane.root.rotation.y;
+    vehicle.vx = vehicle.vz = vehicle.vy = 0;
+    vehicle.inWater = false;
+    const inside = VIEWS[flights.view] === "Window";
+    weather.indoors = inside;
+    audio.setJet(flights.noise, inside);
+    const text = f.stage ?? `Flying to ${f.to.def.name}`;
+    if ($("fly-text").textContent !== text) $("fly-text").textContent = text;
+    if (f.done && !fading) fade(land);
   };
   let nearbyCar = null;
   let eyeYaw = Math.PI; // which way you look from a pod (south, over the town, to begin with)
@@ -1034,6 +1134,7 @@ async function start() {
   for (const p of carParks) PLACES.push({ name: p.name, country: p.island.name, x: p.ox, z: p.oz, carPark: p });
   // Running tracks: listed with the towns too.
   for (const t of runningTracks) PLACES.push({ name: t.name, country: t.island.name, x: t.ox, z: t.oz, track: t });
+  for (const a of airports) PLACES.push({ name: a.name, country: a.def.name, x: a.spot.roadX, z: a.spot.roadZ, airport: a });
   // Drag strips: picking one drives you into its staging box.
   setDragStrips(strips);
   for (const s of strips) {
@@ -1055,8 +1156,9 @@ async function start() {
     ["town", "Towns"],
     ["fuel", "Fuel"],
     ["race", "Races"],
+    ["airport", "Airports"],
   ];
-  const kindOf = (p) => (p.strip || p.street || p.trap ? "race" : p.station ? "fuel" : p.landmark ? "landmark" : "town");
+  const kindOf = (p) => (p.strip || p.street || p.trap ? "race" : p.station ? "fuel" : p.airport ? "airport" : p.landmark ? "landmark" : "town");
   let placeCountry = COUNTRIES[0];
   let placeKind = "landmark";
   const button = (parent, html, onClick, on = false) => {
@@ -1411,7 +1513,7 @@ async function start() {
 
   // ---------- Auto graphics: step down if the frame rate is low ----------
   const monitor = { warm: 6, time: 0, frames: 0, slow: 0 };
-  const anyPanelOpen = () => !panel.hidden || !mapPanel.hidden || !garagePanel.hidden || photo.active || album.open;
+  const anyPanelOpen = () => !panel.hidden || !mapPanel.hidden || !garagePanel.hidden || !flyPanel.hidden || photo.active || album.open;
   const stepDown = () => {
     const i = LEVELS.indexOf(level);
     if (i > 0) {
@@ -1596,6 +1698,8 @@ async function start() {
       vehicle.dynamic = [...dynamicCars, ...people.colliders()];
       vehicle.speedCap = racing ? Infinity : speedCapAt();
       vehicle.update(dt, controls);
+    } else if (mode === "fly") {
+      fly(dt);
     } else if (mode === "fuel") {
       vehicle.dynamic = dynamicCars;
       vehicle.update(dt, IDLE);
@@ -1655,7 +1759,8 @@ async function start() {
     traffic.update(dt, mode === "foot" ? people.player : vehicle, chase.camera);
     plates.update(chase.camera);
     // (A car that has just driven into you backs off to where it was: it never pushes you along.)
-    if (mode !== "foot") traffic.keepOff(vehicle);
+    if (mode !== "foot" && mode !== "fly") traffic.keepOff(vehicle);
+    flights.traffic(dt, me.x, me.z);
     rotation.update(dt, chase.camera.globalPosition.x, chase.camera.globalPosition.z);
     roadworks.update(dt, vehicle, mode === "drive");
     carFx.add(car.root.computeWorldMatrix(true), playerFx, braking, car.body.computeWorldMatrix(true));
@@ -1687,6 +1792,8 @@ async function start() {
     updateWind(dt);
     if (mode === "drive" && lights.ranRed(vehicle.x, vehicle.z, vehicle.vx, vehicle.vz)) toast("You went through a red light!");
     daynight.update(dt);
+    // (From the sky you see much further.)
+    if (mode === "fly") scene.fogDensity *= 0.5;
     damage.update(dt, vehicle, daynight.night);
     nightLights.update(daynight.night, braking, me, traffic.cars);
     // Your house's windows and lamps come on at dusk.
@@ -1734,11 +1841,11 @@ async function start() {
     // Which country are we in?
     const isl = world.islandAt(me.x, me.z);
     const name = isl ? isl.def.name : null;
-    if (name && name !== country) {
+    if (name && name !== country && mode !== "fly") {
       if (country) toast(`Welcome to ${name} — drive on the ${isl.def.drive}`);
       country = name;
     }
-    audio.update(dt, { car: vehicle, onFoot: mode === "foot", inCabin: mode === "drive" && chase.modeName === "Driver", engineOff: vehicle.engineOff });
+    audio.update(dt, { car: vehicle, onFoot: mode === "foot", inCabin: mode === "drive" && chase.modeName === "Driver", engineOff: vehicle.engineOff || mode === "fly" });
     {
       // The passing car nearest you, heard from the camera.
       const cam = chase.camera;
@@ -1868,6 +1975,7 @@ async function start() {
     else if (finishShow.filming) finishShow.film(dt);
     else if (mode === "drive") chase.update(dt, vehicle);
     else if (mode === "fuel") refuel.camera(chase.camera);
+    else if (mode === "fly") flights.camera(chase.camera);
     else if (homeParts.inside.on || shops.on) {
       // Through your own eyes, indoors (at home, or in a shop).
       const cam = chase.camera;
@@ -1924,7 +2032,7 @@ async function start() {
     moveCamera(dt);
 
     const me = playerPos();
-    const heading = mode === "drive" ? vehicle.heading : chase.yaw;
+    const heading = mode === "drive" || mode === "fly" ? vehicle.heading : chase.yaw;
     minimap.draw(dt, me.x, me.z, heading, guide?.route ?? null, guide?.progress ?? 0, guide);
 
     const speed = Math.round(Math.abs(vehicle.forwardSpeed) * (settings.units === "mph" ? 2.23694 : 3.6));
@@ -1974,6 +2082,8 @@ async function start() {
     houseHud();
     // At home on the drive, stopped: Open garage.
     $("btn-home").hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && atHome(home, vehicle.x, vehicle.z));
+    // Stopped at an airport: Fly somewhere.
+    $("btn-fly").hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && !fading && flights.at(vehicle.x, vehicle.z));
     // The London Eye: Ride (on foot by its platform) / Get off (aboard).
     const rideBtn = $("btn-ride");
     const canRide = mode === "foot" && (!!londonEye.ride || londonEye.canBoard(people.player.x, people.player.z));
@@ -1981,7 +2091,7 @@ async function start() {
     if (canRide) rideBtn.textContent = londonEye.ride ? `Get off · ${Math.round(londonEye.rideShare * 100)}%` : "Ride the London Eye";
     // Get out (when stopped) / Get in (next to a car).
     const action = $("btn-action");
-    if (mode === "fuel") action.hidden = true;
+    if (mode === "fuel" || mode === "fly") action.hidden = true;
     else if (mode === "drive") {
       action.hidden = vehicle.speed > 2 || autodriver.active;
       action.textContent = "Get out";
@@ -2015,7 +2125,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, colliders, carParks, runningTracks, speedSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, colliders, carParks, runningTracks, airports, planes, flights, flyTo, land, speedSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

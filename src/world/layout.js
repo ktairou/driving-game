@@ -362,6 +362,22 @@ export const RACE_TRACKS = [
   { id: "track-egypt", name: "Desert Circuit", island: "egypt", points: [[31.6, -2363.1], [101.6, -2368.1], [181.6, -2368.1], [261.6, -2365.6], [311.6, -2343.1], [326.6, -2298.1], [301.6, -2255.6], [251.6, -2243.1], [206.6, -2263.1], [171.6, -2293.1], [131.6, -2288.1], [116.6, -2248.1], [141.6, -2208.1], [101.6, -2183.1], [41.6, -2198.1], [1.6, -2243.1], [-8.4, -2308.1], [1.6, -2348.1]], link: [[97.3, -2114], [94.5, -2182.6]] },
 ];
 
+// Airports (airports.js), in metres, not stretched. The runway runs along x
+// from x0 to x1 at z = rz; everything else is on its `side` (+1: north of it,
+// -1: south), the terminal's middle at x = tx. `h`: the height of its level
+// ground. `road`: the road past its front doors, from a public road and back.
+export const AIRPORT = { road: 134, apron: 54, depth: 148, margin: 45, half: 22 };
+export const AIRPORTS = [
+  { id: "airport-britain", name: "Kingsford Airport", city: "Kingsford", island: "britain", x0: -830, x1: -110, rz: -806, side: 1, tx: -275, h: 20,
+    road: [[-331, -501], [-375, -540], [-400, -590], [-392, -640], [-355, -672], [-275, -672], [-190, -672], [-140, -655], [-114, -625], [-112, -591]] },
+  { id: "airport-france", name: "Paris Airport", city: "Paris", island: "france", x0: 2740, x1: 3460, rz: 915, side: -1, tx: 2900, h: 7,
+    road: [[2815, 695], [2805, 740], [2818, 772], [2850, 781], [2900, 781], [2950, 781], [2985, 770], [2998, 735], [2990, 671]] },
+  { id: "airport-egypt", name: "Al Nahr Airport", city: "Al Nahr", island: "egypt", x0: -800, x1: -80, rz: -1815, side: -1, tx: -130, h: 7,
+    road: [[-212, -2039], [-212, -1990], [-203, -1958], [-172, -1949], [-130, -1949], [-88, -1949], [-57, -1958], [-48, -1990], [-48, -2039]] },
+  { id: "airport-usa", name: "Downtown Airport", city: "Downtown", island: "usa", x0: -3150, x1: -2430, rz: 915, side: -1, tx: -2798, h: 12,
+    road: [[-2861, 696], [-2868, 740], [-2856, 772], [-2826, 781], [-2798, 781], [-2768, 781], [-2742, 770], [-2732, 740], [-2736, 700]] },
+];
+
 // Rivers (rivers.js), in metres, not stretched: each from the sea (its first
 // point) to its spring. `hw`: half its width. `bridges`: the kind of bridge
 // (riverBridges.js) for each road it crosses, in order along that road.

@@ -136,12 +136,20 @@
       <button id="btn-ride" class="action fuel-action" hidden>Ride the London Eye</button>
       <button id="btn-home" class="action fuel-action" hidden>Open garage</button>
       <button id="btn-house" class="action fuel-action" hidden>Go inside</button>
+      <button id="btn-fly" class="action fuel-action" hidden>Fly somewhere</button>
       <!-- Indoors at home: what you can do where you stand (main.js fills it). -->
       <div id="house-actions" class="house-actions" hidden></div>
 
       <div id="fuel-chip" class="chip" hidden>
         <span id="fuel-text">Filling up</span>
         <button id="btn-fuel-skip">Skip</button>
+      </div>
+
+      <!-- Aboard a plane (flight.js): where you're going, another view, or skip to landing. -->
+      <div id="fly-chip" class="chip" hidden>
+        <span id="fly-text"></span>
+        <button id="btn-fly-view">Change view</button>
+        <button id="btn-fly-skip">Skip</button>
       </div>
 
       <div id="speedo" class="speedo">
@@ -196,6 +204,17 @@
           <button id="btn-zoom-me" aria-label="Show where I am">Me</button>
         </div>
         <button id="btn-map-close" class="close">Back to driving</button>
+      </div>
+    </div>
+
+    <div id="fade" class="fade"></div>
+
+    <!-- At an airport: pick where to fly. -->
+    <div id="fly-panel" class="panel" hidden>
+      <div class="panel-card">
+        <h2>Where shall we fly?</h2>
+        <div id="fly-list" class="fly-list"></div>
+        <button id="btn-fly-close" class="close">Back to driving</button>
       </div>
     </div>
 
