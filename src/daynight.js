@@ -1,3 +1,4 @@
+import { SKY_SIZE } from "./pictureSize.js";
 import { HDRCubeTexture, Vector3 } from "@babylonjs/core";
 import { clamp, lerp } from "./noise.js";
 import { LOOK } from "./look.js";
@@ -57,7 +58,7 @@ export class DayNight {
       try {
         const sun = await (await fetch(`assets/sky/sun_${name}.json`)).json();
         const tex = await new Promise((resolve, reject) => {
-          const t = new HDRCubeTexture(`assets/sky/sky_${name}_2k.hdr`, this.scene, 512, false, true, false, true, () => resolve(t), (m) => reject(new Error(m)));
+          const t = new HDRCubeTexture(`assets/sky/sky_${name}_2k.hdr`, this.scene, SKY_SIZE, false, true, false, true, () => resolve(t), (m) => reject(new Error(m)));
         });
         const box = this.scene.createDefaultSkybox(tex, true, 1500, 0, false);
         box.name = `sky_${name}`;

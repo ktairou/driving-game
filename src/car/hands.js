@@ -1,5 +1,6 @@
 import { Color3, DynamicTexture, Matrix, Mesh, PBRMaterial, Quaternion, Texture, Vector3, VertexBuffer, VertexData } from "@babylonjs/core";
 import { lerp, smoothstep } from "../noise.js";
+import { SKIN_SIZE } from "../pictureSize.js";
 
 // The driver's hands on the steering wheel, seen from the driver's seat: each
 // hand grips the rim at ten to two and turns with it, and a bare forearm runs
@@ -28,7 +29,7 @@ const SKIN = [0.5, 0.28, 0.175]; // linear: the skin's overall colour (for its g
 const FINGER_R = 0.0095; // about half a finger's thickness
 const THUMB_R = 0.0105; // ...and the thumb's
 const DEG = Math.PI / 180;
-const TEX = 1024; // the painted skin's size, in pixels
+const TEX = SKIN_SIZE; // the painted skin's size, in pixels
 const tmp = new Vector3();
 const tmp2 = new Vector3();
 const tmp3 = new Vector3();

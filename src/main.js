@@ -1,7 +1,9 @@
 // (First, so it hears about anything that goes wrong from the start.)
 import { report } from "./report.js";
+import { START_LEVEL } from "./pictureSize.js";
+import { releasePictures, releaseShapes, reloadIfLost, startedWell, startFailed, startsThatDied } from "./memory.js";
 import { Engine, Scene, Color4, DefaultRenderingPipeline, ImageProcessingConfiguration, ColorCurves, KhronosTextureContainer2 } from "@babylonjs/core";
-import { PRESETS, LEVELS, loadSettings, saveSettings, startingLevel } from "./quality.js";
+import { PRESETS, LEVELS, loadSettings, saveSettings } from "./quality.js";
 import { setupSky, createShadows } from "./sky.js";
 import { LOOK } from "./look.js";
 import { World } from "./world/world.js";
@@ -96,7 +98,7 @@ Object.assign(KhronosTextureContainer2.URLConfig, {
 });
 
 const settings = loadSettings();
-let level = startingLevel(settings);
+let level = START_LEVEL;
 let preset = { ...PRESETS[level] };
 
 // ---------- Stop the iPad from zooming, scrolling or bouncing ----------
@@ -136,7 +138,9 @@ async function start() {
     powerPreference: "high-performance",
     adaptToDeviceRatio: false,
     preserveDrawingBuffer: false,
+    doNotHandleContextLost: true, // (the game starts again instead: memory.js)
   });
+  reloadIfLost(canvas);
   const applyScale = () => {
     const s = Math.min(preset.scale, window.devicePixelRatio || 1);
     engine.setHardwareScalingLevel(1 / s);
@@ -252,6 +256,7 @@ async function start() {
   vehicle.place(home.park.x, home.park.z, home.park.heading);
 
   setProgress(0.7, "Filling the roads…");
+  releaseShapes(scene);
   const lod = await loadCarLod(scene);
   // The real cars are drawn in traffic (and as race rivals) from their light copy.
   const lodFile = (id) => (REAL.some((g) => g.model === id) ? `${id}_lod` : id);
@@ -1980,6 +1985,8 @@ async function start() {
   // ---------- Go ----------
   setProgress(0.92, "Warming up…");
   await scene.whenReadyAsync();
+  releaseShapes(scene);
+  releasePictures(scene);
   setProgress(1, "Ready");
   $("loading").hidden = true;
   $("hud").hidden = false;
@@ -2135,6 +2142,11 @@ async function start() {
     watchFrameRate(dt);
     scene.render();
   });
+  if (startsThatDied()) {
+    toast("Started with lighter graphics");
+    report.add("info", `The last ${startsThatDied()} start(s) didn't finish: lighter graphics`);
+  }
+  startedWell();
   report.add("info", `Started · graphics ${settings.graphics === "auto" ? `Auto, ${level}` : level}`);
 
   if (import.meta.env.DEV) {
@@ -2159,5 +2171,6 @@ async function start() {
 
 start().catch((err) => {
   console.error(err);
-  setProgress(1, "Something went wrong loading the game. Try closing and opening it again.");
+  startFailed();
+  setProgress(1, `Something went wrong loading the game. Close it and open it again: it will start with lighter graphics. (${String(err?.message ?? err).slice(0, 120)})`);
 });

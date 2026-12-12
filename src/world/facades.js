@@ -1,6 +1,7 @@
 import { DynamicTexture, PBRMaterial, Texture, Color3 } from "@babylonjs/core";
 import { mulberry32 } from "../noise.js";
 import { BRIGHT } from "../look.js";
+import { PICTURES } from "../pictureSize.js";
 
 // Facade pictures for the town buildings, painted in code.
 //
@@ -57,13 +58,17 @@ export function atlasRows(style) {
 class Painter {
   constructor(scene, name) {
     const make = (suffix, w, h) => new DynamicTexture(`${name}_${suffix}`, { width: w, height: h }, scene, true, Texture.TRILINEAR_SAMPLINGMODE);
-    this.albedo = make("albedo", W, H);
-    this.orm = make("orm", W, H);
-    this.glow = make("glow", W / 2, H / 2);
+    // (The colours full size, the rest half.)
+    const [full, half] = [PICTURES, PICTURES / 2];
+    this.albedo = make("albedo", W * full, H * full);
+    this.orm = make("orm", W * half, H * half);
+    this.glow = make("glow", W * half, H * half);
     this.a = this.albedo.getContext();
     this.o = this.orm.getContext();
     this.g = this.glow.getContext();
-    this.g.scale(0.5, 0.5);
+    this.a.scale(full, full);
+    this.o.scale(half, half);
+    this.g.scale(half, half);
     this.g.fillStyle = "#000";
     this.g.fillRect(0, 0, W, H);
   }
@@ -603,13 +608,16 @@ function paintGlass(scene, name, seed) {
   const FLOORS = 2;
   const rand = mulberry32(seed);
   const make = (suffix, w, h) => new DynamicTexture(`${name}_${suffix}`, { width: w, height: h }, scene, true, Texture.TRILINEAR_SAMPLINGMODE);
-  const albedo = make("albedo", GW, GH);
-  const orm = make("orm", GW, GH);
-  const glow = make("glow", GW / 2, GH / 2);
+  const [full, half] = [PICTURES, PICTURES / 2];
+  const albedo = make("albedo", GW * full, GH * full);
+  const orm = make("orm", GW * half, GH * half);
+  const glow = make("glow", GW * half, GH * half);
   const a = albedo.getContext();
   const o = orm.getContext();
   const g = glow.getContext();
-  g.scale(0.5, 0.5);
+  a.scale(full, full);
+  o.scale(half, half);
+  g.scale(half, half);
   g.fillStyle = "#000";
   g.fillRect(0, 0, GW, GH);
   const bayPx = GW / BAYS;
@@ -731,7 +739,7 @@ export function buildFacades(scene, images) {
     sets[style] = specs.map((spec) => {
       const { p, rows } = paintAtlas(scene, spec, images);
       // Average colour of a patch of plain wall (for roofs, gables and chimneys that match).
-      const d = p.a.getImageData(Math.round(3 * BAY * PX) + 20, 30, 40, 40).data;
+      const d = p.a.getImageData(Math.round((3 * BAY * PX + 20) * PICTURES), Math.round(30 * PICTURES), Math.round(40 * PICTURES), Math.round(40 * PICTURES)).data;
       const avg = [0, 0, 0];
       for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) avg[k] += d[i + k];
       const wallColour = avg.map((v) => v / (d.length / 4) / 255);

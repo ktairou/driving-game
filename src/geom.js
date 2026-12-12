@@ -51,12 +51,14 @@ export class GeometryBuilder {
   toMesh(name, scene, { updatable = false } = {}) {
     const mesh = new Mesh(name, scene);
     const vd = new VertexData();
-    vd.positions = this.positions;
-    vd.normals = this.normals;
-    vd.uvs = this.uvs;
-    vd.indices = this.indices;
+    vd.positions = new Float32Array(this.positions);
+    vd.normals = new Float32Array(this.normals);
+    vd.uvs = new Float32Array(this.uvs);
+    vd.indices = this.vertexCount > 65535 ? new Uint32Array(this.indices) : new Uint16Array(this.indices);
     vd.applyToMesh(mesh, updatable);
-    if (this.extra) mesh.setVerticesData(this.extra.name, this.extra.data, false, this.extra.stride);
+    if (this.extra) mesh.setVerticesData(this.extra.name, Array.isArray(this.extra.data) ? new Float32Array(this.extra.data) : this.extra.data, false, this.extra.stride);
+    // (Its copy in the page's memory can go once it is drawn: memory.js.)
+    if (!updatable && mesh.geometry) mesh.geometry.fixed = true;
     return mesh;
   }
 }
