@@ -34,8 +34,17 @@ function underTarmac(a, x, z) {
   return Object.values(tarmac(a)).some(([x0, x1, v0, v1]) => x > x0 + 3 && x < x1 - 3 && v > v0 + 3 && v < v1 - 3);
 }
 
+// The level ground's height inside an airport's box, or null.
+export function airportLevel(x, z) {
+  for (const { a, box } of boxes) {
+    if (x >= box[0] && x <= box[1] && z >= box[2] && z <= box[3]) return a.h - (underTarmac(a, x, z) ? 0.35 : 0);
+  }
+  return null;
+}
+
 export function levelForAirport(h, x, z) {
   for (const { a, box } of boxes) {
+    if (x < box[0] - AIRPORT.margin || x > box[1] + AIRPORT.margin || z < box[2] - AIRPORT.margin || z > box[3] + AIRPORT.margin) continue;
     const d = Math.hypot(Math.max(box[0] - x, 0, x - box[1]), Math.max(box[2] - z, 0, z - box[3]));
     if (d === 0) return a.h - (underTarmac(a, x, z) ? 0.35 : 0);
     if (d < AIRPORT.margin) return lerp(a.h, h, smoothstep(0, AIRPORT.margin, d));

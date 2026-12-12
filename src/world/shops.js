@@ -218,7 +218,6 @@ export function buildShops(scene, shops) {
     m.albedoColor = Color3.White();
     m.roughness = rough;
     m.metallic = metal;
-    m.maxSimultaneousLights = 4;
     m.fogEnabled = false;
     return m;
   };

@@ -18,6 +18,18 @@ function coneAt(x, z, r) {
   return height * Math.pow(1 - k, 1.55);
 }
 
+// The height on a volcano or its level ground, or null further out.
+export function volcanoLevel(x, z) {
+  for (const v of VOLCANOES) {
+    const dx = x - v.x;
+    const dz = z - v.z;
+    if (Math.abs(dx) > level || Math.abs(dz) > level) continue;
+    const r = Math.hypot(dx, dz);
+    if (r <= level) return v.h + coneAt(dx, dz, r);
+  }
+  return null;
+}
+
 export function levelForVolcano(h, x, z) {
   for (const v of VOLCANOES) {
     const dx = x - v.x;

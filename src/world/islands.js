@@ -5,13 +5,14 @@ import { buildCurve } from "./network.js";
 import { apronHeight, apronOutline } from "./junctions.js";
 import { ISLAND_R } from "./roundabouts.js";
 import { carveRiver } from "./rivers.js";
-import { levelForAirport } from "./airportGround.js";
-import { levelForVolcano } from "./volcanoGround.js";
+import { airportLevel, levelForAirport } from "./airportGround.js";
+import { levelForVolcano, volcanoLevel } from "./volcanoGround.js";
 
 const CELL = 2; // physics height grid spacing in metres
 const GROUND_STEP = 6; // terrain.js: metres between the drawn ground's points
 const ROAD_BLEND = 34; // width of the cut / fill slope beside the road
 const SEA_FLOOR = -24;
+const WOBBLE = 80; // the most the coast wanders in or out from its even line
 
 // Crags and sea cliffs change the land shape, so they are kept away from
 // everything placed against it. KEEP is how close they may come (metres) to a
@@ -45,6 +46,11 @@ function roadSamples() {
 function countrySamples() {
   countryPoints ??= COUNTRY_ROADS.flatMap((r) => buildCurve(r.points, 4, false));
   return countryPoints;
+}
+
+// The height of an airport's or volcano's made ground, or null away from one.
+function levelGround(x, z) {
+  return volcanoLevel(x, z) ?? airportLevel(x, z);
 }
 
 // One country: its natural ground shape, plus a height grid with the roads
@@ -97,6 +103,7 @@ export class Island {
     for (const t of this.def.towns) {
       const dx = Math.max(Math.abs(x - t.cx) - t.hx, 0);
       const dz = Math.max(Math.abs(z - t.cz) - t.hz, 0);
+      if (dx >= margin || dz >= margin) continue;
       const tw = 1 - smoothstep(0, margin, Math.hypot(dx, dz));
       if (tw > w) {
         w = tw;
@@ -230,6 +237,15 @@ export class Island {
     const d = this.def;
     const lx = x - d.cx;
     const lz = z - d.cz;
+    // How far out towards the sea this is (the coast is at about d.coast).
+    // (Worked out from the noise only where it could matter: this runs for
+    // millions of points as the game loads.)
+    let reach = Math.max(Math.abs(lx), Math.abs(lz)) * 0.55 + Math.sqrt(lx * lx + lz * lz) * 0.45;
+    if (reach > d.coast + 40 + WOBBLE) return SEA_FLOOR;
+    if (reach > d.coast - 330 - WOBBLE) {
+      reach += fbm(this.noiseB, x / 320, z / 320, 3) * 70;
+      if (reach >= d.coast + 40) return SEA_FLOOR;
+    }
     let land;
     if (d.climate === "desert") {
       // Long sand dunes on a gently rolling plain.
@@ -240,8 +256,6 @@ export class Island {
       land += r * r * 22 * d.relief;
       land += fbm(this.noiseC, x / 120 + 31.7, z / 120 - 11.3, 3) * 5;
     }
-    // How far out towards the sea this is (the coast is at about d.coast).
-    const reach = Math.max(Math.abs(lx), Math.abs(lz)) * 0.55 + Math.hypot(lx, lz) * 0.45 + fbm(this.noiseB, x / 320, z / 320, 3) * 70;
     const coastal = reach > d.coast - 330 && reach < d.coast + 40;
     // (Only high ground and the coast get reshaped, so only they need asking.)
     const free = land > 24 || coastal ? this._freedom(x, z) : 0;
@@ -275,10 +289,17 @@ export class Island {
   }
 
   dryHeight(x, z) {
+    // (Where the ground is level, at a town, airport or volcano, the land's
+    // own shape isn't needed.)
+    const level = levelGround(x, z);
+    if (level !== null) return level;
+    const town = this.townBlend(x, z, 90);
+    if (town.w === 1) return levelForVolcano(levelForAirport(town.h, x, z), x, z);
     let h = this._natural(x, z);
     for (const k of this.hills) h += k.h * (1 - smoothstep(0, k.r, Math.hypot(x - k.x, z - k.z)));
-    for (const p of this.plateaus) h = lerp(p.h, h, smoothstep(p.r, p.r + 50, Math.hypot(x - p.x, z - p.z)));
-    const town = this.townBlend(x, z, 90);
+    for (const p of this.plateaus) {
+      if (Math.abs(x - p.x) < p.r + 50 && Math.abs(z - p.z) < p.r + 50) h = lerp(p.h, h, smoothstep(p.r, p.r + 50, Math.hypot(x - p.x, z - p.z)));
+    }
     return levelForVolcano(levelForAirport(lerp(h, town.h, town.w), x, z), x, z);
   }
 
@@ -306,14 +327,11 @@ export class Island {
     for (const road of network.roads) {
       const { points, heights: rh, count: n, closed, bridge } = road;
       const segs = closed ? n : n - 1;
-      for (let i = 0; i < segs; i++) {
-        const j = (i + 1) % n;
+      // The grid squares each piece of the road reaches: [x0, x1, z0, z1], or null.
+      const boxOf = (i) => {
         // (A road's end where it joins another is the junction's apron instead: below.)
-        if (road.trims?.some(([a, b]) => i >= a && i < b)) continue;
-        // Over water it is a bridge: it counts for distance (so trees keep
-        // clear) but doesn't carve the ground.
-        const deck = bridge[i] && bridge[j];
-        const flyover = deck && !!road.flyover?.has(i) && road.flyover.has(j);
+        if (i >= segs || road.trims?.some(([a, b]) => i >= a && i < b)) return null;
+        const j = (i + 1) % n;
         const a = points[i];
         const b = points[j];
         const wide = reach + Math.max(halfWidthAt(road, i), halfWidthAt(road, j)) - ROAD_HALF_WIDTH;
@@ -321,14 +339,45 @@ export class Island {
         const hiX = Math.max(a[0], b[0]) + wide;
         const loZ = Math.min(a[1], b[1]) - wide;
         const hiZ = Math.max(a[1], b[1]) + wide;
-        if (hiX < minX || loX > maxX || hiZ < minZ || loZ > maxZ) continue;
-        const gx0 = Math.max(0, Math.floor((loX - minX) / cell));
-        const gx1 = Math.min(size - 1, Math.ceil((hiX - minX) / cell));
-        const gz0 = Math.max(0, Math.floor((loZ - minZ) / cell));
-        const gz1 = Math.min(size - 1, Math.ceil((hiZ - minZ) / cell));
+        if (hiX < minX || loX > maxX || hiZ < minZ || loZ > maxZ) return null;
+        return [
+          Math.max(0, Math.floor((loX - minX) / cell)),
+          Math.min(size - 1, Math.ceil((hiX - minX) / cell)),
+          Math.max(0, Math.floor((loZ - minZ) / cell)),
+          Math.min(size - 1, Math.ceil((hiZ - minZ) / cell)),
+        ];
+      };
+      // Whether two pieces are alike: as wide all along, and both or neither a bridge.
+      const deckAt = (i) => bridge[i] && bridge[(i + 1) % n];
+      const alike = (i, k) => {
+        const w = halfWidthAt(road, i);
+        return !!deckAt(i) === !!deckAt(k) && halfWidthAt(road, (i + 1) % n) === w && halfWidthAt(road, k) === w && halfWidthAt(road, (k + 1) % n) === w;
+      };
+      let before = null;
+      let box = null;
+      let after = boxOf(0);
+      for (let i = 0; i < segs; i++) {
+        const j = (i + 1) % n;
+        before = box;
+        box = after;
+        after = boxOf(i + 1);
+        if (!box) continue;
+        // Over water it is a bridge: it counts for distance (so trees keep
+        // clear) but doesn't carve the ground.
+        const deck = bridge[i] && bridge[j];
+        const flyover = deck && !!road.flyover?.has(i) && road.flyover.has(j);
+        const a = points[i];
+        const b = points[j];
+        const [gx0, gx1, gz0, gz1] = box;
         const abx = b[0] - a[0];
         const abz = b[1] - a[1];
         const abLen2 = abx * abx + abz * abz || 1e-6;
+        const back = before && alike(i - 1, i) ? before : null;
+        const ahead = after && alike(i, j) ? after : null;
+        // (Which way the next piece goes.)
+        const c = points[(j + 1) % n];
+        const bcx = c[0] - b[0];
+        const bcz = c[1] - b[1];
         const ha = rh[i];
         const hb = rh[j];
         // (A slip road's flat strip is a little wider: banks rise close beside it.)
@@ -339,8 +388,21 @@ export class Island {
           const z = minZ + gz * cell;
           for (let gx = gx0; gx <= gx1; gx++) {
             const x = minX + gx * cell;
-            const t = clamp(((x - a[0]) * abx + (z - a[1]) * abz) / abLen2, 0, 1);
-            const d = Math.hypot(x - (a[0] + abx * t), z - (a[1] + abz * t)) - (wa + (wb - wa) * t);
+            let t = ((x - a[0]) * abx + (z - a[1]) * abz) / abLen2;
+            // (A point behind this piece is at least as near the one before,
+            // and one past its end and ahead along the next is nearer that
+            // one: if that piece reaches it too, leave it to that one. It is
+            // most of them.)
+            if (t < 0) {
+              if (back && gx >= back[0] && gx <= back[1] && gz >= back[2] && gz <= back[3]) continue;
+              t = 0;
+            } else if (t > 1) {
+              if (ahead && (x - b[0]) * bcx + (z - b[1]) * bcz > 0 && gx >= ahead[0] && gx <= ahead[1] && gz >= ahead[2] && gz <= ahead[3]) continue;
+              t = 1;
+            }
+            const ex = x - (a[0] + abx * t);
+            const ez = z - (a[1] + abz * t);
+            const d = Math.sqrt(ex * ex + ez * ez) - (wa + (wb - wa) * t);
             const idx = gz * size + gx;
             if (d < roadDist[idx]) {
               roadDist[idx] = d;
@@ -392,7 +454,9 @@ export class Island {
               const abx = b[0] - a[0];
               const abz = b[1] - a[1];
               const t = clamp(((x - a[0]) * abx + (z - a[1]) * abz) / (abx * abx + abz * abz || 1e-6), 0, 1);
-              const e = Math.hypot(x - a[0] - abx * t, z - a[1] - abz * t);
+              const ex = x - a[0] - abx * t;
+              const ez = z - a[1] - abz * t;
+              const e = Math.sqrt(ex * ex + ez * ez);
               if (e < best) {
                 best = e;
                 h = a[2] + (b[2] - a[2]) * t;
@@ -438,11 +502,17 @@ export class Island {
       for (let gx = 0; gx < size; gx++) {
         const x = minX + gx * cell;
         const idx = gz * size + gx;
-        const base = this.baseHeight(x, z);
         const under = underFlyover[idx] === 1;
         const d = under ? lowDist[idx] : roadDist[idx];
         const rh = under ? lowH[idx] : roadH[idx];
-        heights[idx] = d < reach && !Number.isNaN(rh) ? lerp(rh, base, smoothstep(ROAD_HALF_WIDTH + 1, ROAD_HALF_WIDTH + 1 + ROAD_BLEND, d)) : base;
+        const carved = d < reach && !Number.isNaN(rh);
+        // (Right under a road the land's own height doesn't matter.)
+        if (carved && d <= ROAD_HALF_WIDTH + 1) {
+          heights[idx] = rh;
+          continue;
+        }
+        const base = this.baseHeight(x, z);
+        heights[idx] = carved ? lerp(rh, base, smoothstep(ROAD_HALF_WIDTH + 1, ROAD_HALF_WIDTH + 1 + ROAD_BLEND, d)) : base;
       }
     }
     this.heights = heights;

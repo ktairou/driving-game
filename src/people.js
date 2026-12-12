@@ -13,6 +13,7 @@ import {
 } from "@babylonjs/core";
 import { FBXFileLoader } from "@babylonjs/loaders/FBX";
 import { clamp, lerp, mulberry32 } from "./noise.js";
+import { MOST_LIGHTS } from "./lightLimit.js";
 import { ISLANDS, SEA_LEVEL } from "./world/layout.js";
 
 // Realistic people from Microsoft's Rocketbox library (MIT licence), with
@@ -151,6 +152,7 @@ async function loadAvatar(scene, name) {
   mat.alphaCutOff = 0.45;
   mat.metallic = 0;
   mat.roughness = 0.78;
+  mat.maxSimultaneousLights = MOST_LIGHTS;
   mesh.material = mat;
   for (const m of multi?.subMaterials ?? []) m?.dispose(true, true);
   multi?.dispose(true, true);

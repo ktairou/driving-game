@@ -1,5 +1,6 @@
 // (First, so it hears about anything that goes wrong from the start.)
 import { report } from "./report.js";
+import "./lightLimit.js";
 import { LITE, START_LEVEL, TOUCH } from "./pictureSize.js";
 import { releasePictures, releaseShapes, reloadIfLost, startedWell, startFailed, lastStartFailed, forgetFailures } from "./memory.js";
 import { Engine, Scene, Color4, DefaultRenderingPipeline, ImageProcessingConfiguration, ColorCurves, KhronosTextureContainer2 } from "@babylonjs/core";

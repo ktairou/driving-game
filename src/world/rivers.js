@@ -14,6 +14,9 @@ const REACH = 130; // banks reach no further than this from the water's edge
 // The middle line of every river, and which of its points are near each square.
 let cells = null;
 let lines = null;
+let lastX = NaN;
+let lastZ = NaN;
+let lastList;
 function build() {
   lines = RIVERS.map((r) => ({ ...r, line: buildCurve(r.points, 8, false) }));
   cells = new Map();
@@ -37,11 +40,21 @@ function build() {
 // Metres from the nearest river's edge (less than 0: in the river), or Infinity.
 export function riverDistance(x, z) {
   if (!cells) build();
-  const list = cells.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`);
-  if (!list) return Infinity;
+  // (Asked for one point after another all over the land, so the square it
+  // last looked in is kept.)
+  const cx = Math.floor(x / CELL);
+  const cz = Math.floor(z / CELL);
+  if (cx !== lastX || cz !== lastZ) {
+    lastX = cx;
+    lastZ = cz;
+    lastList = cells.get(`${cx},${cz}`);
+  }
+  if (!lastList) return Infinity;
   let best = Infinity;
-  for (const [px, pz, hw] of list) {
-    const d = Math.hypot(x - px, z - pz) - hw;
+  for (const p of lastList) {
+    const dx = x - p[0];
+    const dz = z - p[1];
+    const d = Math.sqrt(dx * dx + dz * dz) - p[2];
     if (d < best) best = d;
   }
   return best;
@@ -50,6 +63,7 @@ export function riverDistance(x, z) {
 // The ground's height with the rivers cut into it: banks that start gently
 // and get steeper, down to a flat bed.
 export function carveRiver(h, x, z) {
+  if (h <= BED - 4) return h; // (already lower than any river bed)
   const d = riverDistance(x, z);
   if (d > REACH) return h;
   const bank = d < 0 ? Math.max(BED, EDGE + d * 0.4) : EDGE + d * 0.42 + d * d * 0.014;
