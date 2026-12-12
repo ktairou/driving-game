@@ -1,7 +1,7 @@
 import { clamp } from "./noise.js";
 import { inTown } from "./world/road.js";
 import { speedLimitAt } from "./world/trafficLights.js";
-import { LANE_OFFSET, ROAD_SAMPLE_STEP } from "./world/layout.js";
+import { LANE_OFFSET, ROAD_LANE, ROAD_SAMPLE_STEP } from "./world/layout.js";
 import { laneOffset } from "./world/motorway.js";
 
 // Route finding over the road network (every road sample is a node) and a
@@ -94,8 +94,9 @@ export class Navigator {
     const road = this.world.network.roads[ri];
     const i = node - this.offset[ri];
     // (Which side to drive on, for bridges between countries.)
-    // (On a motorway, the middle lane: motorway.js.)
-    return { x: road.points[i][0], z: road.points[i][1], y: road.heights[i], drive: road.drive, lane: road.hws ? laneOffset(road, i, 1) : undefined };
+    // (`lane`: how far out from this line to drive, the middle lane of three
+    // or five: motorway.js. `fast`: on a motorway.)
+    return { x: road.points[i][0], z: road.points[i][1], y: road.heights[i], drive: road.drive, lane: laneOffset(road, i), fast: !!road.hws };
   }
 
   // Shortest drive between two points, as a list of road points. (With
@@ -127,18 +128,24 @@ export class Navigator {
     nodes.reverse();
     const points = nodes.map((n) => this._point(n));
     // Round off sharp corners (e.g. turning onto a bridge road) so the
-    // car follows a curve instead of a right angle.
+    // car follows a curve instead of a right angle (wide enough for the lane,
+    // well out from the middle of the road, to have one too). `lane` eases the
+    // same way, from a slip road's to a motorway's.
     for (let pass = 0; pass < 3; pass++) {
       const src = points.map((p) => ({ ...p }));
-      for (let i = 3; i < points.length - 3; i++) {
+      for (let i = 1; i < points.length - 1; i++) {
+        const R = Math.min(5, i, points.length - 1 - i);
         let sx = 0;
         let sz = 0;
-        for (let k = -3; k <= 3; k++) {
+        let sl = 0;
+        for (let k = -R; k <= R; k++) {
           sx += src[i + k].x;
           sz += src[i + k].z;
+          sl += src[i + k].lane;
         }
-        points[i].x = sx / 7;
-        points[i].z = sz / 7;
+        points[i].x = sx / (2 * R + 1);
+        points[i].z = sz / (2 * R + 1);
+        points[i].lane = sl / (2 * R + 1);
       }
     }
     return { points, length: dist[goal] };
@@ -286,8 +293,9 @@ export class AutoDriver {
   // Is there a parked car in our lane just ahead that we should go round
   // (and nothing coming the other way)? Keeps going round it until it's
   // well behind.
-  // (On a motorway nothing comes the other way on our side: no need to look.)
-  _passing(v, traffic, motorway = false) {
+  // (Where there's a lane to spare on our own side, nothing comes the other
+  // way in it: no need to look.)
+  _passing(v, traffic, spare = false) {
     if (!traffic) return false;
     const fx = Math.sin(v.heading);
     const fz = Math.cos(v.heading);
@@ -307,7 +315,7 @@ export class AutoDriver {
       if (!traffic.cars.includes(this.passCar) || rel(this.passCar).along < -9) this.passCar = null;
       // One coming the other way before we've really started: back into our
       // lane behind it, and let that one by.
-      else if (!motorway && rel(this.passCar).along > 6 && oncoming(35, 4)) this.passCar = null;
+      else if (!spare && rel(this.passCar).along > 6 && oncoming(35, 4)) this.passCar = null;
       else return true;
     }
     for (const c of traffic.cars) {
@@ -316,7 +324,7 @@ export class AutoDriver {
       // (In our way: the same room as in drive().)
       const room = v.hitRadius + (c.type?.halfWidth ?? 1) * 0.95;
       if (along < 1.5 || along > 28 || Math.abs(side) >= room) continue;
-      const coming = !motorway && oncoming(120, 7);
+      const coming = !spare && oncoming(120, 7);
       if (!coming) this.passCar = c;
       return !coming;
     }
@@ -421,14 +429,13 @@ export class AutoDriver {
     dx /= l;
     dz /= l;
     const island = this.world.islandAt(b.x, b.z);
-    // In town, keep a little nearer the middle: cars are parked along the kerb.
-    const offset = b.lane ?? (inTown(b.x, b.z, 10) ? LANE_OFFSET - 0.35 : LANE_OFFSET);
+    const offset = b.lane ?? LANE_OFFSET;
     const driveSide = island ? island.def.drive : (b.drive ?? "right");
     let lane = driveSide === "left" ? -offset : offset;
-    // Overtaking a car parked in our lane: use the other side of the road
-    // (on a motorway, the lane nearer the middle).
-    const motorway = b.lane !== undefined;
-    if (this._passing(v, traffic, motorway)) lane = motorway ? Math.sign(lane) * Math.max(0.6, Math.abs(lane) - 3.66) : -lane;
+    // Overtaking a car parked in our lane: use the lane nearer the middle (or
+    // on a road of one lane each way, the other side of the road).
+    const spare = offset > ROAD_LANE;
+    if (this._passing(v, traffic, spare)) lane = spare ? Math.sign(lane) * (offset - ROAD_LANE) : -lane;
     const tx = b.x + dz * lane;
     const tz = b.z - dx * lane;
     let err = Math.atan2(tx - v.x, tz - v.z) - v.heading;
@@ -456,7 +463,7 @@ export class AutoDriver {
     // Speed: slower in towns, and slow enough for every bend coming up
     // (each bend's safe speed, plus room to brake down to it).
     // (On a motorway, faster: 120 km/h.)
-    let target = inTown(v.x, v.z, 15) ? 11 : pts[best].lane !== undefined ? 33 : 24;
+    let target = inTown(v.x, v.z, 15) ? 11 : pts[best].fast ? 33 : 24;
     const heading = (i) => Math.atan2(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
     for (let k = best + 1; k < Math.min(n - 2, best + 40); k++) {
       let turn = Math.abs(heading(k) - heading(k - 1));
@@ -543,7 +550,7 @@ export class AutoDriver {
     // bump): go gently, and stop short of anything in the way. (The route
     // runs down the middle of the road: on a motorway our lane is further
     // out from it, so "off the road" is further out too.)
-    const offAt = 4 + (pts[best].lane ?? LANE_OFFSET) - LANE_OFFSET;
+    const offAt = 2.5 + (pts[best].lane ?? LANE_OFFSET);
     if (Math.sqrt(bestD) > offAt || Math.abs(err) > 0.5) {
       target = Math.min(target, 6);
       const room = this.clearance(v, 1, 8, traffic);
@@ -620,7 +627,8 @@ export class AutoDriver {
     const island = this.world.islandAt(b.x, b.z);
     const laneOff = b.lane ?? LANE_OFFSET;
     let lane = (island ? island.def.drive : (b.drive ?? "right")) === "left" ? -laneOff : laneOff;
-    if (this._racePass(v, traffic, cruise)) lane = -lane;
+    // (Into the lane nearer the middle where there is one, else across to the other side.)
+    if (this._racePass(v, traffic, cruise)) lane = laneOff > ROAD_LANE ? Math.sign(lane) * (laneOff - ROAD_LANE) : -lane;
     else target = Math.min(target, this._raceFollow(v, traffic));
     const tx = b.x + dz * lane;
     const tz = b.z - dx * lane;
@@ -646,7 +654,7 @@ export class AutoDriver {
       }
     }
     // Off the road or not lined up with it (just set back on it, say): steady.
-    if (this.offBy > 6 || Math.abs(err) > 0.6) target = Math.min(target, 10);
+    if (this.offBy > 12 || Math.abs(err) > 0.6) target = Math.min(target, 10);
     const out = this._out;
     if (target < 0.3 && speed < 1.5) {
       out.steerAngle = 0;
@@ -734,7 +742,7 @@ export class AutoDriver {
         const rx = c.x - v.x;
         const rz = c.z - v.z;
         const along = rx * fx + rz * fz;
-        if (along > -5 && along < reach && Math.abs(rx * fz - rz * fx) < 7) return true;
+        if (along > -5 && along < reach && Math.abs(rx * fz - rz * fx) < 4) return true;
       }
     }
     return false;

@@ -111,7 +111,7 @@ export function buildCandyCanes(scene, world, colliders) {
     for (let x = x0 + 18; x < x1 - 6; x += STEP) {
       for (const side of [-1, 1]) {
         const z = sz + side * KERB;
-        if (world.network.isNearMeeting(x, z, 12) || colliders.resolveCircle(x, z, 0.6)) continue;
+        if (world.network.isNearMeeting(x, z, 20) || world.getRoadDistance(x, z) < KERB - 0.4 || colliders.resolveCircle(x, z, 0.6)) continue;
         // (Hook away from the road: the cane's +z points out to the pavement.)
         list.push({ x, y: world.getHeight(x, z), z, yaw: side > 0 ? 0 : Math.PI });
         colliders.addCircle(x, z, R + 0.05);

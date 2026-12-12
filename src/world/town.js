@@ -9,6 +9,7 @@ import { buildFront, buildBack } from "./buildings.js";
 import { buildStreetFurniture } from "./streetFurniture.js";
 
 const SIDEWALK = 4;
+const SIDE = ROAD_HALF_WIDTH + 1.5; // a side street's middle to the nearest building
 const BUILD_LINE = ROAD_HALF_WIDTH + SIDEWALK + 0.6;
 
 function loadImage(src) {
@@ -218,11 +219,11 @@ export async function buildTown(scene, world, colliders) {
         joins.push({ x: ix, z: iz, dx: (ox - ix) / l, dz: (oz - iz) / l });
       }
     }
-    const crossXs = sideSamples.filter(([, z]) => Math.abs(z - sz) < 12).map(([x]) => x);
+    const crossXs = sideSamples.filter(([, z]) => Math.abs(z - sz) < ROAD_HALF_WIDTH + 4).map(([x]) => x);
     const onSideStreet = (x, pad) => crossXs.some((cx) => Math.abs(cx - x) < pad);
     const blocked = (a0, a1, b0, b1) =>
       reserved.some(([x0, x1, z0, z1]) => a1 > x0 && a0 < x1 && b1 > z0 && b0 < z1) ||
-      sideSamples.some(([x, z]) => x > a0 - 8 && x < a1 + 8 && z > b0 - 8 && z < b1 + 8);
+      sideSamples.some(([x, z]) => x > a0 - SIDE && x < a1 + SIDE && z > b0 - SIDE && z < b1 + SIDE);
 
     // A big park beside the main street, in place of a row of buildings
     // (on the other side of the street from town to town).
@@ -240,7 +241,7 @@ export async function buildTown(scene, world, colliders) {
         for (let k = 0; k < 13 && !park; k++) {
           const mid = mid0 + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 22;
           if (mid - width / 2 < sx0 || mid + width / 2 > sx1) continue;
-          if (onSideStreet(mid, width / 2 + 12) || blocked(mid - width / 2, mid + width / 2, z0, z1)) continue;
+          if (onSideStreet(mid, width / 2 + SIDE + 4) || blocked(mid - width / 2, mid + width / 2, z0, z1)) continue;
           park = { x0: mid - width / 2, x1: mid + width / 2, z0, z1, y: ground, side, street: sz, town: t, seed: isl.seed * 31 + ti };
         }
         if (park) break;
@@ -330,10 +331,10 @@ export async function buildTown(scene, world, colliders) {
     const grassy = BRIGHT && (t.style === "british" || t.style === "city");
     // Where side streets leave it, on the side they leave from: a junction
     // with an apron (junctions.js) from one end of its curves to the other;
-    // any other side street (a crossroads) 8 m either side of it.
+    // any other side street (a crossroads) its own width either side of it.
     const ownJoins = (world.network.joins ?? []).filter((jn) => {
       const [x, z] = jn.pt;
-      return jn.town && jn.main === mainRoad && x > sx0 - 20 && x < sx1 + 20 && Math.abs(z - sz) < 15;
+      return jn.town && jn.main === mainRoad && x > sx0 - 20 && x < sx1 + 20 && Math.abs(z - sz) < 18;
     });
     const cutsOn = { [-1]: [], [1]: [] };
     for (const jn of ownJoins) {
@@ -345,8 +346,8 @@ export async function buildTown(scene, world, colliders) {
     for (const r of world.network.roads) {
       if (r === mainRoad || apronRoads.has(r)) continue;
       for (const [x, z] of r.points) {
-        if (x < sx0 - 10 || x > sx1 + 10 || Math.abs(z - sz) > 12) continue;
-        for (const side of [-1, 1]) if (side * (z - sz) > ROAD_HALF_WIDTH - 2) cutsOn[side].push([x - 8, x + 8]);
+        if (x < sx0 - 10 || x > sx1 + 10 || Math.abs(z - sz) > ROAD_HALF_WIDTH + 5) continue;
+        for (const side of [-1, 1]) if (side * (z - sz) > ROAD_HALF_WIDTH - 2) cutsOn[side].push([x - SIDE, x + SIDE]);
       }
     }
     const inCut = (side, x, pad) => cutsOn[side].some(([a, b]) => x > a - pad && x < b + pad);
@@ -482,7 +483,7 @@ export async function buildTown(scene, world, colliders) {
     }
     for (let x = sx0 + 10, k = 0; x < sx1 - 5; x += 32, k++) {
       const side = k % 2 === 0 ? 1 : -1;
-      if (onSideStreet(x, 10) || inCut(side, x, 2)) continue;
+      if (onSideStreet(x, SIDE + 2) || inCut(side, x, 2)) continue;
       const z = sz + side * (ROAD_HALF_WIDTH + 0.8);
       const yaw = side > 0 ? Math.PI : 0;
       lampMatrices.push(Matrix.Compose(Vector3.One(), Quaternion.RotationYawPitchRoll(yaw, 0, 0), new Vector3(x, ground + 0.16, z)));

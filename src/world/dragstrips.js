@@ -1,7 +1,7 @@
 import { DynamicTexture, PBRMaterial, StandardMaterial, MeshBuilder, Matrix, Quaternion, Vector3, Color3 } from "@babylonjs/core";
 import { GeometryBuilder } from "../geom.js";
 import { smoothstep, lerp, clamp, mulberry32 } from "../noise.js";
-import { DRAG_STRIPS, DRAG_STRIP, ROAD_HALF_WIDTH } from "./layout.js";
+import { DRAG_STRIPS, DRAG_STRIP, NARROW, ROAD_HALF_WIDTH } from "./layout.js";
 import { plainMaterial, rgb, cloneMaterial } from "./materials.js";
 
 // Drag strips: a dead-straight, dead-level run of six lanes with a staging
@@ -481,7 +481,7 @@ export function buildDragStrips(scene, world, colliders, strips) {
       } else wallAlong(side, 0, L);
     }
     if (s.side) wallAcross(-WALL_T, -outer, outer);
-    else for (const side of [-1, 1]) wallAcross(-WALL_T, side < 0 ? -outer : ROAD_HALF_WIDTH + 0.8, side < 0 ? -(ROAD_HALF_WIDTH + 0.8) : outer);
+    else for (const side of [-1, 1]) wallAcross(-WALL_T, side < 0 ? -outer : NARROW.hw + 0.8, side < 0 ? -(NARROW.hw + 0.8) : outer);
     wallAcross(L, -outer, outer);
     // A wall of old tyres in front of the far end.
     const tyres = [];

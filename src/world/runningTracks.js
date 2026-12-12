@@ -182,7 +182,9 @@ function levelGround(world, t) {
       out = Math.max(out, 0);
       if (out > t.blend) continue;
       const i = gz * size + gx;
-      heights[i] = lerp(t.y - 0.1, heights[i], smoothstep(0, t.blend, out));
+      // (Never over the road itself, which bends and climbs away past the track.)
+      const off = smoothstep(ROAD_HALF_WIDTH + 1.5, ROAD_HALF_WIDTH + 7, world.getRoadDistance(minX + gx * cell, minZ + gz * cell));
+      heights[i] = lerp(heights[i], lerp(t.y - 0.1, heights[i], smoothstep(0, t.blend, out)), off);
     }
   }
 }

@@ -3,8 +3,8 @@ import { lerp } from "../noise.js";
 import { GeometryBuilder, normalize, cross } from "../geom.js";
 import { surfaceMaterial, plainMaterial, rgb, cleanTarmac, cloneMaterial } from "./materials.js";
 import { LOOK } from "../look.js";
-import { TOWNS, ISLANDS, ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP, MOTORWAY } from "./layout.js";
-import { widthShare } from "./motorway.js";
+import { TOWNS, ISLANDS, ROAD_HALF_WIDTH, ROAD_LANE, ROAD_LANES, ROAD_SAMPLE_STEP, MOTORWAY } from "./layout.js";
+import { halfWidthAt, laneOffset, widthShare } from "./motorway.js";
 import { SEA_FLOOR } from "./islands.js";
 import { buildTowerBridge } from "./towerBridge.js";
 import { isParkingKerb } from "./parking.js";
@@ -25,7 +25,7 @@ export function inTown(x, z, margin = 0) {
 }
 
 export function onMainStreet(x, z) {
-  return TOWNS.some((t) => x > t.street.x0 && x < t.street.x1 && Math.abs(z - t.street.z) < 15);
+  return TOWNS.some((t) => x > t.street.x0 && x < t.street.x1 && Math.abs(z - t.street.z) < 19);
 }
 
 // Per-sample frame: centre point, right vector and surface normal.
@@ -94,7 +94,6 @@ function addStrip(g, F, i0, i1, n, offA, offB, yBot, yTop, faces) {
 }
 
 export function buildRoad(scene, world, colliders) {
-  const hw = ROAD_HALF_WIDTH;
   const asphalt = LOOK.cleanRoads ? cleanTarmac(scene, "asphalt") : surfaceMaterial(scene, "asphalt", "asphalt", { bump: 0.6 });
   // Connectors are drawn just on top of the loop where they join it.
   const asphaltTop = cloneMaterial(asphalt, "asphaltTop");
@@ -141,6 +140,7 @@ export function buildRoad(scene, world, colliders) {
       buildMotorway(scene, world, road, F, { asphaltTop, gravel, white, steel, concrete }, keep, colliders, nearCasters);
       continue;
     }
+    const hw = road.hw ?? ROAD_HALF_WIDTH;
     const n = road.count;
     const closed = road.closed;
     const segs = closed ? n : n - 1;
@@ -176,7 +176,7 @@ export function buildRoad(scene, world, colliders) {
 
     // --- Gravel shoulders with a skirt that hides any gap underneath ---------
     const sh = shared?.sh ?? new GeometryBuilder();
-    const bare = (i) => onMainStreet(...road.points[i % n]) || isBridge(i) || nearPlain(i, 9);
+    const bare = (i) => onMainStreet(...road.points[i % n]) || isBridge(i) || nearPlain(i, hw + 1.5);
     // (A roundabout's ring has none on the inside: the island's kerb is there, roundabouts.js.)
     const rb = road.ring;
     const innerSide = rb ? Math.sign((rb.x - F[0].c[0]) * F[0].right[0] + (rb.z - F[0].c[2]) * F[0].right[2]) : 0;
@@ -207,7 +207,7 @@ export function buildRoad(scene, world, colliders) {
     };
     const isUK = road.island === "britain";
     for (let i = 0; i < segs; i++) {
-      if (nearPlain(i, 8) || nearPlain(i + 1, 8) || inTrim(i)) continue;
+      if (nearPlain(i, hw + 0.5) || nearPlain(i + 1, hw + 0.5) || inTrim(i)) continue;
       for (const side of [-1, 1]) {
         if (inMouth(i, side)) continue;
         // In Britain's towns: double yellow lines by the kerb, except where
@@ -223,13 +223,18 @@ export function buildRoad(scene, world, colliders) {
           strip(ukYellow, side * (hw - 0.42), 0.1, i, i + 1);
         } else strip(lines, side * (hw - 0.35), 0.15, i, i + 1);
       }
+      const dash = i % 5 < 2; // 4 m dash, 6 m gap
+      // Between the lanes going the same way.
+      if (!road.hw && dash) for (const side of [-1, 1]) for (let k = 1; k < ROAD_LANES; k++) strip(lines, side * k * ROAD_LANE, 0.14, i, i + 1);
       if (isUSA && !rb) {
         // Double yellow centre line. (Round a roundabout, all one way: white dashes.)
         strip(centre, -0.14, 0.11, i, i + 1);
         strip(centre, 0.14, 0.11, i, i + 1);
-      } else if (i % 5 < 2) {
-        strip(lines, 0, 0.14, i, i + 1); // 4 m dash, 6 m gap
-      }
+      } else if (!road.hw) {
+        // (Two solid lines down the middle of a road with lanes to spare: nobody needs the other side.)
+        strip(lines, -0.15, 0.12, i, i + 1);
+        strip(lines, 0.15, 0.12, i, i + 1);
+      } else if (dash) strip(lines, 0, 0.14, i, i + 1);
     }
     if (lines.vertexCount && !shared) keep(lines.toMesh(`lines_${road.id}`, scene), white);
     if (centre.vertexCount && !shared) keep(centre.toMesh(`centre_${road.id}`, scene), yellow);
@@ -240,7 +245,10 @@ export function buildRoad(scene, world, colliders) {
     for (let side = -1; side <= 1; side += 2) {
       const needs = F.map((f, i) => {
         // (No barrier across the way into a fuel station.)
-        if (rb || isBridge(i) || nearMeet(i, 18) || inTown(f.c[0], f.c[2], 30) || !world.isClear(f.c[0], f.c[2])) return false;
+        if (rb || isBridge(i) || nearMeet(i, hw + 10) || inTown(f.c[0], f.c[2], 30) || !world.isClear(f.c[0], f.c[2])) return false;
+        // (Nor across the mouth of a road that joins it at a slant.)
+        const q = at(f, side * railOff);
+        if (nearMeet(i, hw + 40) && world.getRoadDistance(q[0], q[2]) < hw + 0.5) return false;
         const p = at(f, side * (hw + 9));
         return f.c[1] - world.baseHeight(p[0], p[2]) > 2.5;
       });
@@ -324,7 +332,7 @@ export function buildRoad(scene, world, colliders) {
         const ground = Math.max(world.baseHeight(f.c[0], f.c[2]), SEA_FLOOR);
         const hgt = f.c[1] - 1.4 - ground;
         if (hgt < 2) continue;
-        const pier = MeshBuilder.CreateBox("pier", { width: 2.6, depth: 5.5, height: hgt }, scene);
+        const pier = MeshBuilder.CreateBox("pier", { width: 2.6, depth: hw * 1.3, height: hgt }, scene);
         pier.position.set(f.c[0], ground + hgt / 2, f.c[2]);
         pier.rotation.y = Math.atan2(f.right[0], f.right[2]);
         piers.push(pier);
@@ -444,7 +452,7 @@ function giveWay(jn, white, yellow, onTop) {
   // Which way along the road joined the lane coming in lies from the middle.
   const t = S.tangents[jn.idx(4)];
   const toward = [-t[0] * jn.dir, -t[1] * jn.dir];
-  const lane = (S.drive === "left" ? -1 : 1) * ROAD_HALF_WIDTH * 0.5;
+  const lane = (S.drive === "left" ? -1 : 1) * halfWidthAt(S, jn.idx(4)) * 0.5;
   const c4 = jn.centre(4);
   const way = Math.sign(A.local(c4[0] + toward[1] * lane, c4[1] - toward[0] * lane, mids[4].s / STEP, 12).u - mids[4].s / STEP);
   const F = jn.fits[way < 0 ? 0 : 1];
@@ -498,7 +506,7 @@ function giveWay(jn, white, yellow, onTop) {
   }
 }
 
-// A motorway (motorway.js): its own width at every sample, three lanes each
+// A motorway (motorway.js): its own width at every sample, five lanes each
 // way with a hard shoulder, a steel barrier down the middle and along both
 // edges, and long bridges over the sea. Drawn in stretches of 400 m, so far
 // stretches are skipped, and each stretch's barriers and bridge cast shadows
@@ -570,7 +578,7 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
       const s = share(i);
       const bridge = isBridge(i) || isBridge(i + 1);
       // Gravel verges on land, sloping off into a skirt that hides any gap.
-      if (!bridge && !nearPlain(i, 9) && !inTrim(i)) {
+      if (!bridge && !nearPlain(i, ROAD_HALF_WIDTH + 1.5) && !inTrim(i)) {
         for (const side of [-1, 1]) {
           const f0 = F[i];
           const f1 = F[i + 1];
@@ -585,7 +593,7 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
       // lines either side of the central reserve, dashes between the lanes;
       // where it narrows, just the edges and a solid line down the middle,
       // and an ordinary dashed middle line where it's as narrow as an ordinary road.
-      if (!nearPlain(i, 8) && !nearPlain(i + 1, 8) && !inTrim(i)) {
+      if (!nearPlain(i, ROAD_HALF_WIDTH + 0.5) && !nearPlain(i + 1, ROAD_HALF_WIDTH + 0.5) && !inTrim(i)) {
         for (const side of [-1, 1]) line(lines, (k) => side * (hw(k) - shoulder * share(k) - 0.35 * (1 - share(k))), 0.2, i);
         if (s > 0.98) {
           for (const side of [-1, 1]) {
@@ -594,7 +602,12 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
           }
         } else if (s > 0.05) {
           for (const side of [-1, 1]) line(lines, (k) => side * Math.max(0.15, (median - 0.25) * share(k)), 0.13, i);
-        } else if (i % 5 < 2) line(lines, () => 0, 0.14, i);
+          // (The lanes running together: the dashes between them follow.)
+          if (i % 5 < 2) for (const side of [-1, 1]) for (let k = 1; k < lanes; k++) if (k !== 1 && k !== 3) line(lines, (q) => (side * (laneOffset(road, q, lanes - k) + laneOffset(road, q, lanes - k - 1))) / 2, 0.14, i);
+        } else {
+          for (const side of [-1, 1]) line(lines, () => side * 0.15, 0.12, i);
+          if (i % 5 < 2) for (const side of [-1, 1]) for (let k = 1; k < ROAD_LANES; k++) line(lines, () => side * k * ROAD_LANE, 0.14, i);
+        }
       }
       // The barrier down the middle, while there's a central reserve.
       if (s > 0.5) {

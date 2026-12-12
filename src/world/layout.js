@@ -6,9 +6,14 @@ export const SEA_LEVEL = 0;
 // much (positions and distances only; heights and building sizes stay).
 export const WORLD_SCALE = 1.4;
 export const WORLD_LIMIT = 2700 * WORLD_SCALE; // invisible fence: the car can't go past this
-export const ROAD_HALF_WIDTH = 7.5; // two wide 5.25 m lanes plus edge space
+export const ROAD_LANES = 3; // lanes each way on an ordinary road...
+export const ROAD_LANE = 4.3; // ...each this wide
+export const ROAD_HALF_WIDTH = ROAD_LANES * ROAD_LANE + 0.6; // (13.5 m: the lanes plus edge space)
+// Roads that keep to one lane each way (the ways to the drag strips and the
+// race track, and the track itself): `hw` and `lanes` on the road (network.js).
+export const NARROW = { hw: 7.5, lanes: 1, lane: 5.7 };
 export const ROAD_SAMPLE_STEP = 2;
-export const LANE_OFFSET = 2.85; // distance from the centre line to a lane's middle
+export const LANE_OFFSET = ROAD_LANE * 1.5; // from the centre line to the middle lane's middle (where self-driving keeps)
 
 // Helper: shift a list of points relative to an island centre.
 const at = (cx, cz, pts) => pts.map(([x, z]) => [x + cx, z + cz]);
@@ -361,11 +366,11 @@ export const RACE_TRACKS = [
 // the road can climb up to it from the beach within the grade limit.
 export const BRIDGE_DECK = { beam: 14, suspension: 22, tower: 9, motorway: 12 };
 
-// Motorways: three lanes each way with a barrier down the middle and a hard
+// Motorways: five lanes each way with a barrier down the middle and a hard
 // shoulder at each side (metres across, from the middle out: half the central
 // reserve, the lanes, the shoulder). Where one joins an ordinary road it
 // narrows to that road's width over `taper` metres, its lanes merging.
-export const MOTORWAY = { median: 1.4, lanes: 3, lane: 3.65, shoulder: 3, taper: 160 };
+export const MOTORWAY = { median: 1.4, lanes: 5, lane: 4.2, shoulder: 3, taper: 200 };
 
 // The motorways themselves: { id, name, island (whose side of the road they
 // drive on), points, signs? } in world coordinates (not stretched). Each end
@@ -397,13 +402,17 @@ export const MOTORWAYS = [
   { id: "motorwayEgypt", name: "Egypt desert", island: "egypt", signs: ["Drag strip", "Abu Simbel"], points: [[-118.09, -3256.36], [-95.23, -3236.93], [-79.99, -3223.98], [259.35, -3025.93], [490.8, -2690.73], [518.9, -2597.75], [510.55, -2530.18], [506.86, -2500.41]] },
 ];
 
+// Slip roads onto and off the motorways (slips.js layOut says what each
+// field is; found with searchSlips and frozen here).
+export const SLIPS = [];
+
 // Where the car starts: west end of Britain's main street, facing east,
 // in the left-hand lane (Britain drives on the left).
 export const SPAWN = { x: -430, z: LANE_OFFSET, heading: Math.PI / 2 };
 
 // Road works (roadworks.js): one lane of one carriageway coned off.
 // { motorway, dir: the carriageway (1: travelling from the motorway's start
-// to its end, -1: back), lane: the lane closed (0 by the hard shoulder, 2
+// to its end, -1: back), lane: the lane closed (0 by the hard shoulder, 4
 // the fast lane; never the middle one, which self-driving uses), from / to:
 // where the cones start and stop, in metres from the motorway's start
 // (`from` is the one traffic reaches first), signs: [road works, lane
@@ -411,9 +420,9 @@ export const SPAWN = { x: -430, z: LANE_OFFSET, heading: Math.PI / 2 };
 // flyovers and the gantry signs.
 export const ROADWORKS = [
   { motorway: "motorwayWest", dir: 1, lane: 0, from: 1100, to: 1450, signs: [700, 900] },
-  { motorway: "motorwayEast", dir: -1, lane: 2, from: 2500, to: 2200, signs: [2900, 2700] },
+  { motorway: "motorwayEast", dir: -1, lane: 4, from: 2500, to: 2200, signs: [2900, 2700] },
   { motorway: "motorwayUSA", dir: -1, lane: 0, from: 600, to: 400, signs: [900, 780] },
-  { motorway: "motorwayFrance", dir: -1, lane: 2, from: 600, to: 380, signs: [900, 800] },
+  { motorway: "motorwayFrance", dir: -1, lane: 4, from: 600, to: 380, signs: [900, 800] },
 ];
 
 // --- Make the countries bigger ------------------------------------------------------

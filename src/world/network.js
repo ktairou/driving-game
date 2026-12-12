@@ -1,12 +1,13 @@
 import { clamp, lerp, smoothstep } from "../noise.js";
-import { RACE_TRACKS, ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, ROAD_HALF_WIDTH, BRIDGE_DECK } from "./layout.js";
+import { RACE_TRACKS, ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, ROAD_HALF_WIDTH, BRIDGE_DECK, NARROW, TOWNS } from "./layout.js";
 
 // A drag strip's road ends this many metres before the strip's far end (its
 // tyre wall), so a car following it or put back on it stops clear of it.
 const DRAG_END_CLEAR = 8;
 import { motorwayWidths, MOTORWAY_HW } from "./motorway.js";
 import { buildJoins } from "./junctions.js";
-import { planRoundabouts, RING_R } from "./roundabouts.js";
+import { planRoundabouts, RING_R, RING_HW } from "./roundabouts.js";
+import { planSlips } from "./slips.js";
 
 // A motorway crossing a road goes over it on a bridge (a flyover): its
 // surface this far above the road's, which leaves 5.5 m of headroom under
@@ -231,6 +232,52 @@ function tangentsOf(points, closed) {
   });
 }
 
+// Keeps a road dead straight on its town's main street (the curve through
+// its points wanders a metre or two either side, and with lanes right up to
+// the pavement that puts lamp posts in the road). Eases in and out past the
+// street's ends.
+function straighten(points) {
+  for (const t of TOWNS) {
+    const { x0, x1, z } = t.street;
+    const n = points.length;
+    const along = (i) => Math.abs(points[Math.min(n - 1, i + 2)][0] - points[Math.max(0, i - 2)][0]) > 3.6 * ROAD_SAMPLE_STEP;
+    const mark = points.map((p, i) => (p[0] > x0 - 60 && p[0] < x1 + 60 && Math.abs(p[1] - z) < 12 && along(i) ? smoothstep(60, 12, Math.max(x0 - p[0], p[0] - x1, 0)) : 0));
+    for (let i = 0; i < n; i++) if (mark[i]) points[i] = [points[i][0], lerp(points[i][1], z, mark[i])];
+  }
+}
+
+// Opens out an open road's tightest bends (near where it joins another), so
+// the inside edge of the wide road still goes round smoothly. Its ends stay.
+function relaxBends(points, minR = 30) {
+  const n = points.length;
+  for (let pass = 0; pass < 90; pass++) {
+    const move = new Float32Array(n); // how much of the smoothing each sample gets
+    let any = false;
+    for (let i = 3; i < n - 3; i++) {
+      const [ax, az] = [points[i][0] - points[i - 3][0], points[i][1] - points[i - 3][1]];
+      const [bx, bz] = [points[i + 3][0] - points[i][0], points[i + 3][1] - points[i][1]];
+      if (Math.abs(Math.atan2(ax * bz - az * bx, ax * bx + az * bz)) * minR <= 3 * ROAD_SAMPLE_STEP) continue;
+      any = true;
+      for (let k = Math.max(3, i - 16); k <= Math.min(n - 4, i + 16); k++) move[k] = Math.max(move[k], 0.5 * (1 - Math.abs(k - i) / 17));
+    }
+    if (!any) break;
+    const was = points.map((p) => p);
+    for (let i = 3; i < n - 3; i++) {
+      if (!move[i]) continue;
+      const m = Math.min(4, i, n - 1 - i);
+      points[i] = [0, 1].map((k) => lerp(was[i][k], (was[i - m][k] + was[i + m][k]) / 2, move[i]));
+    }
+  }
+  // Evened out, so the lines along it run smoothly.
+  for (let pass = 0; pass < 6; pass++) {
+    const was = points.map((p) => p);
+    for (let i = 2; i < n - 2; i++) points[i] = [0, 1].map((k) => was[i][k] * 0.5 + (was[i - 1][k] + was[i + 1][k]) * 0.25);
+  }
+}
+
+// (layout.js NARROW: one lane each way.)
+const narrow = { hw: NARROW.hw, lanes: NARROW.lanes, laneW: NARROW.lane };
+
 // All roads in the world, with heights, bridge sections and how they join.
 export class RoadNetwork {
   constructor(world) {
@@ -239,6 +286,7 @@ export class RoadNetwork {
 
     for (const isl of ISLANDS) {
       const points = buildCurve(isl.road, ROAD_SAMPLE_STEP, true);
+      straighten(points);
       const island = world.islandById(isl.id);
       const raw = points.map(([x, z]) => Math.max(world.baseHeight(x, z), 2.5));
       const bridge = points.map(([x, z]) => world.baseHeight(x, z) < 1.5);
@@ -263,6 +311,8 @@ export class RoadNetwork {
     ];
     for (const c of open) {
       const points = buildCurve(c.points, ROAD_SAMPLE_STEP, false);
+      straighten(points);
+      relaxBends(points);
       this._reach(points);
       const deck = BRIDGE_DECK[c.bridgeStyle];
       const base = points.map(([x, z]) => world.baseHeight(x, z));
@@ -316,7 +366,7 @@ export class RoadNetwork {
       const points = Array.from({ length: count }, (_, i) => [s.x + fx * i * ROAD_SAMPLE_STEP, s.z + fz * i * ROAD_SAMPLE_STEP]);
       s.height = stripHeight(world, s);
       const drive = world.islandById(s.island).def.drive;
-      const strip = this._add({ id: s.id, island: s.island, closed: false, points, heights: points.map(() => s.height), bridge: points.map(() => false), drive, style: "drag", strip: s });
+      const strip = this._add({ id: s.id, island: s.island, closed: false, points, heights: points.map(() => s.height), bridge: points.map(() => false), drive, style: "drag", strip: s, ...narrow });
       // The link: from the public road (at that road's height) to the strip
       // (at the strip's), following the ground in between.
       const lp = buildCurve(s.link, ROAD_SAMPLE_STEP, false);
@@ -332,7 +382,7 @@ export class RoadNetwork {
       // Its last few metres are as level as the strip (dragstrips.js levels the ground there).
       for (let i = n - 4; i < n; i++) h[i] = s.height;
       limitGrade(h, false, 0.085, new Set([0, n - 4, n - 3, n - 2, n - 1]));
-      const link = this._add({ id: `${s.id}-link`, island: s.island, closed: false, points: lp, heights: h, bridge: lp.map(() => false), drive, style: "drag", linkOf: s });
+      const link = this._add({ id: `${s.id}-link`, island: s.island, closed: false, points: lp, heights: h, bridge: lp.map(() => false), drive, style: "drag", linkOf: s, ...narrow });
       if (startJ) this.junctions.push({ road: link, end: 0, other: startJ.road, at: startJ.at });
       this.junctions.push({ road: link, end: n - 1, other: strip, at });
       s.road = strip;
@@ -373,7 +423,7 @@ export class RoadNetwork {
         for (const c of crossingsWith(points, r)) {
           const sin = Math.max(0.3, c.sin);
           const cos = Math.sqrt(1 - Math.min(1, c.sin * c.sin));
-          const half = (ROAD_HALF_WIDTH + 5) / sin + (MOTORWAY_HW * cos) / sin + 6;
+          const half = (ROAD_HALF_WIDTH + 5) / sin + (MOTORWAY_HW * cos) / sin + 14;
           const k0 = Math.max(1, Math.floor(c.i - half / ROAD_SAMPLE_STEP));
           const k1 = Math.min(n - 2, Math.ceil(c.i + half / ROAD_SAMPLE_STEP));
           for (let k = k0; k <= k1; k++) {
@@ -418,7 +468,7 @@ export class RoadNetwork {
       smoothHeights(h, true, 30, 6);
       limitGrade(h, true, 0.06, new Set());
       const drive = world.islandById(t.island).def.drive;
-      const track = this._add({ id: t.id, name: t.name, island: t.island, closed: true, points, heights: h, bridge: points.map(() => false), drive, style: "drag", track: t });
+      const track = this._add({ id: t.id, name: t.name, island: t.island, closed: true, points, heights: h, bridge: points.map(() => false), drive, style: "drag", track: t, ...narrow });
       const lp = buildCurve(t.link, ROAD_SAMPLE_STEP, false);
       const n = lp.length;
       const lh = lp.map(([x, z]) => Math.max(world.baseHeight(x, z), 2.5));
@@ -430,12 +480,15 @@ export class RoadNetwork {
         lh[i] = lerp(h[at], lh[i], smoothstep(0, 25, n - 1 - i));
       }
       limitGrade(lh, false, 0.085, new Set([0, n - 1]));
-      const link = this._add({ id: `${t.id}-link`, island: t.island, closed: false, points: lp, heights: lh, bridge: lp.map(() => false), drive, style: "drag", linkOf: t });
+      const link = this._add({ id: `${t.id}-link`, island: t.island, closed: false, points: lp, heights: lh, bridge: lp.map(() => false), drive, style: "drag", linkOf: t, ...narrow });
       if (startJ) this.junctions.push({ road: link, end: 0, other: startJ.road, at: startJ.at });
       this.junctions.push({ road: link, end: n - 1, other: track, at });
       t.road = track;
       t.linkRoad = link;
     }
+
+    // Slip roads between the motorways and the ordinary roads near them.
+    planSlips(this, world, buildCurve);
 
     // Roundabouts in place of some junctions (roundabouts.js): before the
     // crossings, joins and ground are worked out from the roads.
@@ -457,7 +510,7 @@ export class RoadNetwork {
     this.crossings = [];
     const endsNear = (x, z) => this.junctions.some((jn) => Math.hypot(jn.road.points[jn.end][0] - x, jn.road.points[jn.end][1] - z) < 20);
     for (const A of this.roads) {
-      if (A.motorway || A.ring) continue;
+      if (A.motorway || A.ring || A.slip) continue;
       for (let i = 0; i < A.count; i++) {
         if (A.gone?.[i]) continue;
         const [x, z] = A.points[i];
@@ -466,7 +519,7 @@ export class RoadNetwork {
         for (let dz = -1; dz <= 1; dz++) {
           for (let dx = -1; dx <= 1; dx++) {
             for (const [B, j] of grid.get(key(gx + dx, gz + dz)) ?? []) {
-              if (B.index <= A.index || B.motorway || B.ring || B.gone?.[j]) continue;
+              if (B.index <= A.index || B.motorway || B.ring || B.slip || B.gone?.[j]) continue;
               const d = Math.hypot(B.points[j][0] - x, B.points[j][1] - z);
               if (d > 2.2 || Math.abs(A.heights[i] - B.heights[j]) > 1.5) continue;
               if (this.crossings.some((c) => Math.hypot(c.x - x, c.z - z) < 30) || endsNear(x, z)) continue;
@@ -482,7 +535,7 @@ export class RoadNetwork {
       ...this.crossings.map((c) => ({ x: c.x, z: c.z })),
       // (A roundabout: where each arm meets the ring, and the whole ring,
       // `extra` metres further.)
-      ...this.roundabouts.flatMap((rb) => [{ x: rb.x, z: rb.z, extra: RING_R + ROAD_HALF_WIDTH }, ...rb.arms.map((a) => ({ x: a.x, z: a.z }))]),
+      ...this.roundabouts.flatMap((rb) => [{ x: rb.x, z: rb.z, extra: RING_R + RING_HW }, ...rb.arms.map((a) => ({ x: a.x, z: a.z }))]),
     ];
     // Rounded corners where a road ends on another or crosses it
     // (junctions.js). The rest (drag strips, junctions too close together)
@@ -602,6 +655,7 @@ export class RoadNetwork {
     for (const r of this.roads) {
       for (let i = 0; i < r.count; i += 4) {
         if (r.gone?.[i]) continue; // (under a roundabout: roundabouts.js)
+        if (r.slip && i > r.slip.gore) break; // (beside a motorway, part of it)
         const d = (r.points[i][0] - x) ** 2 + (r.points[i][1] - z) ** 2;
         if ((!best || d < best.d) && !skip?.(r, i)) best = { road: r, index: i, d };
       }
@@ -612,7 +666,7 @@ export class RoadNetwork {
     for (let k = -4; k <= 4; k++) {
       const i = r.closed ? (best.index + k + r.count) % r.count : clamp(best.index + k, 0, r.count - 1);
       const d = (r.points[i][0] - x) ** 2 + (r.points[i][1] - z) ** 2;
-      if (d < best.d && !skip?.(r, i) && !r.gone?.[i]) best = { road: r, index: i, d };
+      if (d < best.d && !skip?.(r, i) && !r.gone?.[i] && !(r.slip && i > r.slip.gore)) best = { road: r, index: i, d };
     }
     return { road: best.road, index: best.index, dist: Math.sqrt(best.d) };
   }

@@ -2,10 +2,10 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core";
 import { clamp, lerp, mulberry32 } from "./noise.js";
 import { inTown } from "./world/road.js";
 import { parkingSlots } from "./world/parking.js";
-import { laneOffset, widthShare } from "./world/motorway.js";
+import { laneOffset, lanesOf, widthShare } from "./world/motorway.js";
 import { closedLane } from "./world/roadworks.js";
 import { speedLimitAt } from "./world/trafficLights.js";
-import { ISLANDS, LANE_OFFSET, ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP } from "./world/layout.js";
+import { ISLANDS, ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP } from "./world/layout.js";
 import { fxKind } from "./car/carFx.js";
 import { carBox, boxOverlap } from "./car/boxes.js";
 import { passed } from "./world/roundabouts.js";
@@ -35,8 +35,16 @@ const LOCAL_ROOM = 120; // metres of road per car, at most (so a lone country ro
 const END_SLOW = 55; // the last metres of a road that runs into another: slow to...
 const END_SPEED = 8.5; // ...this (m/s), to turn onto it
 const RING_SPEED = 9; // m/s round a roundabout
-const GIVE_WAY = 11; // metres short of an arm's base (on the ring's middle line) a car waits to go on
-const RING_LOOK = 28; // metres of ring before an arm that a car coming round may be on
+const GIVE_WAY = 18; // metres short of an arm's base (on the ring's middle line) a car waits to go on
+// Turning from one road onto another, a car leaves the first this many
+// samples before they meet and is on the other this many after, along a
+// smooth curve between its two lanes (_turnOnto).
+const TURN_K = 11;
+const TURN_SPEED = 8; // m/s round it
+const TURN_WAIT = 6; // seconds it gives way for at most (so nobody waits for ever)
+const RING_LOOK = 34; // metres of ring before an arm that a car coming round may be on
+const RING_OFF = 6; // samples round the ring from an arm's middle to where cars come on or go off
+const wrapS = (road, s) => (road.closed ? ((s % road.count) + road.count) % road.count : clamp(s, 0, road.count - 1));
 const UNPAINTED = [1, 1, 1]; // (a colour multiplies a vehicle's own colours: white leaves them be)
 
 // Which vehicles drive about, and how common each one is. "more" ones only
@@ -234,6 +242,8 @@ export class Traffic {
     car.speed = speed; // (already going: on a motorway not crawling in a fast lane)
     car.stopTimer = 0;
     car.pullOver = 0;
+    car.turn = null;
+    car.nextDir = undefined;
     this._pickLane(car);
     this._place(car, 0);
     car.lane = car.laneTarget;
@@ -320,10 +330,24 @@ export class Traffic {
     return car;
   }
 
-  // Which of a motorway's three lanes a car keeps to: the faster it likes to
-  // go, the nearer the middle (0 by the hard shoulder, 2 the fast lane).
+  // Which of a road's lanes a car keeps to: the faster it likes to go, the
+  // nearer the middle (0 by the edge, the last one the fast lane). Round a
+  // roundabout, the outer one.
   _pickLane(car) {
-    car.laneIx = car.cruise > 18.5 ? 2 : car.cruise > 15.5 ? 1 : 0;
+    const n = lanesOf(car.road);
+    car.laneIx = car.road.ring ? 0 : clamp(Math.floor(((car.cruise - 13) / 8) * n), 0, n - 1);
+  }
+
+  // The lane it can really be in at sample s: out of one that's coned off
+  // (into the next one), and in towns not in the one by the kerb, where cars park.
+  _openLane(car, x, z) {
+    const n = lanesOf(car.road);
+    let k = Math.min(car.laneIx, n - 1);
+    if (car.road.hws) {
+      const shut = closedLane(car.road, car.s, car.dir);
+      if (shut === k) k = shut === 0 ? 1 : k - 1;
+    } else if (k === 0 && n > 2 && inTown(x, z, 10)) k = 1;
+    return k;
   }
 
   _addParked(count) {
@@ -340,7 +364,7 @@ export class Traffic {
       const [rx, rz] = road.points[index];
       if (Math.abs(rz - s.z) > 0.4) continue;
       const pz = rz + side * (ROAD_HALF_WIDTH - 1.05);
-      if (!this.world.network.isNearMeeting(px, pz, 14)) spots.push({ isl, x: rx, z: pz, side });
+      if (!this.world.network.isNearMeeting(px, pz, 24)) spots.push({ isl, x: rx, z: pz, side });
     }
     for (let i = spots.length - 1; i > 0; i--) {
       const j = Math.floor(this.rand() * (i + 1));
@@ -372,6 +396,7 @@ export class Traffic {
     for (const car of this.cars) {
       if (!car.moving || car.racing || car.rescue) continue;
       for (let k = 0; k < 20 && Math.hypot(car.x - x, car.z - z) < r; k++) {
+        car.turn = null;
         car.prevS = car.s;
         car.s += (car.dir * 20) / ROAD_SAMPLE_STEP;
         this._handleEnds(car);
@@ -389,15 +414,14 @@ export class Traffic {
     const drive = island ? island.def.drive : car.road.drive;
     // (Pulling over: 1.2 m nearer the kerb, short of where cars park.)
     const pulling = car.pullOver > 0;
-    // (On a motorway, the middle of its own lane: see motorway.js.)
-    // (Through road works, out of the lane that's coned off: into the middle one.)
-    const shut = car.road.hws ? closedLane(car.road, car.s, car.dir) : -1;
-    const base = car.road.hws ? laneOffset(car.road, car.s, shut === car.laneIx ? 1 : car.laneIx) : LANE_OFFSET;
+    // (The middle of its own lane: see motorway.js.)
+    const base = laneOffset(car.road, car.s, this._openLane(car, p.x, p.z));
     car.laneTarget = (drive === "left" ? -1 : 1) * (base + (pulling ? 1.2 : 0));
     car.lane = dt ? lerp(car.lane, car.laneTarget, 1 - Math.exp(-dt * (pulling ? 1.6 : 0.6))) : car.laneTarget;
     // right of travel = (dz, -dx)
     car.x = p.x + dz * car.lane;
     car.z = p.z - dx * car.lane;
+    if (car.turn) return this._placeTurning(car, dt, p);
     car.y = p.y + 0.04;
     car.yaw = Math.atan2(dx, dz);
     car.pitch = -Math.atan(p.slope * car.dir);
@@ -409,6 +433,88 @@ export class Traffic {
       car.y = h(0);
       car.pitch = -Math.atan((h(1.5) - h(-1.5)) / 3);
     }
+  }
+
+  // Turns from the road it's on onto `road`, going `dir` along it from sample
+  // `s`: on that road from now on as far as everything else is concerned,
+  // but driving a curve from where it is to its lane there.
+  _turnOnto(car, road, s, dir) {
+    const from = { x: car.x, z: car.z, yaw: car.yaw };
+    car.road = road;
+    car.s = s;
+    car.prevS = s;
+    car.dir = dir;
+    car.waited = 0;
+    this._pickLane(car);
+    car.turn = null;
+    this._place(car, 0);
+    const gap = Math.hypot(car.x - from.x, car.z - from.z);
+    if (gap < 1 || gap > 90) return;
+    // A cubic curve, leaving the way it was going and arriving the way it will go.
+    const r = gap * 0.42;
+    car.turn = {
+      p: [
+        [from.x, from.z],
+        [from.x + Math.sin(from.yaw) * r, from.z + Math.cos(from.yaw) * r],
+        [car.x - Math.sin(car.yaw) * r, car.z - Math.cos(car.yaw) * r],
+        [car.x, car.z],
+      ],
+      t: 0,
+      len: gap * 1.12,
+    };
+    this._placeTurning(car, 0);
+  }
+
+  // On its curve from one road to the next: a step along it, then done.
+  _placeTurning(car, dt) {
+    const c = car.turn;
+    c.t += (car.speed * dt) / c.len;
+    if (c.t >= 1) {
+      car.turn = null;
+      this._place(car, 0);
+      return;
+    }
+    const t = c.t;
+    const u = 1 - t;
+    const b = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+    const d = [-3 * u * u, 3 * u * u - 6 * u * t, 6 * u * t - 3 * t * t, 3 * t * t];
+    let dx = 0;
+    let dz = 0;
+    car.x = 0;
+    car.z = 0;
+    for (let k = 0; k < 4; k++) {
+      car.x += b[k] * c.p[k][0];
+      car.z += b[k] * c.p[k][1];
+      dx += d[k] * c.p[k][0];
+      dz += d[k] * c.p[k][1];
+    }
+    const l = Math.hypot(dx, dz) || 1;
+    dx /= l;
+    dz /= l;
+    car.yaw = Math.atan2(dx, dz);
+    const h = (m) => this.world.surfaceHeight(car.x + dx * m, car.z + dz * m, car.y + 1.5);
+    car.y = h(0);
+    car.pitch = -Math.atan((h(1.5) - h(-1.5)) / 3);
+  }
+
+  // Whether the way onto (road, s) is clear for a car to turn: nobody else
+  // moving near where it would cross and come out (or it has waited long enough).
+  _turnClear(car, road, s) {
+    if ((car.waited ?? 0) > TURN_WAIT) return true;
+    const p = sampleRoad(road, s);
+    const mx = (p.x + car.x) / 2;
+    const mz = (p.z + car.z) / 2;
+    for (const o of this.cars) {
+      if (o === car || !o.moving || o.speed < 1.5 || Math.abs(o.y - car.y) > 3) continue;
+      if (o.road === car.road && o.dir === car.dir) continue; // (behind it, or gone on ahead)
+      if (Math.hypot(o.x - mx, o.z - mz) > 34) continue;
+      // Where it will be over the next moments: near the middle of the turn?
+      const vx = Math.sin(o.yaw) * o.speed;
+      const vz = Math.cos(o.yaw) * o.speed;
+      const t = clamp(((mx - o.x) * vx + (mz - o.z) * vz) / (o.speed * o.speed), 0, 3);
+      if (Math.hypot(o.x + vx * t - mx, o.z + vz * t - mz) < 11) return false;
+    }
+    return true;
   }
 
   // How sharply the road bends over the next stretch (radians per metre).
@@ -484,6 +590,12 @@ export class Traffic {
       let target = inTown(car.x, car.z, 10) ? 9 : car.cruise * (1 + 0.85 * widthShare(car.road, car.s));
       const bend = this._bend(car);
       if (bend > 0.001) target = Math.min(target, Math.sqrt(3.5 / bend));
+      if (car.turn) target = Math.min(target, TURN_SPEED);
+      if (car.holding) {
+        // (Giving way before turning: _handleEnds.)
+        car.waited = (car.waited ?? 0) + dt;
+        target = 0;
+      }
       // Keep a gap to anything ahead in the same lane, including the player.
       const fx = Math.sin(car.yaw);
       const fz = Math.cos(car.yaw);
@@ -556,7 +668,7 @@ export class Traffic {
       else if (car.road.rbArms) target = Math.min(target, this._rbEntry(car));
       // Slow for the end of a road that runs into another (to turn onto it).
       if (!car.road.closed) {
-        const left = (car.dir > 0 ? car.road.count - 1 - car.s : car.s) * ROAD_SAMPLE_STEP;
+        const left = (car.dir > 0 ? car.road.count - 1 - car.s : car.s) * ROAD_SAMPLE_STEP - TURN_K * ROAD_SAMPLE_STEP;
         if (left < END_SLOW && this.endJoins(car.road, car.dir > 0)) target = Math.min(target, END_SPEED + left * 0.1);
       }
       const stop = this.lights ? this.lights.stopDistance(car) : Infinity;
@@ -578,8 +690,11 @@ export class Traffic {
 
       car.prevS = car.s;
       car.prevRoad = car.road;
-      car.s += (car.dir * car.speed * dt) / ROAD_SAMPLE_STEP;
-      this._handleEnds(car);
+      // (On a curve onto it, it isn't moving along the road yet.)
+      if (!car.turn) {
+        car.s += (car.dir * car.speed * dt) / ROAD_SAMPLE_STEP;
+        this._handleEnds(car);
+      }
       this._place(car, dt);
     }
 
@@ -670,9 +785,9 @@ export class Traffic {
     let target = Infinity;
     for (const a of ring.ring.arms) {
       const ahead = (((((a.k - car.s) * car.dir) % m) + m) % m) * ROAD_SAMPLE_STEP;
-      if (ahead > 16) continue;
+      if (ahead > 24) continue;
       const coming = this.cars.some((o) => o.moving && o.road === a.road && o.dir === -a.out && this._toBase(o, a) < GIVE_WAY - 2 && this._toBase(o, a) > -1);
-      if (coming) target = Math.min(target, Math.max(0, (ahead - 7) * 0.6));
+      if (coming) target = Math.min(target, Math.max(0, (ahead - 14) * 0.6));
     }
     return target;
   }
@@ -685,60 +800,77 @@ export class Traffic {
     let to = null;
     if (road.ring) {
       const ex = car.rbExit ?? (car.rbExit = road.ring.arms[Math.floor(this.rand() * road.ring.arms.length)]);
-      if (passed(road, prev, car.s, ex.k, car.dir)) to = [ex.road, ex.base, ex.out, null];
+      const m = road.count;
+      const off = (((ex.k - car.dir * RING_OFF) % m) + m) % m;
+      if (passed(road, prev, car.s, off, car.dir)) to = [ex.road, ex.base + ex.out * TURN_K, ex.out, null];
     } else {
       for (const a of road.rbArms ?? []) {
-        if (car.dir !== -a.out || !passed(road, prev, car.s, a.base, car.dir)) continue;
+        if (car.dir !== -a.out || !passed(road, prev, car.s, wrapS(road, a.base + a.out * (TURN_K - 2)), car.dir)) continue;
         const others = a.rb.arms.filter((b) => b !== a);
-        to = [a.rb.ring, a.k, a.rb.ring.oneWay, others[Math.floor(this.rand() * others.length)]];
+        const ring = a.rb.ring;
+        to = [ring, wrapS(ring, a.k + ring.oneWay * RING_OFF), ring.oneWay, others[Math.floor(this.rand() * others.length)]];
         break;
       }
     }
     if (!to) return false;
-    [car.road, car.s, car.dir, car.rbExit] = to;
-    car.prevS = car.s;
-    this._pickLane(car);
+    car.rbExit = to[3];
+    this._turnOnto(car, to[0], wrapS(to[0], to[1]), to[2]);
     return true;
   }
 
   _handleEnds(car) {
+    car.holding = false;
     if (this._roundabout(car)) return;
     const road = car.road;
     const n = road.count;
-    // Maybe turn off onto a road that starts or ends at a junction we just passed.
+    const prev = car.prevS ?? car.s;
+    // Maybe turn off onto a road that starts or ends at a junction coming up.
     const list = this.junctionsByRoad.get(road);
     if (list) {
-      const prev = car.prevS ?? car.s;
       const w = road.closed ? ((car.s % n) + n) % n : car.s;
       const pw = road.closed ? ((prev % n) + n) % n : prev;
       for (const j of list) {
-        const crossed = car.dir > 0 ? pw < j.at && w >= j.at : pw > j.at && w <= j.at;
-        // (Not right beside you: it would jump onto the new road, perhaps into you.)
-        const nearYou = this._player && Math.abs(car.x - this._player.x) < 14 && Math.abs(car.z - this._player.z) < 14;
-        if (crossed && !nearYou && this.rand() < 0.35) {
-          car.road = j.road;
-          car.s = j.end;
-          car.dir = j.end === 0 ? 1 : -1;
-          this._pickLane(car);
-          return;
-        }
+        if (j.oneWay === "out") continue; // (a slip road that only comes in here)
+        const at = wrapS(road, j.at - car.dir * TURN_K);
+        const crossed = car.dir > 0 ? pw < at && w >= at : pw > at && w <= at;
+        if (!crossed || this.rand() >= 0.35) continue;
+        const dir = j.end === 0 ? 1 : -1;
+        const s = wrapS(j.road, j.end + dir * Math.min(TURN_K + 1, j.road.count - 2));
+        // (Somebody coming the other way: carry on instead.)
+        if (!this._turnClear(car, j.road, s)) continue;
+        this._turnOnto(car, j.road, s, dir);
+        return;
       }
     }
     if (road.closed) return;
-    // Reached the end of an open road: join the road at that end.
-    if (car.s < 0 || car.s > n - 1) {
-      const atStart = car.s < 0;
-      const j = this.world.network.junctions.find((jj) => jj.road === road && jj.end === (atStart ? 0 : n - 1));
-      if (!j) {
-        car.dir = -car.dir;
-        car.s = clamp(car.s, 0, n - 1);
-        return;
-      }
-      car.road = j.other;
-      car.s = j.at;
-      car.dir = this.rand() < 0.5 ? 1 : -1;
-      this._pickLane(car);
+    // Coming to the end of an open road: onto the road it joins there.
+    const atStart = car.dir < 0;
+    const stop = atStart ? Math.min(TURN_K, n - 1) : Math.max(0, n - 1 - TURN_K);
+    if (atStart ? car.s > stop : car.s < stop) return;
+    const j = this.world.network.junctions.find((jj) => jj.road === road && jj.end === (atStart ? 0 : n - 1));
+    if (!j) {
+      if (car.s >= 0 && car.s <= n - 1) return;
+      car.dir = -car.dir;
+      car.s = clamp(car.s, 0, n - 1);
+      return;
     }
+    // (Which way: picked once, as it gets there; then it waits for a gap.)
+    car.nextDir ??= this.rand() < 0.5 ? 1 : -1;
+    const o = j.other;
+    let s = j.at + car.nextDir * (TURN_K + 1);
+    if (!o.closed && (s < 1 || s > o.count - 2)) {
+      car.nextDir = -car.nextDir;
+      s = j.at + car.nextDir * (TURN_K + 1);
+    }
+    s = wrapS(o, s);
+    if (!this._turnClear(car, o, s)) {
+      car.s = stop;
+      car.holding = true;
+      return;
+    }
+    const dir = car.nextDir;
+    car.nextDir = undefined;
+    this._turnOnto(car, o, s, dir);
   }
 
   // A horn from (x, z), facing `heading`: the nearest car ahead going the same
@@ -771,7 +903,7 @@ export class Traffic {
       if (!car.moving || car.racing || car.prevS === undefined) continue;
       if (Math.abs(car.x - you.x) > 14 || Math.abs(car.z - you.z) > 14 || Math.abs(car.y - you.y) > 3) continue;
       if (!boxOverlap(me, carBox(car.x, car.z, car.yaw, car.type.length / 2, car.type.halfWidth))) continue;
-      if (car.road === car.prevRoad) {
+      if (car.road === car.prevRoad && !car.turn) {
         car.s = car.prevS;
         this._place(car, 0);
       }

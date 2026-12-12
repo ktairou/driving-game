@@ -358,7 +358,7 @@ export class Rescue {
   // Which side of the road it drives on there.
   _lane(p) {
     const isl = this.world.islandAt(p.x, p.z);
-    return (isl ? isl.def.drive : (p.drive ?? "right")) === "left" ? -LANE_OFFSET : LANE_OFFSET;
+    return (isl ? isl.def.drive : (p.drive ?? "right")) === "left" ? -(p.lane ?? LANE_OFFSET) : (p.lane ?? LANE_OFFSET);
   }
 
   // The way from (x, z) to the road point nearest your car. Coming up behind

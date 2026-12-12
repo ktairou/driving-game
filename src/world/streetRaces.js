@@ -1,6 +1,7 @@
 import { DynamicTexture, StandardMaterial, Material, Color3, Matrix, Quaternion, Vector3 } from "@babylonjs/core";
 import { GeometryBuilder } from "../geom.js";
-import { STREET_RACES, ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP, LANE_OFFSET } from "./layout.js";
+import { STREET_RACES, ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP } from "./layout.js";
+import { halfWidthAt, laneOffset } from "./motorway.js";
 import { plainMaterial, rgb } from "./materials.js";
 
 // Street races: a start gate over the road near a landmark (a gantry with a
@@ -11,7 +12,7 @@ import { plainMaterial, rgb } from "./materials.js";
 // Each start gate has its own frame: u runs along the road the way the race
 // goes (0 at the start line), w across it (to the right of that direction).
 
-const POST_W = ROAD_HALF_WIDTH + 1.3; // gantry posts stand just off the road
+const POST_OUT = 1.3; // gantry posts stand this far off the road
 const BEAM_Y = 6.2;
 const BANNER = [4.85, 5.95]; // bottom and top of the banner
 const LIFT = 0.04; // the road surface sits this far above its heights (road.js)
@@ -55,14 +56,16 @@ export function planStreetRaces(world) {
       const [ax, az] = road.tangents[j];
       const fx = ax * r.dir;
       const fz = az * r.dir;
-      const w = g.lane * r.travel * LANE_OFFSET;
+      const w = g.lane * r.travel * laneOffset(road, j);
       return { x: px + fz * w, z: pz - fx * w, heading: Math.atan2(fx, fz), you: !!g.you, index: j };
     });
     // Where the self-driving takes you: the middle of the grid.
     [r.tx, r.tz] = point(r, -13, 0);
     r.mapX = r.x;
     r.mapZ = r.z;
-    r.posts = [-1, 1].map((s) => point(r, 0, s * POST_W));
+    // (Gantry posts just off the road: the race track is narrower than the streets.)
+    r.hw = halfWidthAt(road, i);
+    r.posts = [-1, 1].map((s) => point(r, 0, s * (r.hw + POST_OUT)));
   }
   world.clearAreas = (world.clearAreas ?? []).concat(STREET_RACES.flatMap((r) => r.posts.map(([x, z]) => ({ x, z, r: 3 }))));
   return STREET_RACES;
@@ -80,7 +83,7 @@ export function startAt(x, z) {
     if (Math.abs(rx) > 60 || Math.abs(rz) > 60) continue;
     const u = rx * r.fx + rz * r.fz;
     const w = rx * r.fz - rz * r.fx;
-    if (u >= AREA.u0 && u <= AREA.u1 && Math.abs(w) <= ROAD_HALF_WIDTH + 2) return r;
+    if (u >= AREA.u0 && u <= AREA.u1 && Math.abs(w) <= r.hw + 2) return r;
   }
   return null;
 }
@@ -151,12 +154,12 @@ export function buildStreetRaces(scene, world, colliders, races) {
     };
     // The gantry: a post each side (from the ground there) and a beam across.
     for (const [k, [x, z]] of r.posts.entries()) {
-      const w = (k ? 1 : -1) * POST_W;
+      const w = (k ? 1 : -1) * (r.hw + POST_OUT);
       const ground = world.getHeight(x, z) - r.y;
       box(steel, -0.16, 0.16, ground - 0.4, BEAM_Y + 0.35, w - 0.16, w + 0.16);
       colliders.addCircle(x, z, 0.3);
     }
-    box(steel, -0.2, 0.2, BEAM_Y, BEAM_Y + 0.35, -POST_W - 0.16, POST_W + 0.16);
+    box(steel, -0.2, 0.2, BEAM_Y, BEAM_Y + 0.35, -r.hw - POST_OUT - 0.16, r.hw + POST_OUT + 0.16);
     // The banner hangs under the beam, readable from both sides (the picture
     // starts at the left end as each side sees it).
     const bw = 4.7;
@@ -164,7 +167,7 @@ export function buildStreetRaces(scene, world, colliders, races) {
     g(banner).addQuad(P(-0.07, BANNER[0], -bw), P(-0.07, BANNER[0], bw), P(-0.07, BANNER[1], bw), P(-0.07, BANNER[1], -bw), N(-1, 0, 0), [0, 0.5], [1, 0.5], [1, 1], [0, 1]);
     g(banner).addQuad(P(0.07, BANNER[0], bw), P(0.07, BANNER[0], -bw), P(0.07, BANNER[1], -bw), P(0.07, BANNER[1], bw), N(1, 0, 0), [0, 0.5], [1, 0.5], [1, 1], [0, 1]);
     // Paint: a chequered start line, and a bar across the front of each grid spot.
-    const across = ROAD_HALF_WIDTH - 0.35;
+    const across = r.hw - 0.35;
     const SQ = 0.5;
     for (let row = 0; row < 2; row++) {
       for (let k = 0; k < Math.floor((2 * across) / SQ); k++) {
@@ -175,7 +178,7 @@ export function buildStreetRaces(scene, world, colliders, races) {
       }
     }
     for (const s of GRID) {
-      const w = s.lane * r.travel * LANE_OFFSET;
+      const w = s.lane * r.travel * laneOffset(r.road, r.index);
       const u = s.u + 2.6; // just in front of the car's nose
       g(paint).addQuad(P(u - 0.15, PAINT, w - 1.3), P(u + 0.15, PAINT, w - 1.3), P(u + 0.15, PAINT, w + 1.3), P(u - 0.15, PAINT, w + 1.3), N(0, 1, 0), [0, 0], [0, 1], [1, 1], [1, 0]);
     }
@@ -251,7 +254,7 @@ export function buildStreetRaces(scene, world, colliders, races) {
     finishLater: [0.45, 0.48, 0.5],
   };
   const q = new Quaternion();
-  const one = Vector3.One();
+  const size = Vector3.One();
   const pos = new Vector3();
   const m = new Matrix();
   return {
@@ -265,7 +268,8 @@ export function buildStreetRaces(scene, world, colliders, races) {
         const c = list[i];
         Quaternion.RotationYawPitchRollToRef(c.yaw, 0, 0, q);
         pos.set(c.x, c.y, c.z);
-        Matrix.ComposeToRef(one, q, pos, m);
+        size.x = c.across ?? 1;
+        Matrix.ComposeToRef(size, q, pos, m);
         m.copyToArray(matrices, n * 16);
         const last = i === list.length - 1;
         const col = last ? (i === next ? COLOUR.finishNext : COLOUR.finishLater) : i === next ? COLOUR.next : COLOUR.later;

@@ -154,7 +154,7 @@ export function buildXmas(scene, world, colliders, parkSpots = []) {
     let turn = ri * 3;
     // One tree: false if it doesn't fit there.
     const plant = (i, px, pz, s, off) => {
-      if (inTown(px, pz, 15) || world.network.isNearMeeting(px, pz, 28) || !world.isClear(px, pz)) return false;
+      if (inTown(px, pz, 15) || world.network.isNearMeeting(px, pz, 36) || !world.isClear(px, pz)) return false;
       if (world.getRoadDistance(px, pz) < off - 1.5) return false; // (another road there)
       if (colliders.resolveCircle(px, pz, 1.4)) return false; // (a tree, a sign, a post already there)
       if (isl.def.landmarks.some((lm) => Math.hypot(px - lm.x, pz - lm.z) < (lm.base ?? 30) / 2 + 12)) return false;
@@ -223,7 +223,7 @@ export function buildXmas(scene, world, colliders, parkSpots = []) {
     for (let x = x0 + 26, k = 0; x < x1 - 8; x += 32, k++) {
       for (const side of [-1, 1]) {
         const z = sz + side * (ROAD_HALF_WIDTH + 1.4);
-        if (world.network.isNearMeeting(x, z, 13) || colliders.resolveCircle(x, z, 0.9)) continue;
+        if (world.network.isNearMeeting(x, z, 21) || colliders.resolveCircle(x, z, 0.9)) continue;
         list.push({ x, y: world.getHeight(x, z) - 0.02, z, yaw: (k * 1.7 + side) % (Math.PI * 2), s: 0.55 });
         colliders.addCircle(x, z, 0.7);
       }

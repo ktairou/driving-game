@@ -132,7 +132,7 @@ export class Surface {
       if (t0 < -0.02 || t0 > 1.02) {
         // (Past a sample where the road bends on, within its width of that
         // sample: the outside of the bend, which no segment covers square on.)
-        if ((t0 < 0 ? s.openA : s.openB) || d > hw || d >= wedgeD) continue;
+        if (t0 < -1 || t0 > 2 || (t0 < 0 ? s.openA : s.openB) || d > hw + 0.04 || d >= wedgeD) continue;
         const h = t0 < 0 ? s.ha : s.hb;
         if (y === undefined || h <= y + stepUp) {
           wedge = h;
@@ -141,7 +141,7 @@ export class Surface {
         continue;
       }
       if (d > hw + SHOULDER) continue;
-      const on = d <= hw;
+      const on = d <= hw + 0.04; // (a hair over: no slit between it and a junction's apron)
       const h = s.ha + (s.hb - s.ha) * t - (on ? 0 : (SHOULDER_DROP * (d - hw)) / SHOULDER);
       if (y !== undefined && h > y + stepUp) continue;
       if (on) core = core === null ? h : Math.max(core, h);

@@ -1,6 +1,6 @@
 import { GeometryBuilder } from "../geom.js";
 import { lerp, smoothstep } from "../noise.js";
-import { ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP, ROUNDABOUTS } from "./layout.js";
+import { ROAD_SAMPLE_STEP, ROUNDABOUTS } from "./layout.js";
 import { cleanTarmac, rgb, surfaceMaterial } from "./materials.js";
 
 // Roundabouts (layout.js ROUNDABOUTS): where roads meet out in the country,
@@ -20,8 +20,9 @@ import { cleanTarmac, rgb, surfaceMaterial } from "./materials.js";
 // clockwise in Britain. The ring is level, or tilted a little on a hillside,
 // and the arms ease from it back to their own heights.
 
-export const RING_R = 30; // the ring road's middle line, from the centre
-export const ISLAND_R = RING_R - ROAD_HALF_WIDTH; // the grass island's kerb
+export const RING_R = 34; // the ring road's middle line, from the centre
+export const RING_HW = 9; // half its width: two lanes, both going round the same way
+export const ISLAND_R = RING_R - RING_HW; // the grass island's kerb
 const BLEND = 70; // metres beyond the ring over which each arm eases back to its own level
 const MAX_TILT = 0.04; // the ring's steepest slope
 const KERB = 0.15; // the island's kerb above the road
@@ -151,6 +152,9 @@ export function planRoundabouts(net, world, limitGrade) {
       bridge: points.map(() => false),
       drive,
       style: "ring",
+      hw: RING_HW,
+      lanes: 2,
+      laneW: 4.3,
       ring: rb,
       oneWay: drive === "left" ? -1 : 1,
     });
@@ -170,7 +174,7 @@ export function planRoundabouts(net, world, limitGrade) {
     net.junctions = net.junctions.filter((j) => !here.includes(j));
     net.roundabouts.push(rb);
     // No trees or rocks on the island, the ring or its verge.
-    world.clearAreas = (world.clearAreas ?? []).concat([{ x: cx, z: cz, r: RING_R + ROAD_HALF_WIDTH + 3 }]);
+    world.clearAreas = (world.clearAreas ?? []).concat([{ x: cx, z: cz, r: RING_R + RING_HW + 3 }]);
   }
 }
 

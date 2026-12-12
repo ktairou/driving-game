@@ -111,7 +111,7 @@ export function buildStreetFurniture(scene, colliders, streets, mats, paint) {
       return m - half >= 8.5 && m + half <= 13.5;
     };
     const fronted = (x, side) => st.units.some((u) => u.side === side && x > u.x0 - 1 && x < u.x1 + 1);
-    const kerbOK = (x, side, half = 0.4) => noParking(x, half) && clearOfPosts(x, 2.5 + half) && !onSide(x, 14 + half) && fronted(x, side);
+    const kerbOK = (x, side, half = 0.4) => noParking(x, half) && clearOfPosts(x, 2.5 + half) && !onSide(x, 20 + half) && fronted(x, side);
 
     // Awnings, cafe tables and hanging signs on the shop units.
     const aw = AWNING[style];
@@ -173,7 +173,7 @@ export function buildStreetFurniture(scene, colliders, streets, mats, paint) {
       // A bollard on each pavement corner at each side street.
       for (const c of crossings) {
         for (const x of [c.min - 9.6, c.max + 9.6]) {
-          if (x < sx0 || x > sx1 || onSide(x, 9) || !clearOfPosts(x, 1.2)) continue;
+          if (x < sx0 || x > sx1 || onSide(x, 15) || !clearOfPosts(x, 1.2)) continue;
           where.bollards.push(place(x, y, sz + side * (ROAD_HALF_WIDTH + 0.45)));
           colliders.addCircle(x, sz + side * (ROAD_HALF_WIDTH + 0.45), 0.12);
         }

@@ -10,7 +10,7 @@ import { TOWNS } from "./layout.js";
 
 export const SLOT = 22;
 const FIRST = 14; // the first slot's middle, from the street's end
-const NEAR_JUNCTION = 20; // no parking within this of a junction (or crossroads)
+const NEAR_JUNCTION = 28; // no parking within this of a junction (or crossroads)
 const YELLOW_SHARE = 0.35; // of the slots away from junctions, this many are double yellow
 
 let cache = null;
@@ -54,7 +54,7 @@ export function parkingSlots(network) {
 export function isParkingKerb(network, x, z) {
   for (const t of TOWNS) {
     const s = t.street;
-    if (x < s.x0 || x > s.x1 || Math.abs(z - s.z) > 15) continue;
+    if (x < s.x0 || x > s.x1 || Math.abs(z - s.z) > 20) continue;
     const k = Math.round((x - (s.x0 + FIRST)) / SLOT);
     const mid = s.x0 + FIRST + k * SLOT;
     if (k < 0 || mid >= s.x1 - FIRST || Math.abs(x - mid) > SLOT / 2) return false;

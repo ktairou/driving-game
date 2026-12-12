@@ -21,9 +21,9 @@ import { halfWidthAt } from "./motorway.js";
 
 const STEP = ROAD_SAMPLE_STEP;
 const LIFT = 0.04; // road.js: the surface sits this far above the centre line heights
-const RADIUS = 7; // the corners' curve in the country...
-const RADIUS_TOWN = 5; // ...and in towns (pavements wrap round it)
-const MAX_TANGENT = 12; // at a sharp angle, a tighter curve, reaching no further than this along either edge
+const RADIUS = 10; // the corners' curve in the country...
+const RADIUS_TOWN = 7; // ...and in towns (pavements wrap round it)
+const MAX_TANGENT = 17; // at a sharp angle, a tighter curve, reaching no further than this along either edge
 const ROW = 0.8; // metres between the apron's rows
 const ACROSS = 6; // pieces across each row
 
@@ -173,13 +173,13 @@ function makeJoin(j) {
     const w = halfWidthAt(S, idx(m)) * sd;
     return [c[0] + r[0] * w, c[1] + r[1] * w];
   };
-  const mMax = Math.min(room - 2, 40);
+  const mMax = Math.min(room - 2, 50);
   if (mMax < 12) return null;
   for (let k = -12; k <= 12; k++) if (M.bridge[A.idx(j.at + k)]) return null;
   for (let m = 0; m <= mMax; m++) if (S.bridge[idx(m)]) return null;
 
   // Which side of the joined road it comes from.
-  const ref = A.local(...centre(Math.min(10, mMax)), j.at);
+  const ref = A.local(...centre(Math.min(18, mMax)), j.at);
   const side = Math.sign(ref.o);
   if (!side || Math.abs(ref.o) < hwM) return null;
 
@@ -216,7 +216,7 @@ function makeJoin(j) {
   const end = S.points[idx(0)];
   // (In a town, on its main street: kerbs and pavements round it, town.js.)
   const tw = townAt(end[0], end[1], 20);
-  const town = !!tw && Math.abs(end[1] - tw.street.z) < 15;
+  const town = !!tw && Math.abs(end[1] - tw.street.z) < 18;
   const corner = (F, away) => {
     const d = F.d;
     const alpha = Math.acos(clamp(away * d[0], -1, 1));

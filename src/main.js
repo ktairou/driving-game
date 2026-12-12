@@ -29,8 +29,8 @@ import { buildGroundCover } from "./world/groundCover.js";
 import { updateWind } from "./world/wind.js";
 import { buildParks } from "./world/parks.js";
 import { buildFlags, flagPicture } from "./world/flags.js";
-import { SPAWN, LANE_OFFSET, ROAD_SAMPLE_STEP } from "./world/layout.js";
-import { halfWidthAt } from "./world/motorway.js";
+import { SPAWN, ROAD_SAMPLE_STEP } from "./world/layout.js";
+import { halfWidthAt, laneOffset } from "./world/motorway.js";
 import { loadCar, loadCarLod, loadVehicle, loadVehicleLod } from "./car/carModel.js";
 import { Vehicle } from "./car/vehicle.js";
 import { CarDamage } from "./car/damage.js";
@@ -659,7 +659,7 @@ async function start() {
       // (Round a roundabout, facing the way it goes: roundabouts.js.)
       const [tx, tz] = r.tangents[i].map((v) => v * (r.oneWay ?? 1));
       const isl = world.islandAt(x, z);
-      const lane = isl && isl.def.drive === "left" ? -LANE_OFFSET : LANE_OFFSET;
+      const lane = laneOffset(r, i) * (isl && isl.def.drive === "left" ? -1 : 1);
       // (On a junction's apron the road's own height is not what is drawn
       // there, junctions.js: the surface's, nearest that.)
       const px = x + tz * lane;

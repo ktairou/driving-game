@@ -2,7 +2,7 @@ import { DynamicTexture, PBRMaterial, Texture, Color3 } from "@babylonjs/core";
 import { GeometryBuilder } from "../geom.js";
 import { smoothstep, lerp } from "../noise.js";
 import { inTown } from "./road.js";
-import { ISLANDS, ROAD_HALF_WIDTH, FUEL_STATIONS } from "./layout.js";
+import { ISLANDS, LANE_OFFSET, ROAD_HALF_WIDTH, FUEL_STATIONS } from "./layout.js";
 import { plainMaterial, rgb } from "./materials.js";
 
 // Fuel stations: a forecourt beside the road with a canopy over an island of
@@ -377,7 +377,7 @@ export function buildStations(scene, world, colliders, stations) {
 
 // Extends a route that ends on the road beside a station so it turns into the
 // forecourt and stops at the first pump in the near lane. (The self-driver
-// keeps to its lane, 1.9 m to one side of the route, so allow for that.)
+// keeps `lane` to one side of the route: in here that eases to none.)
 export function stationApproach(points, s) {
   const n = points.length;
   const a = points[Math.max(0, n - 6)];
@@ -386,18 +386,18 @@ export function stationApproach(points, s) {
   let keep = n;
   while (keep > 2 && toStation(s, points[keep - 1].x, points[keep - 1].z).u * dir > -PAD_U - 8) keep--;
   const out = points.slice(0, keep);
-  const laneW = LANE_A - 1.9 * dir;
   // Route points are 2 m apart (the self-driver counts on it), so fill in.
-  const add = (u, w) => {
+  const add = (u, w, lane) => {
     const [x, z] = s.at(u * dir, w);
     const prev = out[out.length - 1];
+    const from = prev.lane ?? LANE_OFFSET;
     const steps = Math.max(1, Math.round(Math.hypot(x - prev.x, z - prev.z) / 2));
-    for (let k = 1; k <= steps; k++) out.push({ x: prev.x + ((x - prev.x) * k) / steps, z: prev.z + ((z - prev.z) * k) / steps, y: s.y });
+    for (let k = 1; k <= steps; k++) out.push({ x: prev.x + ((x - prev.x) * k) / steps, z: prev.z + ((z - prev.z) * k) / steps, y: s.y, lane: from + ((lane - from) * k) / steps });
   };
   const stopU = SPOT_U[0];
-  add(-PAD_U - 6, 0);
-  add(-PAD_U + 4, laneW);
-  add(stopU - 3, laneW);
-  add(stopU + 6, laneW);
+  add(-PAD_U - 6, 0, LANE_OFFSET);
+  add(-PAD_U + 4, LANE_A, 0);
+  add(stopU - 3, LANE_A, 0);
+  add(stopU + 6, LANE_A, 0);
   return out;
 }

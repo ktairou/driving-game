@@ -1,10 +1,15 @@
-import { MOTORWAY, ROAD_HALF_WIDTH, LANE_OFFSET } from "./layout.js";
+import { MOTORWAY, ROAD_HALF_WIDTH, ROAD_LANE, ROAD_LANES } from "./layout.js";
 import { smoothstep } from "../noise.js";
 
-// Measurements of a motorway (layout.js MOTORWAY), shared by the network,
-// the ground, the drawing and the traffic.
+// Measurements of the roads' lanes and widths, shared by the network, the
+// ground, the drawing and the traffic.
+//
+// A road is an ordinary one (layout.js ROAD_LANES each way), or has its own
+// half width and lanes (`hw`, `lanes`, `laneW` on it: the race track, a
+// roundabout's ring, a slip road), or is a motorway (`hws`: half widths all
+// along it, narrowing to an ordinary road's at the ends that join one).
 
-// Half its full width: central reserve, three lanes, hard shoulder.
+// Half a motorway's full width: central reserve, lanes, hard shoulder.
 export const MOTORWAY_HW = MOTORWAY.median + MOTORWAY.lanes * MOTORWAY.lane + MOTORWAY.shoulder;
 
 // Half widths along a motorway (one per sample): full, narrowing to an
@@ -27,15 +32,32 @@ export function widthShare(road, i) {
   return (road.hws[k] - ROAD_HALF_WIDTH) / (MOTORWAY_HW - ROAD_HALF_WIDTH);
 }
 
-// The middle of lane k (0 by the hard shoulder, the slow lane; 2 by the
-// central reserve, the fast lane), out from the middle of the road at sample
-// i. Where it narrows, every lane eases to an ordinary road's one lane.
-export function laneOffset(road, i, k = 0) {
-  const share = widthShare(road, i);
-  if (share <= 0) return LANE_OFFSET;
+// How many lanes each way.
+export const lanesOf = (road) => (road.hws ? MOTORWAY.lanes : (road.lanes ?? ROAD_LANES));
+
+// The lane self-driving (and anything put on the road) keeps to: the middle
+// one; on a road of two, the one by the edge.
+export const midLane = (road) => Math.floor((lanesOf(road) - 1) / 2);
+
+// The middle of lane k (0 by the edge, the slow lane; the last one nearest
+// the middle of the road, the fast lane), out from the middle of the road at
+// sample i. Where a motorway narrows, its lanes run together into an
+// ordinary road's. (A slip road is all one lane, down its middle.)
+export function laneOffset(road, i, k = midLane(road)) {
+  if (road.slip) return 0;
+  // (Round a roundabout, both lanes go the same way: one outside its middle line, one inside.)
+  if (road.ring) return k ? -road.laneW : road.laneW;
+  if (!road.hws) {
+    const n = road.lanes ?? ROAD_LANES;
+    return (n - Math.min(k, n - 1) - 0.5) * (road.laneW ?? ROAD_LANE);
+  }
   const full = MOTORWAY.median + (MOTORWAY.lanes - k - 0.5) * MOTORWAY.lane;
-  return LANE_OFFSET + (full - LANE_OFFSET) * share;
+  const share = widthShare(road, i);
+  if (share >= 1) return full;
+  const into = Math.round((k * (ROAD_LANES - 1)) / (MOTORWAY.lanes - 1));
+  const narrow = (ROAD_LANES - into - 0.5) * ROAD_LANE;
+  return narrow + (full - narrow) * share;
 }
 
 // Half the width of any road at sample i.
-export const halfWidthAt = (road, i) => road.hws?.[Math.max(0, Math.min(road.count - 1, Math.round(i)))] ?? ROAD_HALF_WIDTH;
+export const halfWidthAt = (road, i) => road.hws?.[Math.max(0, Math.min(road.count - 1, Math.round(i)))] ?? road.hw ?? ROAD_HALF_WIDTH;

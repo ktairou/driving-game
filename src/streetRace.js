@@ -4,6 +4,7 @@ import { AutoDriver, raceProfile } from "./navigation.js";
 import { pickRivals } from "./race.js";
 import { clamp, lerp } from "./noise.js";
 import { ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP } from "./world/layout.js";
+import { halfWidthAt } from "./world/motorway.js";
 import { startAt } from "./world/streetRaces.js";
 import { LEVEL_NAMES, PLACES, TITLES, MEDALS, betterMedal, raceButton, raceChip, startPanel, resultCard } from "./raceUi.js";
 
@@ -148,16 +149,22 @@ export class StreetRace {
       const b = points[Math.min(points.length - 1, i + 2)];
       const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
       const p = points[i];
-      gates.push({ index: i, x: p.x, y: p.y, z: p.z, tx: (b.x - a.x) / l, tz: (b.z - a.z) / l, yaw: Math.atan2(b.x - a.x, b.z - a.z) });
+      gates.push({ index: i, x: p.x, y: p.y, z: p.z, tx: (b.x - a.x) / l, tz: (b.z - a.z) / l, yaw: Math.atan2(b.x - a.x, b.z - a.z), across: this._across(p) });
     }
     const plan = { points, finishIdx, line, gates, route: { points, length: finishIdx * ROAD_SAMPLE_STEP }, theirs: { points: theirs, length: theirs.length * ROAD_SAMPLE_STEP }, profiles: {} };
     this.plans.set(r.id, plan);
     return plan;
   }
 
+  // How wide the road is there, next to an ordinary one (the gates' size across).
+  _across(p) {
+    const { road, index } = this.world.network.nearest(p.x, p.z, p.y);
+    return halfWidthAt(road, index) / ROAD_HALF_WIDTH;
+  }
+
   // A gate spot near route point i that isn't across a junction.
   _offJunctions(points, i) {
-    const near = (j) => this.world.network.isNearMeeting(points[j].x, points[j].z, 22);
+    const near = (j) => this.world.network.isNearMeeting(points[j].x, points[j].z, 30);
     if (!near(i)) return i;
     for (let k = 4; k <= 40; k += 4) {
       for (const j of [i + k, i - k]) if (j > 10 && j < points.length - 10 && !near(j)) return j;

@@ -18,7 +18,7 @@ export function speedLimitAt(x, z) {
 
 // Traffic lights at every crossroads and T-junction in a town. Each one has
 // two groups of approaches (one road, then the other) taking turns.
-const STOP_BACK = ROAD_HALF_WIDTH + 4; // the stop line, in metres before the middle of the junction
+const STOP_BACK = ROAD_HALF_WIDTH + 10; // the stop line, in metres before the middle of the junction
 const GREEN = 14;
 const AMBER = 3;
 const ALL_RED = 1.5;
@@ -227,11 +227,11 @@ export class TrafficLights {
     let ran = false;
     for (const site of this.sites) {
       const d = Math.hypot(x - site.x, z - site.z);
-      if (d > 14) {
+      if (d > 25) {
         site.playerInside = false;
         continue;
       }
-      if (d > 6 || site.playerInside) continue;
+      if (d > 11 || site.playerInside) continue;
       site.playerInside = true;
       if (speed < 3) continue;
       const e = this._entryFor(site, vx / speed, vz / speed);
