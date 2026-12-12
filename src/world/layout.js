@@ -378,6 +378,22 @@ export const AIRPORTS = [
     road: [[-2861, 696], [-2868, 740], [-2856, 772], [-2826, 781], [-2798, 781], [-2768, 781], [-2742, 770], [-2732, 740], [-2736, 700]] },
 ];
 
+// Volcanoes (volcanoes.js), in metres, not stretched: each one's middle, the
+// height of the level ground round it, and the road that goes round it from a
+// public road and back. VOLCANO: how far out the cone, its crater's rim and the
+// level ground reach, and how tall it is.
+export const VOLCANO = { cone: 132, rim: 23, height: 92, crater: 17, level: 178, margin: 48 };
+export const VOLCANOES = [
+  { id: "volcano-britain", name: "Mount Ember", island: "britain", x: 578, z: 556, h: 26,
+    road: [[365, 456], [428, 531], [428, 581], [444, 627], [474, 666], [514, 694], [562, 707], [611, 704], [657, 686], [694, 654], [719, 612], [730, 564], [724, 515], [704, 470], [670, 435], [626, 412], [578, 404], [529, 412], [464, 392]] },
+  { id: "volcano-france", name: "Mont Flamme", island: "france", x: 2126, z: 630, h: 8,
+    road: [[2248, 465], [2179, 488], [2131, 478], [2083, 484], [2039, 505], [2004, 539], [1982, 582], [1974, 630], [1982, 678], [2004, 721], [2039, 755], [2083, 776], [2131, 782], [2179, 772], [2221, 748], [2254, 712], [2273, 668], [2278, 619], [2319, 559]] },
+  { id: "volcano-egypt", name: "Fire Mountain", island: "egypt", x: -672, z: -3140, h: 9,
+    road: [[-499, -3024], [-527, -3093], [-520, -3143], [-529, -3192], [-554, -3236], [-592, -3269], [-638, -3288], [-689, -3291], [-737, -3277], [-778, -3249], [-808, -3208], [-823, -3160], [-821, -3110], [-803, -3063], [-771, -3024], [-728, -2999], [-678, -2988], [-629, -2994], [-550, -2950]] },
+  { id: "volcano-usa", name: "Thunder Peak", island: "usa", x: -3368, z: -505, h: 10,
+    road: [[-3230, -318], [-3315, -363], [-3363, -353], [-3411, -359], [-3456, -381], [-3490, -415], [-3513, -459], [-3520, -507], [-3511, -555], [-3488, -598], [-3452, -632], [-3407, -652], [-3359, -657], [-3311, -646], [-3269, -620], [-3238, -583], [-3219, -537], [-3217, -489], [-3145, -414]] },
+];
+
 // Rivers (rivers.js), in metres, not stretched: each from the sea (its first
 // point) to its spring. `hw`: half its width. `bridges`: the kind of bridge
 // (riverBridges.js) for each road it crosses, in order along that road.

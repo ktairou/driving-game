@@ -118,7 +118,7 @@ export class Traffic {
     // (Never onto the way to a drag strip: traffic keeps off those.)
     this.junctionsByRoad = new Map();
     for (const j of world.network.junctions) {
-      if (j.road.style === "drag") continue;
+      if (j.road.style === "drag" || j.road.volcano) continue;
       if (!this.junctionsByRoad.has(j.other)) this.junctionsByRoad.set(j.other, []);
       this.junctionsByRoad.get(j.other).push(j);
     }
@@ -133,7 +133,7 @@ export class Traffic {
     // Spread evenly along all the roads laid end to end, so long roads get
     // more cars than short ones and every road gets its share.
     // (Not round a roundabout: cars only go on one from its arms.)
-    const roads = world.network.roads.filter((r) => r.style !== "drag" && !r.ring && !r.slip);
+    const roads = world.network.roads.filter((r) => r.style !== "drag" && !r.volcano && !r.ring && !r.slip);
     // Samples of the roads that aren't motorways, every 20 m, by square, for
     // bringing their cars back near you.
     this.localCells = new Map();

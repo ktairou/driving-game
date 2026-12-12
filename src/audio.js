@@ -424,6 +424,33 @@ export class GameAudio {
     }
   }
 
+  // A far-off blast (a volcano): a deep thump that rolls on.
+  boom(loud) {
+    if (!this.ctx) return;
+    this._burst("lowpass", 90, 2.2 * loud, 2.4, this.brown);
+    this._burst("lowpass", 320, 0.9 * loud, 0.8, this.brown);
+    for (let i = 0; i < 4; i++) this._burst("lowpass", 120 + Math.random() * 120, 0.8 * loud, 0.9, this.brown, 0.3 + i * 0.35 + Math.random() * 0.2);
+  }
+
+  // The ground rumbling near a volcano, 0 to 1.
+  setRumble(level) {
+    if (!this.ctx || (!this.rumble && level < 0.01)) return;
+    if (!this.rumble) {
+      const s = this.ctx.createBufferSource();
+      s.buffer = this.brown;
+      s.loop = true;
+      s.playbackRate.value = 0.55;
+      const f = this.ctx.createBiquadFilter();
+      f.type = "lowpass";
+      f.frequency.value = 140;
+      this.rumble = this.ctx.createGain();
+      this.rumble.gain.value = 0;
+      s.connect(f).connect(this.rumble).connect(this.master);
+      s.start();
+    }
+    this._set(this.rumble.gain, level * 1.5, 0.4);
+  }
+
   splash() {
     if (!this.ctx) return;
     this._burst("lowpass", 1200, 1, 1.4);

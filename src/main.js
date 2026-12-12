@@ -21,6 +21,7 @@ import { buildCandyCanes } from "./world/candyCanes.js";
 import { buildRoundabouts } from "./world/roundabouts.js";
 import { planCarParks, buildCarParks } from "./world/carParks.js";
 import { planAirports, buildAirports } from "./world/airports.js";
+import { planVolcanoes, Volcanoes } from "./world/volcanoes.js";
 import { Planes } from "./world/planes.js";
 import { Flights, VIEWS } from "./flight.js";
 import { planRunningTracks, buildRunningTracks } from "./world/runningTracks.js";
@@ -157,6 +158,7 @@ async function start() {
   planRoadworks(world);
   // The airports are kept clear of everything planned after them.
   const airports = planAirports(world);
+  const volcanoList = planVolcanoes(world);
   const colliders = new Colliders();
   // Fuel stations are planned before the ground is built, so it can be levelled under them.
   const stations = planStations(world);
@@ -873,6 +875,28 @@ async function start() {
 
   // ---------- Out of fuel: calling for help ----------
   // A road service truck comes along the roads and fills you up for free.
+  // Come close to a volcano and it wakes up (world/volcanoes.js). If the lava
+  // has you, you're put back where its road begins.
+  const volcanoes = new Volcanoes(
+    scene,
+    world,
+    {
+      toast,
+      boom: (loud) => audio.boom(loud),
+      caught: (v) => {
+        audio.splash();
+        toast("Too hot! Putting you back on the road");
+        fade(() => {
+          if (mode === "foot") setMode("drive");
+          autodriver.stop();
+          $("auto-chip").hidden = true;
+          vehicle.place(v.spot.x, v.spot.z, v.spot.heading + Math.PI, v.spot.y);
+          chase._first = true;
+        });
+      },
+    },
+    level !== "low",
+  );
   const rescue = new Rescue({
     world,
     navigator,
@@ -1134,6 +1158,7 @@ async function start() {
   for (const p of carParks) PLACES.push({ name: p.name, country: p.island.name, x: p.ox, z: p.oz, carPark: p });
   // Running tracks: listed with the towns too.
   for (const t of runningTracks) PLACES.push({ name: t.name, country: t.island.name, x: t.ox, z: t.oz, track: t });
+  for (const v of volcanoList) PLACES.push({ name: v.name, country: v.def.name, x: v.spot.roadX, z: v.spot.roadZ, volcano: v });
   for (const a of airports) PLACES.push({ name: a.name, country: a.def.name, x: a.spot.roadX, z: a.spot.roadZ, airport: a });
   // Drag strips: picking one drives you into its staging box.
   setDragStrips(strips);
@@ -1158,7 +1183,7 @@ async function start() {
     ["race", "Races"],
     ["airport", "Airports"],
   ];
-  const kindOf = (p) => (p.strip || p.street || p.trap ? "race" : p.station ? "fuel" : p.airport ? "airport" : p.landmark ? "landmark" : "town");
+  const kindOf = (p) => (p.strip || p.street || p.trap ? "race" : p.station ? "fuel" : p.airport ? "airport" : p.landmark || p.volcano ? "landmark" : "town");
   let placeCountry = COUNTRIES[0];
   let placeKind = "landmark";
   const button = (parent, html, onClick, on = false) => {
@@ -1761,6 +1786,9 @@ async function start() {
     // (A car that has just driven into you backs off to where it was: it never pushes you along.)
     if (mode !== "foot" && mode !== "fly") traffic.keepOff(vehicle);
     flights.traffic(dt, me.x, me.z);
+    volcanoes.update(dt, me.x, me.z, me.y, mode === "fly" || fading || race.state !== "idle" || street.state !== "idle" || homeParts.inside.on || !!shops.on);
+    chase.shake = Math.max(chase.shake, volcanoes.shake * 0.75);
+    audio.setRumble(volcanoes.noise);
     rotation.update(dt, chase.camera.globalPosition.x, chase.camera.globalPosition.z);
     roadworks.update(dt, vehicle, mode === "drive");
     carFx.add(car.root.computeWorldMatrix(true), playerFx, braking, car.body.computeWorldMatrix(true));
@@ -2125,7 +2153,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, colliders, carParks, runningTracks, airports, planes, flights, flyTo, land, speedSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

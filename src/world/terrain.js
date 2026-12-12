@@ -5,7 +5,7 @@ import { fbm, smoothstep, clamp } from "../noise.js";
 import { loadTexture } from "./materials.js";
 import { LOOK } from "../look.js";
 import { forestDensity } from "./nature.js";
-import { ROAD_HALF_WIDTH, SEA_LEVEL } from "./layout.js";
+import { ROAD_HALF_WIDTH, SEA_LEVEL, VOLCANOES, VOLCANO } from "./layout.js";
 
 const STEP = 6; // metres between terrain vertices
 const CHUNK = 64; // vertices per chunk side (so off-screen chunks are skipped)
@@ -120,6 +120,17 @@ const DESERT_ALBEDO = `
     surfaceAlbedo = mix(surfaceAlbedo, rock, smoothstep(0.2, 0.36, slope + (macro - 0.5) * 0.12));
 `;
 
+// Where the volcanoes are, for the ground's shader: a column each of (x, z,
+// how far the cone reaches, unused).
+function volcanoSpots() {
+  const m = Matrix.Zero();
+  for (let i = 0; i < 4; i++) {
+    const v = VOLCANOES[i];
+    m.setRowFromFloats(i, v?.x ?? 1e6, v?.z ?? 1e6, VOLCANO.cone, 0);
+  }
+  return m;
+}
+
 function groundMaterial(scene, name, desert) {
   const m = new PBRCustomMaterial(name, scene);
   m.albedoTexture = loadTexture(scene, desert ? "sand_color" : "grass_color");
@@ -137,6 +148,7 @@ function groundMaterial(scene, name, desert) {
   m.AddUniform("rockSampler", "sampler2D", loadTexture(scene, desert ? "sandstone_color" : "rock_color"));
   m.AddUniform("sandSampler", "sampler2D", loadTexture(scene, "sand_color"));
   m.AddUniform("weatherFx", "vec2", weatherFx);
+  m.AddUniform("volcanoes", "mat4", volcanoSpots());
   m.AddAttribute("terrainMask");
   m.Vertex_Definitions("attribute vec4 terrainMask;\nvarying vec4 vTerrainMask;");
   m.Vertex_MainEnd("vTerrainMask = terrainMask;");
@@ -159,6 +171,17 @@ function groundMaterial(scene, name, desert) {
     sand *= mix(1.0, 0.58, 1.0 - smoothstep(0.3, 1.5, vPositionW.y + (macro - 0.5) * 0.8));
     float beach = (1.0 - smoothstep(1.6, 3.4, vPositionW.y + (macro - 0.5) * 1.5)) * (1.0 - smoothstep(0.3, 0.5, slope));
     surfaceAlbedo = mix(surfaceAlbedo, sand, beach);
+    // A volcano: dark broken rock, rusty near the top, grey ash round its foot.
+    for (int i = 0; i < 4; i++) {
+      float vr = distance(wp, volcanoes[i].xy);
+      if (vr > volcanoes[i].z * 1.35) continue;
+      float vk = vr / volcanoes[i].z + (macro - 0.5) * 0.35;
+      vec3 stone = vec3(dot(rock, vec3(0.3, 0.59, 0.11))) * ${desert ? "0.55" : "1.0"};
+      vec3 basalt = stone * mix(vec3(0.3, 0.27, 0.26), vec3(0.42, 0.24, 0.17), (1.0 - smoothstep(0.12, 0.55, vk)) * 0.8);
+      float ash = smoothstep(0.7, 1.0, vk) * (1.0 - smoothstep(0.2, 0.4, slope));
+      basalt = mix(basalt, stone * vec3(0.42, 0.4, 0.39), ash);
+      surfaceAlbedo = mix(surfaceAlbedo, basalt, 1.0 - smoothstep(1.0, 1.22, vk));
+    }
     // Weather: rain darkens, snow settles on flatter ground.
     surfaceAlbedo *= mix(1.0, 0.62, weatherFx.x);
     float settle = smoothstep(0.72, 0.92, vNormalW.y) * (0.65 + 0.35 * macro);

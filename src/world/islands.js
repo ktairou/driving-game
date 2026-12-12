@@ -6,6 +6,7 @@ import { apronHeight, apronOutline } from "./junctions.js";
 import { ISLAND_R } from "./roundabouts.js";
 import { carveRiver } from "./rivers.js";
 import { levelForAirport } from "./airportGround.js";
+import { levelForVolcano } from "./volcanoGround.js";
 
 const CELL = 2; // physics height grid spacing in metres
 const GROUND_STEP = 6; // terrain.js: metres between the drawn ground's points
@@ -278,7 +279,7 @@ export class Island {
     for (const k of this.hills) h += k.h * (1 - smoothstep(0, k.r, Math.hypot(x - k.x, z - k.z)));
     for (const p of this.plateaus) h = lerp(p.h, h, smoothstep(p.r, p.r + 50, Math.hypot(x - p.x, z - p.z)));
     const town = this.townBlend(x, z, 90);
-    return levelForAirport(lerp(h, town.h, town.w), x, z);
+    return levelForVolcano(levelForAirport(lerp(h, town.h, town.w), x, z), x, z);
   }
 
   // Build the height grid, carving in every road (or road piece) on this island.

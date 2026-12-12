@@ -1,5 +1,5 @@
 import { clamp, lerp, smoothstep } from "../noise.js";
-import { RACE_TRACKS, ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, ROAD_HALF_WIDTH, BRIDGE_DECK, NARROW, TOWNS, BACK, BACK_STREETS, RIVER_DECK, AIRPORTS } from "./layout.js";
+import { RACE_TRACKS, ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, ROAD_HALF_WIDTH, BRIDGE_DECK, NARROW, TOWNS, BACK, BACK_STREETS, RIVER_DECK, AIRPORTS, VOLCANOES } from "./layout.js";
 
 // A drag strip's road ends this many metres before the strip's far end (its
 // tyre wall), so a car following it or put back on it stops clear of it.
@@ -355,10 +355,12 @@ export class RoadNetwork {
       ...COUNTRY_ROADS.map((r) => ({ ...r, bridgeStyle: "beam", drive: world.islandById(r.island).def.drive, country: true })),
       ...BACK_STREETS.map((r) => ({ ...r, bridgeStyle: "beam", drive: world.islandById(r.island).def.drive, country: true, back: r })),
       ...AIRPORTS.map((a) => ({ id: `${a.id}-road`, island: a.island, points: a.road, bridgeStyle: "beam", drive: world.islandById(a.island).def.drive, country: true, airport: a })),
+      // (No traffic on the roads round the volcanoes.)
+      ...VOLCANOES.map((v) => ({ id: `${v.id}-road`, island: v.island, points: v.road, bridgeStyle: "beam", drive: world.islandById(v.island).def.drive, country: true, volcano: v })),
     ];
     for (const c of open) {
       const points = c.back ? backStreet(this, c.back) : buildCurve(c.points, ROAD_SAMPLE_STEP, false);
-      if (!c.back && !c.airport) straighten(points);
+      if (!c.back && !c.airport && !c.volcano) straighten(points);
       if (!c.back) relaxBends(points);
       this._reach(points);
       const deck = BRIDGE_DECK[c.bridgeStyle];
@@ -379,8 +381,10 @@ export class RoadNetwork {
       const startJ = this._snap(points[0]);
       const endJ = this._snap(points[n - 1]);
       for (let i = 0; i < n; i++) {
-        if (startJ) h[i] = lerp(startJ.road.heights[startJ.at], h[i], smoothstep(0, 25, i));
-        if (endJ) h[i] = lerp(endJ.road.heights[endJ.at], h[i], smoothstep(0, 25, n - 1 - i));
+        // (The volcanoes' roads are level till they're well off the other road.)
+        const [flat, long] = c.volcano ? [9, 60] : [0, 25];
+        if (startJ) h[i] = lerp(startJ.road.heights[startJ.at], h[i], smoothstep(flat, long, i));
+        if (endJ) h[i] = lerp(endJ.road.heights[endJ.at], h[i], smoothstep(flat, long, n - 1 - i));
       }
       limitGrade(h, false, 0.085, new Set([0, n - 1]));
       // Bridges keep their deck height over the water itself.
@@ -404,7 +408,7 @@ export class RoadNetwork {
         // Its middle, for anything that wants to know where it is.
         [tower.x, tower.z] = points[Math.round((i0 + i1) / 2)];
       }
-      const road = this._add({ id: c.id, island: c.island ?? null, closed: false, points, heights: h, bridge, rivers, drive: c.drive, style: c.bridge ?? null, from: c.from, to: c.to, towerSpan, country: !!c.country, ...(c.back || c.airport ? { back: c.back ?? null, airport: c.airport ?? null, hw: BACK.hw, lanes: BACK.lanes, laneW: BACK.laneW } : {}) });
+      const road = this._add({ id: c.id, island: c.island ?? null, closed: false, points, heights: h, bridge, rivers, drive: c.drive, style: c.bridge ?? null, from: c.from, to: c.to, towerSpan, country: !!c.country, ...(c.back || c.airport || c.volcano ? { back: c.back ?? null, airport: c.airport ?? null, volcano: c.volcano ?? null, hw: BACK.hw, lanes: BACK.lanes, laneW: BACK.laneW } : {}) });
       if (startJ) this.junctions.push({ road, end: 0, other: startJ.road, at: startJ.at });
       if (endJ) this.junctions.push({ road, end: n - 1, other: endJ.road, at: endJ.at });
     }
