@@ -13,10 +13,10 @@ import { BRIGHT } from "../look.js";
 //
 // Across the pavement (metres from the street's centre line): parked cars
 // reach about 5, lamps and flags stand at 5.8, people walk 6.2 to 8.6 and the
-// buildings start at 9.6. So solid things go at the kerb (5.3 to 6.1, clear
+// buildings start at 9.6 (a back street: town.js, its own widths). So solid things go at the kerb (5.3 to 6.1, clear
 // of lamps, flags and parked cars) or against the shop fronts (8.7 to 9.6).
 
-const KERB = ROAD_HALF_WIDTH + 0.55;
+
 const PAVE_UP = 0.16; // pavement top above the town's ground
 
 // How high an awning's top edge is, and how far it reaches out, by style.
@@ -91,13 +91,18 @@ export function buildStreetFurniture(scene, colliders, streets, mats, paint) {
   for (const st of streets) {
     const rand = mulberry32(st.seed);
     const { sx0, sx1, sz, style } = st;
+    const HW = st.hw ?? ROAD_HALF_WIDTH;
+    const KERB = HW + 0.55;
     const y = st.ground + PAVE_UP;
     // Kerb places already taken: lamps and flags (both sides, to be safe).
     const busy = [];
-    for (let x = sx0 + 10; x < sx1 - 5; x += 32) busy.push(x);
-    for (let x = sx0 + 26; x < sx1 - 10; x += 64) busy.push(x);
+    // (On a back street, just its lamps: town.js.)
+    for (let x = sx0 + (st.back ? 8 : 10); x < sx1 - 4; x += st.back ? 30 : 32) busy.push(x);
+    if (!st.back) for (let x = sx0 + 26; x < sx1 - 10; x += 64) busy.push(x);
     const clearOfPosts = (x, r) => busy.every((b) => Math.abs(b - x) > r);
     const onSide = (x, pad) => st.crossXs.some((c) => Math.abs(c - x) < pad);
+    // (Back streets have gaps in their pavements.)
+    const paved = (x, side, half) => !st.pieces || st.pieces[side].some(([a, b]) => x - half > a + 1 && x + half < b - 1);
     // Where each side street meets the main street (its road samples, grouped).
     const crossings = [];
     for (const cx of [...st.crossXs].sort((p, q) => p - q)) {
@@ -111,7 +116,7 @@ export function buildStreetFurniture(scene, colliders, streets, mats, paint) {
       return m - half >= 8.5 && m + half <= 13.5;
     };
     const fronted = (x, side) => st.units.some((u) => u.side === side && x > u.x0 - 1 && x < u.x1 + 1);
-    const kerbOK = (x, side, half = 0.4) => noParking(x, half) && clearOfPosts(x, 2.5 + half) && !onSide(x, 20 + half) && fronted(x, side);
+    const kerbOK = (x, side, half = 0.4) => noParking(x, half) && clearOfPosts(x, 2.5 + half) && (st.back ? paved(x, side, half) : !onSide(x, 20 + half)) && fronted(x, side);
 
     // Awnings, cafe tables and hanging signs on the shop units.
     const aw = AWNING[style];
@@ -171,26 +176,26 @@ export function buildStreetFurniture(scene, colliders, streets, mats, paint) {
         }
       }
       // A bollard on each pavement corner at each side street.
-      for (const c of crossings) {
+      for (const c of st.back ? [] : crossings) {
         for (const x of [c.min - 9.6, c.max + 9.6]) {
           if (x < sx0 || x > sx1 || onSide(x, 15) || !clearOfPosts(x, 1.2)) continue;
-          where.bollards.push(place(x, y, sz + side * (ROAD_HALF_WIDTH + 0.45)));
-          colliders.addCircle(x, sz + side * (ROAD_HALF_WIDTH + 0.45), 0.12);
+          where.bollards.push(place(x, y, sz + side * (HW + 0.45)));
+          colliders.addCircle(x, sz + side * (HW + 0.45), 0.12);
         }
       }
     }
 
     // One bus stop, on the side away from the park, near the middle.
-    {
+    if (!st.back) {
       const side = -st.parkSide;
       const mid = (sx0 + sx1) / 2;
       for (let k = 0; k < 1200; k++) {
         const x = mid + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 0.25;
         if (!kerbOK(x, side, 2.3) || where.bins.some((m) => Math.abs(m.m[12] - x) < 4.5 && Math.abs(m.m[14] - (sz + side * KERB)) < 1)) continue;
-        const z = sz + side * ROAD_HALF_WIDTH;
+        const z = sz + side * HW;
         where.shelters.push(place(x, y, z, side > 0 ? 0 : Math.PI));
-        colliders.addBox(x, sz + side * (ROAD_HALF_WIDTH + 0.72), 1.85, 0.42);
-        colliders.addCircle(x + 2.3 * (side > 0 ? 1 : -1), sz + side * (ROAD_HALF_WIDTH + 0.35), 0.1);
+        colliders.addBox(x, sz + side * (HW + 0.72), 1.85, 0.42);
+        colliders.addCircle(x + 2.3 * (side > 0 ? 1 : -1), sz + side * (HW + 0.35), 0.1);
         break;
       }
     }

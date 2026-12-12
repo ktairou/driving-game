@@ -472,3 +472,63 @@ export const ROADWORKS = [
 
 // Every town in every country.
 export const TOWNS = ISLANDS.flatMap((isl) => isl.towns);
+
+// The towns' back streets: narrower streets (one lane each way) behind the
+// main street, in metres, not stretched. `d`: how far from the main street
+// each one runs alongside it (+ north of it); `x0`, `x1`: between which points
+// it does. At each end it turns towards the main street and joins it, or
+// with `from` the back street that far out instead; or with `to0` / `to1` (a
+// road's id) it runs straight on to that road. Each town's flat ground and
+// its streets reach `north` and `south` metres from the main street.
+export const BACK = { hw: 6.5, lanes: 1, laneW: 5.8, bend: 18, pave: 4.6 };
+const TOWN_PLANS = {
+  Kingsford: { north: 98, south: 178, back: [
+    { d: -75, x0: -610, x1: -216 },
+    { d: -148, x0: -570, x1: -250, from: -75 },
+    { d: 75, x0: -610, to1: "britainNorth" },
+  ] },
+  Ashby: { north: 178, south: 100, back: [
+    { d: 75, x0: 176, x1: 520 },
+    { d: 148, x0: 340, x1: 500, from: 75 },
+    { d: -72, x0: 200, x1: 420 },
+  ] },
+  Paris: { north: 104, south: 176, back: [
+    { d: 75, x0: 2400, x1: 2890 },
+    { d: -75, x0: 2400, x1: 2890 },
+    { d: -146, x0: 2738, x1: 2866, from: -75 },
+  ] },
+  Belleville: { north: 104, south: 176, back: [
+    { d: 75, x0: 2766, x1: 3044 },
+    { d: -75, x0: 2766, x1: 3044 },
+    { d: -146, x0: 2800, x1: 3010, from: -75 },
+  ] },
+  "Al Nahr": { north: 104, south: 100, back: [
+    { d: 75, x0: -244, x1: 244 },
+    { d: -72, x0: -244, to1: "egyptPyramids" },
+  ] },
+  "Al Wadi": { north: 100, south: 174, back: [
+    { d: 72, x0: -524, x1: -272 },
+    { d: -75, x0: -524, x1: -272 },
+    { d: -146, x0: -490, x1: -300, from: -75 },
+  ] },
+  Downtown: { north: 186, south: 112, back: [
+    { d: 80, x0: -2958, x1: -2486 },
+    { d: 156, x0: -2910, x1: -2530, from: 80 },
+    { d: -82, to0: "usaSouth", to1: "usaEast" },
+  ] },
+  Springfield: { north: 104, south: 104, back: [
+    { d: 75, x0: -2958, x1: -2642 },
+    { d: -72, x0: -2958, x1: -2642 },
+  ] },
+};
+export const BACK_STREETS = [];
+for (const t of TOWNS) {
+  const p = TOWN_PLANS[t.name];
+  t.cz = t.street.z + (p.north - p.south) / 2;
+  t.hz = (p.north + p.south) / 2;
+  t.back = p.back.map((b, k) => {
+    const road = { ...b, id: `${t.name.toLowerCase().replace(" ", "-")}-back-${k}`, island: t.island, town: t, z: t.street.z + b.d, z0: t.street.z + (b.from ?? 0) };
+    BACK_STREETS.push(road);
+    return road;
+  });
+}

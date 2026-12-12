@@ -55,7 +55,7 @@ export class TrafficLights {
       if (inTown(c.x, c.z, 40)) add(c.x, c.z, [{ road: c.a, index: c.i, group: 0 }, { road: c.b, index: c.j, group: 1 }]);
     }
     for (const j of net.junctions) {
-      if (j.road.style === "drag") continue; // no lights on the way to a drag strip
+      if (j.road.style === "drag" || j.road.back) continue; // no lights on the way to a drag strip, nor where a back street comes out
       const [x, z] = j.road.points[j.end];
       // The side road only has traffic arriving one way: towards its end.
       if (inTown(x, z, 40)) add(x, z, [{ road: j.other, index: j.at, group: 0 }, { road: j.road, index: j.end, group: 1, dir: j.end === 0 ? -1 : 1 }]);

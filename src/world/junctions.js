@@ -113,7 +113,10 @@ export function buildJoins(network) {
   for (const c of network.crossings) {
     const t = townAt(c.x, c.z, 20);
     const alongX = (r, i) => Math.abs(r.tangents[i][0]) > 0.9;
-    const aMain = t ? alongX(c.a, c.i) : true;
+    // (A wide road over a narrow back street, whichever way they run.)
+    const wa = halfWidthAt(c.a, c.i);
+    const wb = halfWidthAt(c.b, c.j);
+    const aMain = wa !== wb ? wa > wb : t ? alongX(c.a, c.i) : true;
     const [M, at, S, base] = aMain ? [c.a, c.i, c.b, c.j] : [c.b, c.j, c.a, c.i];
     for (const dir of [1, -1]) {
       const join = makeJoin({ road: S, other: M, at, base, dir, crossing: c });

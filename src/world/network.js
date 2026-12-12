@@ -1,5 +1,5 @@
 import { clamp, lerp, smoothstep } from "../noise.js";
-import { RACE_TRACKS, ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, ROAD_HALF_WIDTH, BRIDGE_DECK, NARROW, TOWNS } from "./layout.js";
+import { RACE_TRACKS, ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, ROAD_HALF_WIDTH, BRIDGE_DECK, NARROW, TOWNS, BACK, BACK_STREETS } from "./layout.js";
 
 // A drag strip's road ends this many metres before the strip's far end (its
 // tyre wall), so a car following it or put back on it stops clear of it.
@@ -246,6 +246,38 @@ function straighten(points) {
   }
 }
 
+// A town's back street (layout.js BACK_STREETS): out from the street it
+// leaves, round a bend, along behind the main street, and back again; or
+// straight on to the road it runs to. Keeps its ends (x0, x1) in `def`.
+function backStreet(net, def) {
+  const { z, z0 } = def;
+  const R = BACK.bend;
+  const s = Math.sign(z - z0);
+  const meets = (id) => {
+    const r = net.roads.find((q) => q.id === id);
+    return r.points[net._nearestAlong(r, z)][0];
+  };
+  const pts = [];
+  const corner = (x, way) => {
+    const out = [[x, z0]];
+    for (let d = 10; d < Math.abs(z - z0) - R - 4; d += 10) out.push([x, z0 + s * d]);
+    for (let k = 0; k <= 4; k++) {
+      const a = (k / 4) * (Math.PI / 2);
+      out.push([x + way * R * (1 - Math.cos(a)), z - s * R * (1 - Math.sin(a))]);
+    }
+    return out;
+  };
+  if (def.to0) def.x0 = meets(def.to0);
+  if (def.to1) def.x1 = meets(def.to1);
+  const a = def.to0 ? [[def.x0, z]] : corner(def.x0, 1);
+  const b = def.to1 ? [[def.x1, z]] : corner(def.x1, -1).reverse();
+  pts.push(...a);
+  const from = pts[pts.length - 1][0];
+  for (let x = from + 12; x < b[0][0] - 8; x += 12) pts.push([x, z]);
+  pts.push(...b);
+  return buildCurve(pts, ROAD_SAMPLE_STEP, false);
+}
+
 // Opens out an open road's tightest bends (near where it joins another), so
 // the inside edge of the wide road still goes round smoothly. Its ends stay.
 function relaxBends(points, minR = 30) {
@@ -308,11 +340,12 @@ export class RoadNetwork {
       ...EXTRA_ROADS.map((r) => ({ ...r, bridgeStyle: "beam", drive: world.islandById(r.island).def.drive })),
       ...CONNECTORS.map((c) => ({ ...c, bridgeStyle: c.bridge, drive: world.islandById(c.from).def.drive })),
       ...COUNTRY_ROADS.map((r) => ({ ...r, bridgeStyle: "beam", drive: world.islandById(r.island).def.drive, country: true })),
+      ...BACK_STREETS.map((r) => ({ ...r, bridgeStyle: "beam", drive: world.islandById(r.island).def.drive, country: true, back: r })),
     ];
     for (const c of open) {
-      const points = buildCurve(c.points, ROAD_SAMPLE_STEP, false);
-      straighten(points);
-      relaxBends(points);
+      const points = c.back ? backStreet(this, c.back) : buildCurve(c.points, ROAD_SAMPLE_STEP, false);
+      if (!c.back) straighten(points);
+      if (!c.back) relaxBends(points);
       this._reach(points);
       const deck = BRIDGE_DECK[c.bridgeStyle];
       const base = points.map(([x, z]) => world.baseHeight(x, z));
@@ -349,7 +382,7 @@ export class RoadNetwork {
         // Its middle, for anything that wants to know where it is.
         [tower.x, tower.z] = points[Math.round((i0 + i1) / 2)];
       }
-      const road = this._add({ id: c.id, island: c.island ?? null, closed: false, points, heights: h, bridge, drive: c.drive, style: c.bridge ?? null, from: c.from, to: c.to, towerSpan, country: !!c.country });
+      const road = this._add({ id: c.id, island: c.island ?? null, closed: false, points, heights: h, bridge, drive: c.drive, style: c.bridge ?? null, from: c.from, to: c.to, towerSpan, country: !!c.country, ...(c.back ? { back: c.back, hw: BACK.hw, lanes: BACK.lanes, laneW: BACK.laneW } : {}) });
       if (startJ) this.junctions.push({ road, end: 0, other: startJ.road, at: startJ.at });
       if (endJ) this.junctions.push({ road, end: n - 1, other: endJ.road, at: endJ.at });
     }
@@ -547,6 +580,14 @@ export class RoadNetwork {
       ...this.junctions.filter((j) => !joined.has(j)).map((j) => ({ x: j.road.points[j.end][0], z: j.road.points[j.end][1] })),
       ...this.crossings.filter((c) => !crossed(c)).map((c) => ({ x: c.x, z: c.z })),
     ];
+  }
+
+  // The sample of a road crossing a town north to south nearest the line z,
+  // within the towns.
+  _nearestAlong(road, z) {
+    let best = 0;
+    for (let i = 1; i < road.count; i++) if (Math.abs(road.points[i][1] - z) < Math.abs(road.points[best][1] - z)) best = i;
+    return best;
   }
 
   // Nearest sample on any road built so far, if one is within 30 m. (The

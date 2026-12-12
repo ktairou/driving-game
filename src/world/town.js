@@ -3,7 +3,7 @@ import { GeometryBuilder } from "../geom.js";
 import { mulberry32 } from "../noise.js";
 import { surfaceMaterial, plainMaterial, rgb, cleanPavers, cleanTarmac } from "./materials.js";
 import { BRIGHT } from "../look.js";
-import { ISLANDS, ROAD_HALF_WIDTH } from "./layout.js";
+import { BACK, ISLANDS, ROAD_HALF_WIDTH } from "./layout.js";
 import { buildFacades, roofTileTexture, detailTexture, GROUND } from "./facades.js";
 import { buildFront, buildBack } from "./buildings.js";
 import { buildStreetFurniture } from "./streetFurniture.js";
@@ -183,6 +183,8 @@ export async function buildTown(scene, world, colliders) {
   };
   const lampMatrices = [];
   const pavementSpots = [];
+  const yardTrees = [];
+  const backSpots = []; // (the back streets': after the main streets', for people)
   const parks = [];
   const roofs = []; // tops of tall buildings, for flags
   const streets = []; // main streets, for the things on their pavements
@@ -206,7 +208,8 @@ export async function buildTown(scene, world, colliders) {
     const joins = []; // where side streets leave the main street: { x, z, dx, dz } (d: away from it)
     for (const r of world.network.roads) {
       if (r === mainRoad) continue;
-      for (const [x, z] of r.points) if (Math.abs(x - t.cx) < t.hx + 40 && Math.abs(z - t.cz) < t.hz + 40) sideSamples.push([x, z]);
+      for (const [x, z] of r.points) if (Math.abs(x - t.cx) < t.hx + 40 && Math.abs(z - t.cz) < t.hz + 40) sideSamples.push([x, z, (r.hw ?? ROAD_HALF_WIDTH) + 1.5]);
+      if (r.back) continue; // (narrow: no red surface across it)
       const edge = ROAD_HALF_WIDTH + 0.6;
       for (let i = 0; i + 1 < r.points.length; i++) {
         const [ax, az] = r.points[i];
@@ -223,14 +226,16 @@ export async function buildTown(scene, world, colliders) {
     const onSideStreet = (x, pad) => crossXs.some((cx) => Math.abs(cx - x) < pad);
     const blocked = (a0, a1, b0, b1) =>
       reserved.some(([x0, x1, z0, z1]) => a1 > x0 && a0 < x1 && b1 > z0 && b0 < z1) ||
-      sideSamples.some(([x, z]) => x > a0 - SIDE && x < a1 + SIDE && z > b0 - SIDE && z < b1 + SIDE);
+      sideSamples.some(([x, z, w]) => x > a0 - w && x < a1 + w && z > b0 - w && z < b1 + w);
 
     // A big park beside the main street, in place of a row of buildings
     // (on the other side of the street from town to town).
     {
       const side = ti % 2 === 0 ? 1 : -1;
       const near = sz + side * (BUILD_LINE - 0.5);
-      const far = sz + side * (BUILD_LINE + 95);
+      // (As far back as the pavement of the first back street on that side, if there is one.)
+      const behind = Math.min(...t.back.filter((b) => b.d * side > 0).map((b) => Math.abs(b.d) - BACK.hw - BACK.pave), Infinity);
+      const far = sz + side * Math.min(BUILD_LINE + 95, behind);
       const z0 = Math.min(near, far);
       const z1 = Math.max(near, far);
       const mid0 = (sx0 + sx1) / 2 + (rand() - 0.5) * (sx1 - sx0) * 0.2;
@@ -280,6 +285,104 @@ export async function buildTown(scene, world, colliders) {
       }
     }
 
+    // The back streets (layout.js): a row of buildings along each side, lower
+    // and narrower than on the main street, with pavements.
+    const backs = t.back.map((b, k) => backStreet(b, k));
+    function backStreet(b, k) {
+      const rb = mulberry32(isl.seed * 613 + ti * 101 + k * 29);
+      const own = world.network.roads.find((r) => r.back === b);
+      const line = BACK.hw + BACK.pave;
+      // Where it runs straight, and where other roads come into or across it.
+      const x0 = b.x0 + (b.to0 ? ROAD_HALF_WIDTH + 8 : BACK.bend + 1);
+      const x1 = b.x1 - (b.to1 ? ROAD_HALF_WIDTH + 8 : BACK.bend + 1);
+      const cuts = { [-1]: [], [1]: [] };
+      for (const r of world.network.roads) {
+        if (r === own) continue;
+        const w = r.hw ?? ROAD_HALF_WIDTH;
+        for (const [x, z] of r.points) {
+          if (x < x0 - w - 12 || x > x1 + w + 12) continue;
+          for (const side of [-1, 1]) if (Math.abs(z - b.z - side * (BACK.hw + 2)) < 3) cuts[side].push([x - w - 10, x + w + 10]);
+        }
+      }
+      const marks = shopUnits;
+      shopUnits = [];
+      // How deep the buildings on each side may be: up to the ones behind
+      // the main street's, or the next back street's, or the town's edge.
+      const roomTo = (side) => {
+        const next = t.back.filter((o) => o !== b && (o.z - b.z) * side > 0 && !(o.x1 < x0 || o.x0 > x1)).map((o) => Math.abs(o.z - b.z) / 2 - 2);
+        const main = (sz - b.z) * side > 0 ? [Math.abs(b.z - sz) - BUILD_LINE - st.depth[1] - 3] : [];
+        const edge = side > 0 ? t.cz + t.hz - b.z : b.z - (t.cz - t.hz);
+        return Math.min(...next, ...main, edge) - line;
+      };
+      for (const side of [-1, 1]) {
+        const room = roomTo(side);
+        if (room < 7) continue;
+        let x = x0 + rb() * 5;
+        while (x < x1 - 6) {
+          const width = Math.min(st.width[0] * 0.8 + rb() * (st.width[1] - st.width[0]) * 0.7, x1 - x);
+          const depth = Math.min(room, st.depth[0] * 0.75 + rb() * (st.depth[1] - st.depth[0]) * 0.8);
+          const xe = x + width;
+          const zN = b.z + side * line;
+          const zF = zN + side * depth;
+          const [zA, zB] = [Math.min(zN, zF), Math.max(zN, zF)];
+          const nearCut = cuts[side].some(([a, c]) => xe > a + 5 && x < c - 5);
+          if (width < 7 || nearCut || blocked(x, xe, zA, zB) || (rb() < 0.07 && width < 16) || !world.isClear((x + xe) / 2, (zA + zB) / 2) || world.getRoadDistance((x + xe) / 2, zF) < ROAD_HALF_WIDTH + 1) {
+            x += nearCut ? 3 : 5;
+            continue;
+          }
+          const span = st.floors[1] - st.floors[0];
+          const mid = 1 - Math.min(1, Math.abs((x + xe) / 2 - (sx0 + sx1) / 2) / ((sx1 - sx0) / 2));
+          const floors = Math.max(t.style === "paris" ? 4 : t.style === "city" ? 3 : st.floors[0], Math.round(st.floors[0] * 0.7 + span * (t.style === "city" ? 0.05 + mid * mid * rb() * 0.6 : rb() * 0.35 + mid * 0.3)));
+          const L = { style: t.style, x0: x, x1: xe, zN, zF, s: side, y: ground, floors, low: lowest(x, xe, zA, zB), rand: mulberry32(isl.seed * 4409 + ti * 677 + k * 151 + lot++ * 43) };
+          const top = buildFront(ctx, L);
+          roofs.push({ x: top.x, z: top.z, y: top.y, floors, island: isl.id });
+          colliders.addBox((x + xe) / 2, (zA + zB) / 2, (xe - x) / 2, (zB - zA) / 2);
+          reserved.push([x - 1, xe + 1, zA - 1, zB + 1]);
+          x = xe + (rb() < 0.6 ? 1 + rb() * 2 : 4 + rb() * 5);
+        }
+      }
+      // Pavements: a kerb and paving on each side, left out where roads come in.
+      const y = ground + 0.16;
+      const pieces = { [-1]: [], [1]: [] };
+      for (const side of [-1, 1]) {
+        let from = x0;
+        for (const [a, c] of [...cuts[side]].sort((p, q) => p[0] - q[0])) {
+          if (a > from + 1) pieces[side].push([from, a]);
+          from = Math.max(from, c);
+        }
+        if (from < x1 - 1) pieces[side].push([from, x1]);
+        const zi = b.z + side * BACK.hw;
+        for (const [px0, px1] of pieces[side]) {
+          const bands = BRIGHT ? [[kerbMat, 0, 0.3], [paversMat, 0.3, BACK.pave + 0.4]] : [[paversMat, 0, BACK.pave + 0.4]];
+          for (const [mat, d0, d1] of bands) {
+            const [za, zb] = [Math.min(zi + side * d0, zi + side * d1), Math.max(zi + side * d0, zi + side * d1)];
+            builder(mat).addQuad([px0, y, za], [px1, y, za], [px1, y, zb], [px0, y, zb], [0, 1, 0], [px0 / 2, za / 2], [px1 / 2, za / 2], [px1 / 2, zb / 2], [px0 / 2, zb / 2]);
+          }
+          const kerb = builder(BRIGHT ? kerbMat : paversMat);
+          kerb.addQuad([px0, ground - 0.3, zi], [px1, ground - 0.3, zi], [px1, y, zi], [px0, y, zi], [0, 0, -side], [px0 / 2, 0], [px1 / 2, 0], [px1 / 2, 0.15], [px0 / 2, 0.15]);
+          for (const [px, n] of [[px0, -1], [px1, 1]]) {
+            const zo = zi + side * (BACK.pave + 0.4);
+            kerb.addQuad([px, ground - 0.3, zi], [px, ground - 0.3, zo], [px, y, zo], [px, y, zi], [n, 0, 0], [0, 0], [2, 0], [2, 0.15], [0, 0.15]);
+          }
+          const zo = zi + side * (BACK.pave + 0.4);
+          world.addSlab(px0, px1, Math.min(zi, zo), Math.max(zi, zo), y);
+          if (px1 - px0 > 20) backSpots.push({ island: isl.id, x0: px0 + 2, x1: px1 - 2, z: zi + side * 2.2, y });
+        }
+      }
+      // Street lamps, on one side then the other.
+      for (let x = x0 + 8, n = 0; x < x1 - 4; x += 30, n++) {
+        const side = n % 2 ? 1 : -1;
+        if (!pieces[side].some(([a, c]) => x > a + 1 && x < c - 1)) continue;
+        const z = b.z + side * (BACK.hw + 0.7);
+        lampMatrices.push(Matrix.Compose(Vector3.One(), Quaternion.RotationYawPitchRoll(side > 0 ? Math.PI : 0, 0, 0), new Vector3(x, ground + 0.16, z)));
+        colliders.addCircle(x, z, 0.2);
+      }
+      const crossed = [...cuts[-1], ...cuts[1]].map(([a, c]) => (a + c) / 2);
+      const out = { style: t.style, back: true, hw: BACK.hw, sx0: x0, sx1: x1, sz: b.z, ground, units: shopUnits, crossXs: crossed, pieces, parkSide: 1, seed: isl.seed * 977 + ti * 31 + k * 7 };
+      shopUnits = marks;
+      return out;
+    }
+
     // A sparser second row behind the first, so the town has depth from the
     // hills: smaller, lower buildings on the flat town ground, clear of parks,
     // landmarks (and the people strolling round them), side roads and stations.
@@ -321,6 +424,21 @@ export async function buildTown(scene, world, colliders) {
           colliders.addBox(x + w / 2, (zA + zB) / 2, w / 2, (zB - zA) / 2);
           x += w + 3 + r2() * 9;
         }
+      }
+    }
+    streets.push(...backs);
+    // Trees on the grass behind the buildings and round the edge of town.
+    {
+      const rt = mulberry32(isl.seed * 271 + ti * 13);
+      const built = reserved;
+      for (let n = 0, tries = 0; n < (t.style === "desert" ? 14 : 30) && tries < 1500; tries++) {
+        const x = t.cx + (rt() * 2 - 1) * (t.hx - 6);
+        const z = t.cz + (rt() * 2 - 1) * (t.hz - 4);
+        if (built.some(([a, b, c, d]) => x > a - 2 && x < b + 2 && z > c - 2 && z < d + 2)) continue;
+        if (world.getRoadDistance(x, z) < ROAD_HALF_WIDTH + 3.5 || !world.isClear(x, z) || colliders.resolveCircle(x, z, 2.5)) continue;
+        if (yardTrees.some((q) => Math.hypot(q.x - x, q.z - z) < 12)) continue;
+        yardTrees.push({ x, z, y: world.getHeight(x, z) });
+        n++;
       }
     }
     streets.push({ style: t.style, sx0, sx1, sz, ground, units: shopUnits, crossXs, parkSide: ti % 2 === 0 ? 1 : -1, seed: isl.seed * 131 + ti * 7 });
@@ -491,6 +609,9 @@ export async function buildTown(scene, world, colliders) {
     }
   }
 
+  // (Two main streets' pavements, then one back street's, and so on.)
+  backSpots.forEach((s, i) => pavementSpots.splice(Math.min(pavementSpots.length, i * 3 + 2), 0, s));
+
   // Things on the pavements (added to the builders, like the buildings).
   buildStreetFurniture(scene, colliders, streets, mats, paint);
 
@@ -553,5 +674,5 @@ export async function buildTown(scene, world, colliders) {
       shops.push({ name: u.text, style: st.style, x, z, nx: w.n[0], nz: w.n[2], y: u.y, sz: st.sz });
     }
   }
-  return { meshes, casters, pavementSpots, lampSpots, lampGlow: glow, parks, roofs, shops };
+  return { meshes, casters, pavementSpots, lampSpots, lampGlow: glow, parks, roofs, shops, yardTrees };
 }

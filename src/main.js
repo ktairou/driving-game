@@ -201,7 +201,7 @@ async function start() {
   await nextFrame();
   // (The Christmas trees in the parks go in first: the parks' own trees keep out of their way.)
   const parkXmas = planParkXmas(world, colliders, town.parks, parks.trees);
-  const nature = buildNature(scene, world, colliders, preset, parks.trees);
+  const nature = buildNature(scene, world, colliders, preset, [...parks.trees, ...town.yardTrees]);
   const cover = buildGroundCover(scene, world, colliders, preset, nature.trunk);
   const xmas = buildXmas(scene, world, colliders, parkXmas);
   const candyCanes = buildCandyCanes(scene, world, colliders);

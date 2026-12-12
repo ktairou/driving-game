@@ -322,8 +322,10 @@ export class Island {
         const abLen2 = abx * abx + abz * abz || 1e-6;
         const ha = rh[i];
         const hb = rh[j];
-        const wa = halfWidthAt(road, i) - ROAD_HALF_WIDTH;
-        const wb = halfWidthAt(road, j) - ROAD_HALF_WIDTH;
+        // (A slip road's flat strip is a little wider: banks rise close beside it.)
+        const extra = road.slip ? 3 : 0;
+        const wa = halfWidthAt(road, i) + extra - ROAD_HALF_WIDTH;
+        const wb = halfWidthAt(road, j) + extra - ROAD_HALF_WIDTH;
         for (let gz = gz0; gz <= gz1; gz++) {
           const z = minZ + gz * cell;
           for (let gx = gx0; gx <= gx1; gx++) {
