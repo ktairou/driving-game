@@ -2,6 +2,7 @@ import { DynamicTexture, PBRMaterial, Texture, Color3 } from "@babylonjs/core";
 import { mulberry32 } from "../noise.js";
 import { BRIGHT } from "../look.js";
 import { PICTURES } from "../pictureSize.js";
+import { letGo } from "../memory.js";
 
 // Facade pictures for the town buildings, painted in code.
 //
@@ -652,6 +653,7 @@ function paintGlass(scene, name, seed) {
     g.fillRect(0, f * floorPx - 14, GW, 28);
   }
   for (const t of [albedo, orm, glow]) t.update(true);
+  letGo(albedo, orm, glow);
   return { albedo, orm, glow };
 }
 
@@ -743,6 +745,7 @@ export function buildFacades(scene, images) {
       const avg = [0, 0, 0];
       for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) avg[k] += d[i + k];
       const wallColour = avg.map((v) => v / (d.length / 4) / 255);
+      letGo(p.albedo, p.orm, p.glow); // (in graphics memory now)
       const mat = facadeMaterial(scene, spec.name, { albedo: p.albedo, orm: p.orm, glow: p.glow }, false);
       return { spec, rows, mat, tints: spec.tints.map((t) => t ?? [1, 1, 1]), wallColour };
     });

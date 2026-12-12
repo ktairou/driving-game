@@ -78,17 +78,23 @@ for (const level of ["error", "warn"]) {
     original(...args);
   };
 }
-document.addEventListener("visibilitychange", () => add("info", document.hidden ? "Went to the background" : "Came back"));
+const saveNow = (closed = false) => {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ startedAt, hidden: closed || document.hidden, closed, savedAt: Date.now(), entries }));
+  } catch {}
+};
+document.addEventListener("visibilitychange", () => {
+  add("info", document.hidden ? "Went to the background" : "Came back");
+  saveNow(); // (at once: the app may be shut before the timer)
+});
 window.addEventListener("pagehide", () => {
   add("info", "Page closed");
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ startedAt, hidden: true, closed: true, savedAt: Date.now(), entries }));
-  } catch {}
+  saveNow(true);
 });
 const watchCanvas = () => {
   const c = document.getElementById("game");
   if (!c) return;
-  c.addEventListener("webglcontextlost", () => add("error", "The graphics chip dropped the game's drawing (WebGL context lost)"));
+  c.addEventListener("webglcontextlost", () => add("error", `The graphics chip dropped the game's drawing (${document.hidden ? "in the background" : "WebGL context lost"})`));
   c.addEventListener("webglcontextrestored", () => add("info", "Graphics came back (WebGL context restored)"));
 };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watchCanvas);

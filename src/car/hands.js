@@ -1,6 +1,7 @@
 import { Color3, DynamicTexture, Matrix, Mesh, PBRMaterial, Quaternion, Texture, Vector3, VertexBuffer, VertexData } from "@babylonjs/core";
 import { lerp, smoothstep } from "../noise.js";
 import { SKIN_SIZE } from "../pictureSize.js";
+import { letGo } from "../memory.js";
 
 // The driver's hands on the steering wheel, seen from the driver's seat: each
 // hand grips the rim at ten to two and turns with it, and a bare forearm runs
@@ -952,6 +953,7 @@ export class Hands {
       const t = new DynamicTexture(name, { width: TEX, height: TEX }, this.scene, true, Texture.TRILINEAR_SAMPLINGMODE);
       t.getContext().putImageData(new ImageData(px, TEX, TEX), 0, 0);
       t.update(true);
+      letGo(t);
       t.gammaSpace = srgb;
       t.wrapU = t.wrapV = Texture.CLAMP_ADDRESSMODE;
       return t;

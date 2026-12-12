@@ -1,7 +1,7 @@
 // (First, so it hears about anything that goes wrong from the start.)
 import { report } from "./report.js";
-import { START_LEVEL } from "./pictureSize.js";
-import { releasePictures, releaseShapes, reloadIfLost, startedWell, startFailed, startsThatDied } from "./memory.js";
+import { LITE, START_LEVEL, TOUCH } from "./pictureSize.js";
+import { releasePictures, releaseShapes, reloadIfLost, startedWell, startFailed, lastStartFailed, forgetFailures } from "./memory.js";
 import { Engine, Scene, Color4, DefaultRenderingPipeline, ImageProcessingConfiguration, ColorCurves, KhronosTextureContainer2 } from "@babylonjs/core";
 import { PRESETS, LEVELS, loadSettings, saveSettings } from "./quality.js";
 import { setupSky, createShadows } from "./sky.js";
@@ -100,6 +100,10 @@ Object.assign(KhronosTextureContainer2.URLConfig, {
 const settings = loadSettings();
 let level = START_LEVEL;
 let preset = { ...PRESETS[level] };
+// (Smoothing edges four times over costs an iPad's big screen a lot of memory.)
+if (TOUCH) preset.msaa = Math.min(preset.msaa, 2);
+// The lightest of all, for when even Low didn't start (memory.js).
+if (LITE) Object.assign(preset, { scale: 0.85, trees: 600, rocks: 120, traffic: 12, parked: 8, motorway: 14, realKinds: 2, people: 14 });
 
 // ---------- Stop the iPad from zooming, scrolling or bouncing ----------
 document.addEventListener("gesturestart", (e) => e.preventDefault());
@@ -257,6 +261,7 @@ async function start() {
 
   setProgress(0.7, "Filling the roads…");
   releaseShapes(scene);
+  releasePictures(scene);
   const lod = await loadCarLod(scene);
   // The real cars are drawn in traffic (and as race rivals) from their light copy.
   const lodFile = (id) => (REAL.some((g) => g.model === id) ? `${id}_lod` : id);
@@ -1522,6 +1527,7 @@ async function start() {
   onSeg("seg-graphics", (v) => {
     if (v === settings.graphics) return;
     settings.graphics = v;
+    forgetFailures();
     saveSettings(settings);
     $("graphics-note").textContent = "Restarting…";
     setTimeout(() => location.reload(), 250);
@@ -2142,12 +2148,12 @@ async function start() {
     watchFrameRate(dt);
     scene.render();
   });
-  if (startsThatDied()) {
+  if (lastStartFailed()) {
     toast("Started with lighter graphics");
-    report.add("info", `The last ${startsThatDied()} start(s) didn't finish: lighter graphics`);
+    report.add("info", `The last start went wrong (${lastStartFailed() === "memory" ? "the graphics dropped out" : "it just stopped"}): lighter graphics`);
   }
   startedWell();
-  report.add("info", `Started · graphics ${settings.graphics === "auto" ? `Auto, ${level}` : level}`);
+  report.add("info", `Started · graphics ${settings.graphics === "auto" ? `Auto, ${level}` : level}${LITE ? ", lite" : ""}`);
 
   if (import.meta.env.DEV) {
     // Test hooks: run the game forward by hand (used when the tab is hidden).

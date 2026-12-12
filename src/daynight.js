@@ -1,4 +1,4 @@
-import { SKY_SIZE } from "./pictureSize.js";
+import { DARK_SKY_SIZE } from "./pictureSize.js";
 import { HDRCubeTexture, Vector3 } from "@babylonjs/core";
 import { clamp, lerp } from "./noise.js";
 import { LOOK } from "./look.js";
@@ -38,6 +38,8 @@ const SKY_SHOW = { day: 1, sunset: 0.4, night: 0.16 };
 // Moonlight comes from high in the south-west.
 const MOON = new Vector3(0.35, 0.78, -0.52).normalize();
 
+const SKY_AHEAD = 1; // hours early that a sky is fetched
+
 export class DayNight {
   constructor(scene, sky, pipeline, weather, hour = 10) {
     this.scene = scene;
@@ -49,29 +51,30 @@ export class DayNight {
     this.skies = { day: { tex: sky.env, box: sky.skybox, sun: sky.toSun.clone(), gain: 1 } };
     sky.skybox.alphaIndex = 0;
     this._dir = new Vector3();
-    this._loadMore();
+    this._asked = new Set(); // the skies being fetched
   }
 
-  // The sunset and night skies load in the background so the game starts sooner.
-  async _loadMore() {
-    for (const name of ["sunset", "night"]) {
-      try {
-        const sun = await (await fetch(`assets/sky/sun_${name}.json`)).json();
-        const tex = await new Promise((resolve, reject) => {
-          const t = new HDRCubeTexture(`assets/sky/sky_${name}_2k.hdr`, this.scene, SKY_SIZE, false, true, false, true, () => resolve(t), (m) => reject(new Error(m)));
-        });
-        const box = this.scene.createDefaultSkybox(tex, true, 1500, 0, false);
-        box.name = `sky_${name}`;
-        box.applyFog = false;
-        box.infiniteDistance = true;
-        box.isPickable = false;
-        box.setEnabled(false);
-        const dir = name === "night" ? MOON.clone() : new Vector3(...sun.direction).normalize();
-        box.material.environmentIntensity = SKY_SHOW[name];
-        this.skies[name] = { tex, box, sun: dir, gain: SKY_GAIN[name] };
-      } catch (err) {
-        console.warn("couldn't load sky", name, err);
-      }
+  // The sunset and night skies load when they're nearly due: each is a lot of
+  // graphics memory, and the game starts sooner without them.
+  async _fetchSky(name) {
+    if (this.skies[name] || this._asked.has(name)) return;
+    this._asked.add(name);
+    try {
+      const sun = await (await fetch(`assets/sky/sun_${name}.json`)).json();
+      const tex = await new Promise((resolve, reject) => {
+        const t = new HDRCubeTexture(`assets/sky/sky_${name}_2k.hdr`, this.scene, DARK_SKY_SIZE, false, true, false, true, () => resolve(t), (m) => reject(new Error(m)));
+      });
+      const box = this.scene.createDefaultSkybox(tex, true, 1500, 0, false);
+      box.name = `sky_${name}`;
+      box.applyFog = false;
+      box.infiniteDistance = true;
+      box.isPickable = false;
+      box.setEnabled(false);
+      const dir = name === "night" ? MOON.clone() : new Vector3(...sun.direction).normalize();
+      box.material.environmentIntensity = SKY_SHOW[name];
+      this.skies[name] = { tex, box, sun: dir, gain: SKY_GAIN[name] };
+    } catch (err) {
+      console.warn("couldn't load sky", name, err);
     }
   }
 
@@ -101,13 +104,22 @@ export class DayNight {
     const A = KEYS[i];
     const B = KEYS[Math.min(i + 1, KEYS.length - 1)];
     const t = B.h > A.h ? clamp((this.hour - A.h) / (B.h - A.h), 0, 1) : 0;
+    for (const ahead of [0, SKY_AHEAD]) {
+      const h = (this.hour + ahead) % 24;
+      const n = KEYS.findLastIndex((k) => k.h <= h);
+      this._fetchSky(KEYS[Math.max(0, n)].sky);
+      this._fetchSky(KEYS[Math.min(n + 1, KEYS.length - 1)].sky);
+    }
     const mix = (k) => lerp(A[k], B[k], t);
     const mix3 = (k) => [0, 1, 2].map((n) => lerp(A[k][n], B[k][n], t));
 
     // Sky: the earlier sky stays solid, the next one fades in over it.
-    const skyA = this.skies[A.sky] ?? this.skies.day;
+    // (One that's still on its way: the day's, dimmed to suit, for a moment.)
+    const day = this.skies.day;
+    const skyA = this.skies[A.sky] ?? { ...day, gain: SKY_GAIN[A.sky] };
+    day.box.material.environmentIntensity = this.skies[A.sky] ? 1 : SKY_SHOW[A.sky];
     const skyB = this.skies[B.sky] ?? skyA;
-    for (const s of Object.values(this.skies)) if (s !== skyA && s !== skyB) s.box.setEnabled(false);
+    for (const s of Object.values(this.skies)) if (s.box !== skyA.box && s.box !== skyB.box) s.box.setEnabled(false);
     skyA.box.setEnabled(true);
     skyA.box.visibility = 1;
     skyA.box.alphaIndex = 0;
