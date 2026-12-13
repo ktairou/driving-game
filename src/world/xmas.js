@@ -1,11 +1,13 @@
-import { Color3, Matrix, Mesh, MeshBuilder, PBRMaterial, Quaternion, Vector3, VertexBuffer } from "@babylonjs/core";
+import { Color3, Matrix, Mesh, MeshBuilder, PBRMaterial, Quaternion, Vector3 } from "@babylonjs/core";
 import { inTown } from "./road.js";
 import { halfWidthAt } from "./motorway.js";
 import { ROAD_HALF_WIDTH, SEA_LEVEL, TOWNS } from "./layout.js";
 import { ISLAND_R } from "./roundabouts.js";
+import { lookOf, makeLights } from "./xmasLights.js";
 
-// Christmas trees, hung with coloured lights and a star on top that shine
-// brighter after dark (not in the desert):
+// Christmas trees, hung with lights (each its own colours and pattern:
+// xmasLights.js) and a star on top that shine brighter after dark (not in the
+// desert):
 //  - along the main roads (each country's ring road and the main roads off
 //    it; not the motorways or the far country lanes), in different layouts
 //    by turns: a lone tree, a group of three, a pair either side of the road
@@ -73,9 +75,6 @@ export function planParkXmas(world, colliders, parks, parkTrees) {
   });
   return out;
 }
-// The lights' colours (the last, the star's).
-const PALETTE = ["#ff3324", "#ffc933", "#4080ff", "#4dff66", "#ff73e6", "#fff8e0", "#ffd84d"];
-
 function treeParts(scene) {
   // Foliage: four stacked cones, a little uneven, darker inside.
   const tiers = [
@@ -95,42 +94,24 @@ function treeParts(scene) {
   const trunk = MeshBuilder.CreateCylinder("xmasTrunk", { diameter: 0.34, height: 1.0, tessellation: 7 }, scene);
   trunk.position.y = 0.5;
   trunk.bakeCurrentTransformIntoVertices();
-  // Lights: little coloured beads in loose rings round each tier, and the star.
-  // (Each bead's own colour, PALETTE; the last is the star's.)
-  const COLS = PALETTE.slice(0, -1);
-  const paint = (m, k) => {
-    const hex = PALETTE[k];
-    const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-    const cnt = m.getTotalVertices();
-    const cols = new Float32Array(cnt * 4);
-    for (let i = 0; i < cnt; i++) cols.set([...rgb, 1], i * 4);
-    m.setVerticesData(VertexBuffer.ColorKind, cols);
-  };
+  // Lights: bulbs in loose rings round each tier, and the star on top
+  // (xmasLights.js).
   const beads = [];
-  let n = 0;
+  const top = tiers[3][1] + tiers[3][2] - 0.38;
   for (const [d, y, h] of tiers) {
-    const rings = 2;
-    for (let r = 0; r < rings; r++) {
-      const f = 0.25 + r * 0.4; // how far up the tier
+    for (const f of [0.1, 0.38, 0.66]) {
       const ry = y - 0.4 + h * f;
-      const rad = (d / 2) * (1 - f) + 0.06;
-      const count = Math.max(5, Math.round(rad * 7));
+      const rad = (d / 2) * (1 - f) + 0.07;
+      const count = Math.max(4, Math.round(rad * 8));
       for (let k = 0; k < count; k++) {
-        const a = (k / count) * Math.PI * 2 + r * 0.5 + y;
-        const b = MeshBuilder.CreatePolyhedron("xmasBead", { type: 1, size: 0.1 }, scene);
-        b.position.set(Math.cos(a) * rad, ry - 0.08 * Math.sin(a * 3), Math.sin(a) * rad);
-        b.bakeCurrentTransformIntoVertices();
-        paint(b, n++ % COLS.length);
-        beads.push(b);
+        const a = ((k / count + f * 0.7 + y * 0.31) % 1) * Math.PI * 2;
+        const at = ry - 0.08 * Math.sin(a * 3);
+        beads.push({ x: Math.cos(a) * rad, y: at, z: Math.sin(a) * rad, up: at / top, round: a / (Math.PI * 2) });
       }
     }
   }
-  const star = MeshBuilder.CreatePolyhedron("xmasStar", { type: 2, size: 0.28 }, scene);
-  star.position.y = tiers[3][1] + tiers[3][2] - 0.38;
-  star.bakeCurrentTransformIntoVertices();
-  paint(star, COLS.length);
-  const lights = Mesh.MergeMeshes([...beads, star], true, true);
-  lights.name = "xmasLights";
+  beads.push({ x: 0, y: top + 0.12, z: 0, up: 1, round: 0, star: true });
+  const lights = makeLights(scene, beads);
   return { foliage, trunk, lights };
 }
 
@@ -239,14 +220,8 @@ export function buildXmas(scene, world, colliders, parkSpots = []) {
   bark.albedoColor = new Color3(0.22, 0.13, 0.07);
   bark.metallic = 0;
   bark.roughness = 1;
-  // (Unlit: the beads' own colours, brighter at night.)
-  const glow = new PBRMaterial("xmasGlow", scene);
-  glow.unlit = true;
-  glow.albedoColor = new Color3(1, 1, 1);
-  glow.fogEnabled = false;
   parts.foliage.material = green;
   parts.trunk.material = bark;
-  parts.lights.material = glow;
 
   const meshes = [];
   const m = new Matrix();
@@ -256,18 +231,22 @@ export function buildXmas(scene, world, colliders, parkSpots = []) {
   for (const [id, list] of spots) {
     if (!list.length) continue;
     const buf = new Float32Array(list.length * 16);
+    const looks = new Float32Array(list.length * 4);
     list.forEach((t, k) => {
       Quaternion.RotationYawPitchRollToRef(t.yaw, 0, 0, q);
       sc.setAll(t.s * (TREE_H / 5.2));
       pos.set(t.x, t.y, t.z);
       Matrix.ComposeToRef(sc, q, pos, m);
       m.copyToArray(buf, k * 16);
+      t.look = lookOf(k, t.s);
+      looks.set(t.look, k * 4);
     });
-    for (const base of [parts.foliage, parts.trunk, parts.lights]) {
+    for (const base of [parts.foliage, parts.trunk, parts.lights.mesh]) {
       const mesh = base.clone(`${base.name}_${id}`);
       // (Its own copy: thin instances live with the geometry, which clones share.)
       mesh.makeGeometryUnique();
       mesh.thinInstanceSetBuffer("matrix", buf.slice(), 16, true);
+      if (base === parts.lights.mesh) mesh.thinInstanceSetBuffer("look", looks, 4, true);
       mesh.isPickable = false;
       mesh.alwaysSelectAsActiveMesh = false;
       mesh.thinInstanceRefreshBoundingInfo(false);
@@ -275,15 +254,11 @@ export function buildXmas(scene, world, colliders, parkSpots = []) {
       meshes.push(mesh);
     }
   }
-  for (const b of [parts.foliage, parts.trunk, parts.lights]) b.dispose();
+  for (const b of [parts.foliage, parts.trunk, parts.lights.mesh]) b.dispose();
 
-  // The lights twinkle a little, and shine out at dusk.
+  // The lights change as they go, and shine out at dusk.
   let dusk = 0;
-  scene.onBeforeRenderObservable.add(() => {
-    const t = performance.now() / 1000;
-    const k = (0.8 + 1.1 * dusk) * (0.92 + 0.08 * Math.sin(t * 3.1));
-    glow.albedoColor.set(k, k, k);
-  });
+  scene.onBeforeRenderObservable.add(() => parts.lights.update(dusk));
   return {
     meshes,
     count: [...spots.values()].reduce((s, l) => s + l.length, 0),
