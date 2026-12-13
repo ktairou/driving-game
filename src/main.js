@@ -58,6 +58,7 @@ import { Fuel, Refuel, pumpSpotAt, NEARLY_EMPTY } from "./fuel.js";
 import { ChaseCamera, EdgeBlur } from "./camera.js";
 import { Input } from "./input.js";
 import { Weather, WEATHERS } from "./weather.js";
+import { Rainbow } from "./world/rainbow.js";
 import { GameAudio } from "./audio.js";
 import { Traffic, TRAFFIC_MIX } from "./traffic.js";
 import { TrafficRotation } from "./trafficRotation.js";
@@ -421,6 +422,7 @@ async function start() {
   for (const m of asphalt) m._baseTint = m.albedoColor.clone();
   const weather = new Weather(scene, sky, world, preset, { asphalt, leaves: findMats(/^(leaves|groundCover|palmFronds)/) });
   weather.set(settings.weather);
+  const rainbow = new Rainbow(scene);
   const daynight = new DayNight(scene, sky, pipeline, weather, settings.hour);
   const nightLights = new NightLights(scene, { world, town, car, lod });
   for (const t of traffic.types) if (t.lights) nightLights.addTrafficLights(t.lights);
@@ -1884,6 +1886,7 @@ async function start() {
     people.update(dt, mode === "drive" ? vehicle : null);
     people.draw();
     weather.update(dt, chase.camera, vehicle);
+    rainbow.update(dt, weather, daynight.night, sky.light.direction);
     lights.update(dt);
     flags.update(dt);
     updateWind(dt);
@@ -2247,7 +2250,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

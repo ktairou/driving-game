@@ -171,6 +171,8 @@ export class Weather {
   }
 
   _autoPick(desert) {
+    // (After rain the sun mostly comes out: rainbow.js.)
+    if (this.target.rain && Math.random() < 0.65) return "sunny";
     const odds = desert ? DESERT_ODDS : AUTO_ODDS;
     const choices = Object.entries(odds).filter(([id]) => id !== this.target.id);
     let r = Math.random() * choices.reduce((n, [, w]) => n + w, 0);

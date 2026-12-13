@@ -69,6 +69,7 @@ export class DayNight {
       box.applyFog = false;
       box.infiniteDistance = true;
       box.isPickable = false;
+      box.material.disableDepthWrite = true; // (sky.js)
       box.setEnabled(false);
       const dir = name === "night" ? MOON.clone() : new Vector3(...sun.direction).normalize();
       box.material.environmentIntensity = SKY_SHOW[name];

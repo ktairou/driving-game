@@ -14,6 +14,9 @@ export async function setupSky(scene) {
   skybox.applyFog = false;
   skybox.infiniteDistance = true;
   skybox.isPickable = false;
+  // (Behind everything: it would cut holes in the cloud dome and the rainbow,
+  // which are further off than the middles of the sky box's sides.)
+  skybox.material.disableDepthWrite = true;
   // (The bright look: a bluer sky.)
   skybox.material.reflectionColor = new Color3(...LOOK.skyTint);
 
