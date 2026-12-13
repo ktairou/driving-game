@@ -18,6 +18,7 @@ import { planRoadworks } from "./world/roadworks.js";
 import { Roadworks } from "./world/cones.js";
 import { buildTown } from "./world/town.js";
 import { buildLandmarks } from "./world/landmarks.js";
+import { planWonders, buildWonders } from "./world/wonders.js";
 import { buildNature } from "./world/nature.js";
 import { buildXmas, planParkXmas } from "./world/xmas.js";
 import { buildCandyCanes } from "./world/candyCanes.js";
@@ -168,6 +169,7 @@ async function start() {
   // The airports are kept clear of everything planned after them.
   const airports = planAirports(world);
   const volcanoList = planVolcanoes(world);
+  planWonders(world);
   const colliders = new Colliders();
   // Fuel stations are planned before the ground is built, so it can be levelled under them.
   const stations = planStations(world);
@@ -196,6 +198,7 @@ async function start() {
   setProgress(0.36, "Building the towns…");
   const town = await buildTown(scene, world, colliders);
   const landmarks = buildLandmarks(scene, world, colliders);
+  landmarks.casters.push(...buildWonders(scene, world, colliders).casters);
   const stationParts = buildStations(scene, world, colliders, stations);
   const carParkParts = buildCarParks(scene, world, colliders, carParks);
   const trackParts = buildRunningTracks(scene, world, colliders, runningTracks);

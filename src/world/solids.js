@@ -73,6 +73,22 @@ export class Solids {
     }
   }
 
+  // A flat oval slab, its picture laid straight across it. `drop`: how far its edge goes down.
+  disc(name, x, y, z, rx, rz = rx, sides = 32, drop = 0) {
+    const g = this.part(name);
+    const t = this.tile;
+    const up = this.N(0, 1, 0);
+    const at = (a, h) => this.P(x + Math.cos(a) * rx, h, z + Math.sin(a) * rz);
+    const uv = (a) => [(Math.cos(a) * rx) / t, (Math.sin(a) * rz) / t];
+    const mid = g.addVertex(this.P(x, y, z), up, [0, 0]);
+    const rim = Array.from({ length: sides + 1 }, (_, i) => (i / sides) * Math.PI * 2);
+    const ids = rim.map((a) => g.addVertex(at(a, y), up, uv(a)));
+    for (let i = 0; i < sides; i++) {
+      g.addTriangle(mid, ids[i], ids[i + 1], up);
+      if (drop) this.quad(name, [x + Math.cos(rim[i]) * rx, y - drop, z + Math.sin(rim[i]) * rz], [x + Math.cos(rim[i + 1]) * rx, y - drop, z + Math.sin(rim[i + 1]) * rz], [x + Math.cos(rim[i + 1]) * rx, y, z + Math.sin(rim[i + 1]) * rz], [x + Math.cos(rim[i]) * rx, y, z + Math.sin(rim[i]) * rz], [Math.cos((rim[i] + rim[i + 1]) / 2), 0, Math.sin((rim[i] + rim[i + 1]) / 2)]);
+    }
+  }
+
   // An upright post with a flat top.
   post(name, x, z, y0, y1, r0, r1 = r0, sides = 8) {
     this.lathe(name, x, 0, z, r1 > 0.02 ? [[y0, r0], [y1, r1], [y1 + 0.001, 0]] : [[y0, r0], [y1, 0]], { sides, smooth: false });

@@ -57,6 +57,9 @@ export const ISLANDS = [
       // pairs of towers along it. x, z put the map label at its middle (the
       // game also moves them onto the road there).
       { type: "towerBridge", name: "Tower Bridge", road: "toFrance", pairs: 3, x: 1047, z: 0, base: 70, plateau: false, sea: true },
+      // Built in code (wonders.js): famous places from all over the world, two or three in each country.
+      { type: "wonder", kind: "tajMahal", name: "Taj Mahal", x: 800 / WORLD_SCALE, z: 305 / WORLD_SCALE, base: 84, clear: 94 },
+      { type: "wonder", kind: "colosseum", name: "Colosseum", x: 100 / WORLD_SCALE, z: -795 / WORLD_SCALE, base: 84 },
     ],
   },
   {
@@ -86,6 +89,8 @@ export const ISLANDS = [
       { type: "model", model: "arc", name: "Arc de Triomphe", x: 2150, z: 130, base: 34, size: 40 },
       { type: "model", model: "notredame", name: "Notre-Dame", x: 1780, z: -60, base: 60, size: 55, fit: "length" },
       { type: "model", model: "montstmichel", name: "Mont-Saint-Michel", x: 1600, z: 632, base: 120, size: 190, fit: "length", plateau: false, sea: true },
+      { type: "wonder", kind: "leaningTower", name: "Leaning Tower of Pisa", x: 2657 / WORLD_SCALE, z: -725 / WORLD_SCALE, base: 56 },
+      { type: "wonder", kind: "operaHouse", name: "Sydney Opera House", x: 3365 / WORLD_SCALE, z: 610 / WORLD_SCALE, base: 96, turn: 2.35 },
     ],
   },
   {
@@ -114,6 +119,8 @@ export const ISLANDS = [
       { type: "pyramid", x: -95, z: -1950 - 115, base: 110, height: 72 },
       { type: "pyramid", x: -185, z: -1950 - 205, base: 60, height: 40 },
       { type: "model", model: "abusimbel", name: "Abu Simbel", x: 250, z: -1700, base: 50, size: 45, fit: "width" },
+      { type: "wonder", kind: "skyTower", name: "Burj Khalifa", x: 645 / WORLD_SCALE, z: -3262 / WORLD_SCALE, base: 88 },
+      { type: "wonder", kind: "stBasils", name: "St Basil's Cathedral", x: 575 / WORLD_SCALE, z: -2155 / WORLD_SCALE, base: 62 },
     ],
   },
   {
@@ -143,6 +150,9 @@ export const ISLANDS = [
       { type: "model", model: "rushmore", name: "Mount Rushmore", x: -2250, z: 100, base: 80, size: 150, fit: "width", hill: { h: 45, r: 150, dz: -100 } },
       // High on the north face of a hill south of Springfield (the hill is raised for it).
       { type: "hollywood", name: "Hollywood sign", x: -2850 / 1.4, z: -300 / 1.4, base: 110, plateau: false, hill: { h: 55, r: 170, dz: 45 } },
+      { type: "wonder", kind: "redeemer", name: "Christ the Redeemer", x: -3330 / WORLD_SCALE, z: 500 / WORLD_SCALE, base: 40, plateau: false, hill: { h: 46, r: 135 } },
+      { type: "wonder", kind: "steppedPyramid", name: "Chichen Itza", x: -2440 / WORLD_SCALE, z: -165 / WORLD_SCALE, base: 66 },
+      { type: "wonder", kind: "stoneHeads", name: "Easter Island heads", x: -2205 / WORLD_SCALE, z: 605 / WORLD_SCALE, base: 44 },
     ],
   },
 ];
