@@ -187,11 +187,7 @@ export class Navigator {
         p.moved = true;
       }
     }
-    for (const p of points) {
-      delete p.road;
-      delete p.i;
-      delete p.moved;
-    }
+    for (const p of points) delete p.moved;
   }
 
   // Road points between `min` and `max` metres' drive from (x, z), not on

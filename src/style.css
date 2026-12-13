@@ -1350,3 +1350,15 @@ button {
     top: calc(128px + var(--safe-t));
   }
 }
+
+/* (Eight buttons along the top: a little smaller on an iPad, to clear the
+   indicators.) */
+@media (max-width: 1260px) {
+  .top-buttons {
+    gap: 7px;
+  }
+  .top-buttons .round {
+    width: 46px;
+    height: 46px;
+  }
+}

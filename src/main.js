@@ -72,6 +72,7 @@ import { DragRace } from "./race.js";
 import { setDragStrips, setSpeedTraps, setStreetRaces } from "./map.js";
 import { planStreetRaces, buildStreetRaces } from "./world/streetRaces.js";
 import { StreetRace } from "./streetRace.js";
+import { Lessons } from "./lessons.js";
 import { planSpeedTraps, planTownCameras, buildSpeedTraps, cameraEye } from "./world/speedtraps.js";
 import { SpeedTraps } from "./traps.js";
 import { PhotoMode } from "./photo.js";
@@ -519,7 +520,7 @@ async function start() {
       const t = traffic.type(id);
       if (t && !traffic.cars.some((c) => c.type === t)) dropKind(t);
     },
-    busy: () => race.state !== "idle" || street.state !== "idle" || rescue.state !== "idle",
+    busy: () => lessons.active || race.state !== "idle" || street.state !== "idle" || rescue.state !== "idle",
   });
 
   // ---------- Drag races ----------
@@ -549,7 +550,7 @@ async function start() {
         chase._first = true;
       },
       toast,
-      ready: () => mode === "drive" && !autodriver.active && !street.active,
+      ready: () => mode === "drive" && !autodriver.active && !street.active && !lessons.active,
       onStart: () => {
         autodriver.stop();
         $("auto-chip").hidden = true;
@@ -614,7 +615,7 @@ async function start() {
         chase._first = true;
       },
       toast,
-      ready: () => mode === "drive" && !autodriver.active && !race.active,
+      ready: () => mode === "drive" && !autodriver.active && !race.active && !lessons.active,
       onStart: () => {
         autodriver.stop();
         $("auto-chip").hidden = true;
@@ -631,11 +632,48 @@ async function start() {
       show: finishShow,
     },
   });
+  // ---------- Driving school ----------
+  const lessons = new Lessons({
+    scene,
+    world,
+    navigator,
+    vehicle,
+    traffic,
+    lights,
+    indicators,
+    input: () => input,
+    fuel,
+    carParks,
+    settings,
+    save: saveSettings,
+    hooks: {
+      place: (x, z, heading) => {
+        vehicle.place(x, z, heading);
+        chase._first = true;
+      },
+      toast,
+      ready: () => mode === "drive" && !fuel.empty && !swapping,
+      onStart: () => {
+        endRaces();
+        autodriver.stop();
+        $("auto-chip").hidden = true;
+        damage.repair();
+      },
+      guide: (route, name) => {
+        if (route) {
+          const end = route.points[route.points.length - 1];
+          guide = { route, name, progress: 0, x: end.x, z: end.z, race: true };
+        } else if (guide?.race) guide = null;
+      },
+      car: () => car,
+    },
+  });
   // Opening the map or garage, getting out, being put back on the road...
   // ends whichever race is on.
   const endRaces = () => {
     race.end();
     street.end();
+    lessons.end();
   };
 
   // ---------- Who is where ----------
@@ -1465,6 +1503,10 @@ async function start() {
   $("btn-garage-close").addEventListener("click", () => (garagePanel.hidden = true));
   // At home, stopped on the drive: the garage opens from there too.
   $("btn-home").addEventListener("click", () => $("btn-garage").click());
+  $("btn-lessons").addEventListener("click", () => {
+    endRaces();
+    lessons.open();
+  });
 
   // ---------- Settings panel ----------
   const panel = $("settings");
@@ -1556,7 +1598,7 @@ async function start() {
 
   // ---------- Auto graphics: step down if the frame rate is low ----------
   const monitor = { warm: 6, time: 0, frames: 0, slow: 0 };
-  const anyPanelOpen = () => !panel.hidden || !mapPanel.hidden || !garagePanel.hidden || !flyPanel.hidden || photo.active || album.open;
+  const anyPanelOpen = () => !panel.hidden || !mapPanel.hidden || !garagePanel.hidden || !flyPanel.hidden || !lessons.menu.hidden || !lessons.result.hidden || photo.active || album.open;
   const stepDown = () => {
     const i = LEVELS.indexOf(level);
     if (i > 0) {
@@ -1789,6 +1831,7 @@ async function start() {
     const me = playerPos();
     race.update(dt);
     street.update(dt);
+    lessons.update(dt);
     // (After the races, which move their cars, and before the traffic draws them.)
     finishShow.update(realDt);
     speedTraps.update(dt);
@@ -1836,7 +1879,10 @@ async function start() {
     lights.update(dt);
     flags.update(dt);
     updateWind(dt);
-    if (mode === "drive" && lights.ranRed(vehicle.x, vehicle.z, vehicle.vx, vehicle.vz)) toast("You went through a red light!");
+    if (mode === "drive" && lights.ranRed(vehicle.x, vehicle.z, vehicle.vx, vehicle.vz)) {
+      if (lessons.active) lessons.ranRed();
+      else toast("You went through a red light!");
+    }
     daynight.update(dt);
     // (From the sky you see much further.)
     if (mode === "fly") scene.fogDensity *= 0.5;
@@ -2117,7 +2163,7 @@ async function start() {
     }
     if (mode === "fuel") $("fuel-text").textContent = refuel.status;
     const fuelBtn = $("btn-fuel");
-    fuelBtn.hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && pumpSpotAt(stations, vehicle));
+    fuelBtn.hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && !lessons.active && pumpSpotAt(stations, vehicle));
     if (!fuelBtn.hidden) fuelBtn.textContent = fuel.electric ? "Charge" : "Fill up";
     // Out of fuel: the Call for help card (not at a pump, where Fill up shows instead).
     rescue.hud(fuel.empty && mode !== "fuel" && fuelBtn.hidden);
@@ -2130,9 +2176,9 @@ async function start() {
     if (houseBtn.textContent !== houseLabel) houseBtn.textContent = houseLabel;
     houseHud();
     // At home on the drive, stopped: Open garage.
-    $("btn-home").hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && atHome(home, vehicle.x, vehicle.z));
+    $("btn-home").hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && !lessons.active && atHome(home, vehicle.x, vehicle.z));
     // Stopped at an airport: Fly somewhere.
-    $("btn-fly").hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && !fading && flights.at(vehicle.x, vehicle.z));
+    $("btn-fly").hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && !lessons.active && !fading && flights.at(vehicle.x, vehicle.z));
     // The London Eye: Ride (on foot by its platform) / Get off (aboard).
     const rideBtn = $("btn-ride");
     const canRide = mode === "foot" && (!!londonEye.ride || londonEye.canBoard(people.player.x, people.player.z));
@@ -2179,7 +2225,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 
