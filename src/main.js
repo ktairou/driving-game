@@ -85,6 +85,7 @@ import { Rescue } from "./rescue.js";
 import { SpeedPhotos } from "./speedPhotos.js";
 import { PhotoAlbum } from "./album.js";
 import { FinishShow } from "./finishShow.js";
+import { PictureCheck } from "./pictureCheck.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -1629,6 +1630,7 @@ async function start() {
       // Not saved: next launch checks again (e.g. once Low Power Mode is off).
       toast(`Graphics set to ${levelName(level)} so it runs smoothly`);
       report.add("info", `Auto graphics stepped down to ${levelName(level)}`);
+      picture.watch();
     } else if (preset.scale > 0.75) {
       preset.scale = Math.max(0.75, preset.scale - 0.15);
       applyScale();
@@ -2138,6 +2140,26 @@ async function start() {
     edgeBlur?.update(mode === "drive" && !finishShow.filming ? vehicle.speed : 0);
   };
 
+  const picture = new PictureCheck({
+    engine,
+    scene,
+    camera: chase.camera,
+    rebuild: () => {
+      engine.wipeCaches(true);
+      engine.resize(true);
+      // (Off first: it has to come last.)
+      edgeBlur?.dispose();
+      edgeBlur = null;
+      preset.msaa = 1; // (the edge smoothing takes the most memory)
+      pipeline.samples = 1;
+      pipeline._buildPipeline();
+    },
+    resetCamera: () => {
+      chase.camera.position.set(vehicle.x, vehicle.y + 3, vehicle.z - 6);
+      chase._first = true;
+    },
+  });
+
   let fpsTimer = 0;
   let shownSpeed = -1;
   let shownLimit = -1;
@@ -2229,6 +2251,7 @@ async function start() {
     }
     watchFrameRate(dt);
     scene.render();
+    picture.afterFrame(dt);
   });
   if (lastStartFailed()) {
     toast("Started with lighter graphics");
@@ -2253,7 +2276,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, picture, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

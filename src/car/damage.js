@@ -1,6 +1,7 @@
 import { Vector3, Matrix, ParticleSystem, DynamicTexture, Color4 } from "@babylonjs/core";
 import { clamp, lerp } from "../noise.js";
 import { report } from "../report.js";
+import { Dents, MAX_DENTS, MAX_DENT } from "./dents.js";
 
 // Crash damage you can see: panels dent where you hit, sparks fly when metal
 // hits or scrapes, and after a big enough knock the engine starts to smoke.
@@ -8,17 +9,10 @@ import { report } from "../report.js";
 
 // Outside parts of your car that can be bent.
 const DENTABLE = /^car_(Paint|Panel|material2|Headlight|Brakelight|Signallight|Mirror|Glass|Mechanical|License|Trims)/;
-// No panel folds in further than this, however many hits. (It was 0.17 m: deep
-// enough to push the outside of the car in behind its insides and the parts
-// under the paint, so bits of the car looked to vanish after a few bumps.)
-const MAX_DENT = 0.07;
 const DENT_FROM = 4; // m/s (about 15 km/h) into something before it dents at all
 const NORMAL_TILT = 1.6; // exaggerates how much a dent catches the light
-
-const hash = (x) => {
-  const s = Math.sin(x) * 43758.5453;
-  return s - Math.floor(s);
-};
+const AT = new Vector3();
+const WAY = new Vector3();
 
 function dotTexture(scene, name, stops) {
   const size = 64;
@@ -90,18 +84,23 @@ export class CarDamage {
     this.car = car;
     this.damage = 0;
     if (this.smoke) this.smoke.emitRate = 0;
-    // Keep each bendable part's original shape so it can be repaired.
+    // Dents are kept in car-body space, and handed to the paint in each
+    // part's own space (dents.js).
     const toBody = Matrix.Invert(car.body.computeWorldMatrix(true));
+    this.dents = [];
+    this.shapes = new Map();
+    const paints = new Set();
     this.parts = car.meshes
       .filter((m) => DENTABLE.test(m.name))
       .map((mesh) => {
-        const pos = Float32Array.from(mesh.getVerticesData("position"));
-        const nrm = Float32Array.from(mesh.getVerticesData("normal"));
-        // Car-body space -> this part's own space.
         const toLocal = Matrix.Invert(mesh.computeWorldMatrix(true).multiply(toBody));
         const bb = mesh.getBoundingInfo().boundingBox;
-        return { mesh, pos, nrm, orig: pos.slice(), origNrm: nrm.slice(), moved: new Float32Array(pos.length / 3), toLocal, min: bb.minimum.clone(), max: bb.maximum.clone(), editable: false, bent: false };
+        const part = { mesh, toLocal, min: bb.minimum.clone(), max: bb.maximum.clone(), at: new Float32Array(MAX_DENTS * 4), push: new Float32Array(MAX_DENTS * 4), bent: false };
+        this.shapes.set(mesh.geometry, part);
+        for (const m of mesh.material?.subMaterials ?? [mesh.material]) if (m) paints.add(m);
+        return part;
       });
+    for (const m of paints) if (!m.pluginManager?.getPlugin("Dents")) new Dents(m, this.shapes);
   }
 
   // Called by the car for each real knock. `hit` is in world space plus the
@@ -132,96 +131,54 @@ export class CarDamage {
   }
 
   // Pushes the panels in around (px, py, pz), along (dx, 0, dz), in car-body space.
+  // Returns the names of the parts it reaches.
   _dent(px, py, pz, dx, dz, speed) {
     const depth = clamp((speed - DENT_FROM) * 0.004, 0, 0.045);
     const R = clamp(0.35 + speed * 0.025, 0.35, 0.85);
-    const R2 = R * R;
-    const p = new Vector3();
-    const d = new Vector3();
-    const dented = [];
-    for (const part of this.parts) {
-      Vector3.TransformCoordinatesFromFloatsToRef(px, py, pz, part.toLocal, p);
-      Vector3.TransformNormalFromFloatsToRef(dx, 0, dz, part.toLocal, d);
-      d.normalize();
-      if (p.x < part.min.x - R || p.x > part.max.x + R || p.y < part.min.y - R || p.y > part.max.y + R || p.z < part.min.z - R || p.z > part.max.z + R) continue;
-      const { pos, nrm, orig, moved } = part;
-      let changed = false;
-      for (let i = 0, v = 0; i < pos.length; i += 3, v++) {
-        const ox = pos[i] - p.x;
-        const oy = (pos[i + 1] - p.y) * 1.2;
-        const oz = pos[i + 2] - p.z;
-        const d2 = ox * ox + oy * oy + oz * oz;
-        if (d2 >= R2) continue;
-        const t = 1 - d2 / R2;
-        // Metal crumples unevenly, so vary the depth a little from place to place.
-        // (Only a little: neighbouring points pushed very differently fold
-        // the panel over itself, showing holes.)
-        const crumple = 0.85 + 0.15 * hash(orig[i] * 7.1 + orig[i + 1] * 5.7 + orig[i + 2] * 13.3);
-        const push = Math.min(depth * t * t * crumple, MAX_DENT - moved[v]);
-        if (push <= 0) continue;
-        moved[v] += push;
-        pos[i] += d.x * push;
-        pos[i + 1] += d.y * push;
-        pos[i + 2] += d.z * push;
-        // Tilt the surface toward the middle of the dent so it catches the light.
-        const nx = nrm[i];
-        const ny = nrm[i + 1];
-        const nz = nrm[i + 2];
-        const along = ox * nx + oy * ny + oz * nz;
-        let ux = ox - along * nx;
-        let uy = oy - along * ny;
-        let uz = oz - along * nz;
-        const ul = Math.hypot(ux, uy, uz);
-        if (ul > 1e-4) {
-          const slope = ((4 * depth * ul) / R2) * t * crumple * NORMAL_TILT;
-          ux = nx - (ux / ul) * slope;
-          uy = ny - (uy / ul) * slope;
-          uz = nz - (uz / ul) * slope;
-          const l = Math.hypot(ux, uy, uz) || 1;
-          nrm[i] = ux / l;
-          nrm[i + 1] = uy / l;
-          nrm[i + 2] = uz / l;
-        }
-        changed = true;
-      }
-      if (!changed) continue;
-      // (A bent shape that's come out broken goes back to how it was.)
-      if (!part.pos.every(Number.isFinite) || !part.nrm.every(Number.isFinite)) {
-        report.add("error", `${part.mesh.name} bent out of shape (bad numbers): put back`);
-        part.pos.set(part.orig);
-        part.nrm.set(part.origNrm);
-        part.moved.fill(0);
-      }
-      this._upload(part);
-      dented.push(part.mesh.name.replace(/^car_/, ""));
+    const l = Math.hypot(dx, dz) || 1;
+    const d = { x: px, y: py, z: pz, dx: dx / l, dz: dz / l, R, depth };
+    // Much the same place again: that dent gets deeper. Otherwise a new one,
+    // in place of the shallowest if the car is covered in them.
+    const same = this.dents.find((o) => Math.hypot(o.x - d.x, o.z - d.z) < 0.35 * Math.max(o.R, R) && o.dx * d.dx + o.dz * d.dz > 0.8);
+    if (same) {
+      same.depth = Math.min(MAX_DENT, same.depth + depth);
+      same.R = Math.max(same.R, R);
+    } else {
+      if (this.dents.length >= MAX_DENTS) this.dents.splice(this.dents.indexOf(this.dents.reduce((a, b) => (b.depth < a.depth ? b : a))), 1);
+      this.dents.push(d);
     }
-    return dented;
+    for (const part of this.parts) this._show(part);
+    return this.parts.filter((part) => this._reaches(part, same ?? d)).map((part) => part.mesh.name.replace(/^car_/, ""));
   }
 
-  _upload(part) {
-    const { mesh } = part;
-    if (!part.editable) {
-      // First dent: make the shape editable (recreates the buffers once).
-      mesh.setVerticesData("position", part.pos, true);
-      mesh.setVerticesData("normal", part.nrm, true);
-      part.editable = true;
-    } else {
-      mesh.updateVerticesData("position", part.pos);
-      mesh.updateVerticesData("normal", part.nrm);
+  _reaches(part, d) {
+    const { min, max } = part;
+    const p = Vector3.TransformCoordinatesFromFloatsToRef(d.x, d.y, d.z, part.toLocal, AT);
+    return p.x > min.x - d.R && p.x < max.x + d.R && p.y > min.y - d.R && p.y < max.y + d.R && p.z > min.z - d.R && p.z < max.z + d.R;
+  }
+
+  // The dents that reach this part, in its own space.
+  _show(part) {
+    const { at, push, toLocal } = part;
+    at.fill(0);
+    push.fill(0);
+    let n = 0;
+    for (const d of this.dents) {
+      if (!this._reaches(part, d)) continue;
+      const p = Vector3.TransformCoordinatesFromFloatsToRef(d.x, d.y, d.z, toLocal, AT);
+      const v = Vector3.TransformNormalFromFloatsToRef(d.dx, 0, d.dz, toLocal, WAY);
+      v.normalize();
+      at.set([p.x, p.y, p.z, d.R], n * 4);
+      push.set([v.x * d.depth, v.y * d.depth, v.z * d.depth, ((4 * d.depth) / (d.R * d.R)) * NORMAL_TILT], n * 4);
+      n++;
     }
-    part.bent = true;
+    part.bent = n > 0;
   }
 
   // Good as new.
   repair() {
-    for (const part of this.parts) {
-      if (!part.bent) continue;
-      part.pos.set(part.orig);
-      part.nrm.set(part.origNrm);
-      part.moved.fill(0);
-      this._upload(part);
-      part.bent = false;
-    }
+    this.dents.length = 0;
+    for (const part of this.parts) this._show(part);
     this.damage = 0;
     this.smoke.emitRate = 0;
   }
