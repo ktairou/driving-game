@@ -1,3 +1,4 @@
+import { TrafficWheels, anyRim, rimFor } from "./car/rims.js";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core";
 import { clamp, lerp, mulberry32 } from "./noise.js";
 import { inTown } from "./world/road.js";
@@ -111,6 +112,7 @@ export class Traffic {
     this._q = new Quaternion();
     this._pos = new Vector3();
     this.types = [];
+    this.rims = new TrafficWheels(scene, this.maxInstances);
     this.hold = null; // { x, z, r }: moving cars wait outside this circle (a street race's start grid)
     for (const t of types) this.addType(t);
 
@@ -720,6 +722,7 @@ export class Traffic {
     const q = this._q;
     const pos = this._pos;
     for (const t of this.types) t.count = 0;
+    this.rims.begin();
     for (const car of this.cars) {
       const t = car.type;
       if (t.count >= this.maxInstances) continue;
@@ -733,6 +736,7 @@ export class Traffic {
         continue;
       }
       m.copyToArray(t.matrices, t.count * 16);
+      if (t.wheels) this._wheels(car, t, m, dt);
       if (t.colours) {
         const o = t.count * 4;
         const c = t.coloured || car.racing ? car.colour : UNPAINTED;
@@ -752,6 +756,28 @@ export class Traffic {
       t.mesh.thinInstanceBufferUpdated("matrix");
       if (t.colours) t.mesh.thinInstanceBufferUpdated("color");
     }
+    this.rims.end();
+  }
+
+  // Its wheels: a design of its own, turning at its speed and steering the
+  // way it's going round. (One you left somewhere keeps yours.)
+  _wheels(car, t, m, dt) {
+    if (car.rimOf !== t) {
+      car.rimOf = t;
+      car.rim = car.abandoned || car.gold ? rimFor(t.id) : anyRim(t.id, Math.random);
+      car.roll = 0;
+      car.steer = 0;
+      car.lastYaw = car.yaw;
+    }
+    const v = car.speed || 0;
+    if (dt > 0 && v > 0.1) {
+      car.roll = (car.roll + (v * dt) / t.wheels[0].r) % (Math.PI * 2);
+      const turned = Math.atan2(Math.sin(car.yaw - car.lastYaw), Math.cos(car.yaw - car.lastYaw));
+      const want = clamp(Math.atan((2.6 * turned) / (v * dt)), -0.6, 0.6);
+      car.steer += (want - car.steer) * Math.min(1, dt * 8);
+    }
+    car.lastYaw = car.yaw;
+    this.rims.add(car.rim, m, t.wheels, car.roll, car.steer);
   }
 
   // Whether a road's end (its last sample if `atEnd`, else its first) joins another road.

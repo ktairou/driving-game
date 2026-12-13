@@ -3,6 +3,7 @@ import { BRIGHT } from "../look.js";
 import "@babylonjs/loaders/glTF";
 import { measureCockpit, samplePaint } from "./cabin.js";
 import { findTailLamps } from "./carFx.js";
+import { hasRims, makeWheel, rimFor, wheelMaterial } from "./rims.js";
 
 export const WHEEL_RADIUS = 0.38;
 const WHEELS = [
@@ -130,6 +131,21 @@ function fixMaterials(scene, materials, plate = true) {
   }
 }
 
+// The concept car's file has other paints and trims to choose from, which
+// nothing here wears: they go, or some would be left behind at every swap.
+function dropSpares(scene) {
+  const worn = new Set();
+  for (const m of scene.meshes) {
+    if (m.material) worn.add(m.material);
+    for (const s of m.material?.subMaterials ?? []) worn.add(s);
+  }
+  for (const m of [...scene.materials]) {
+    if (!/^(Paint [12]|Interior 3) (Pearl|Graphite|Carmine)$/.test(m.name) || worn.has(m)) continue;
+    for (const t of m.getActiveTextures()) t.dispose();
+    m.dispose();
+  }
+}
+
 // Light version for traffic and parked cars: everything merged into one
 // mesh (one piece per material), ready to be drawn many times at once.
 export async function loadCarLod(scene) {
@@ -141,7 +157,8 @@ export async function loadCarLod(scene) {
   fixMaterials(scene, materials, false);
   // Paint is white here; each car's colour comes from its own instance colour.
   for (const m of materials) if (/^Paint 1/.test(m.name)) m.albedoColor = new Color3(1, 1, 1);
-  const wheelParts = [];
+  // (Its wheels are drawn separately: rims.js.)
+  const wheels = [];
   const handled = new Set();
   for (const w of WHEELS) {
     const node = result.transformNodes.find((n) => n.name === w.name);
@@ -151,18 +168,19 @@ export async function loadCarLod(scene) {
     parts.forEach((m) => handled.add(m));
     const merged = mergeParts(parts, true);
     merged.bakeTransformIntoVertices(axleFix(node, pos));
-    wheelParts.push(merged);
+    wheels.push(wheelSpot([merged]));
+    merged.dispose();
   }
   const bodyParts = result.meshes.filter((m) => m.getTotalVertices() > 0 && !handled.has(m));
   // Its tail lamps, for the brake lights on the traffic version (the lamp
   // material is shared by every car drawn, so it can't light up for just one).
   const tailLamps = await findTailLamps(bodyParts, { test: /^Brakelight$/, red: false });
-  const mesh = mergeParts([...bodyParts, ...wheelParts], true);
+  const mesh = mergeParts(bodyParts, true);
   mesh.name = "carLod";
   gltfRoot.dispose();
-  wheelParts.forEach((m) => m.dispose());
   mesh.isPickable = false;
-  mesh.metadata = { tailLamps };
+  mesh.metadata = { tailLamps, wheels };
+  dropSpares(scene);
   return mesh;
 }
 
@@ -286,6 +304,8 @@ export async function loadCar(scene, onProgress) {
     m.receiveShadows = true;
   }
 
+  dropSpares(scene);
+
   // Wheelbase and track from the model itself.
   const fl = wheels[0].rest;
   const rl = wheels[2].rest;
@@ -381,6 +401,62 @@ function overBonnet(meshes, geometry, height) {
   return new Vector3(0, top + 0.4, z);
 }
 
+// Where a wheel is and how big, for the traffic's (rims.js TrafficWheels).
+function wheelSpot(parts) {
+  const { min, max } = boundsOf(parts);
+  return { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2, r: (max.y - min.y) / 2, w: (max.x - min.x) / 2, front: min.z + max.z > 0 };
+}
+
+// Meshes named wheel_N, by wheel. (The big dark car's hubs are wheels of
+// their own in its model: they go with the tyre they're in.)
+function wheelGroups(parts) {
+  const groups = new Map();
+  for (const m of parts) {
+    const k = /^wheel_(\d+)/.exec(m.name)?.[1];
+    if (k === undefined) continue;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(m);
+  }
+  return groups;
+}
+
+// The plain cars' own wheels come off, and one of ours goes on in place of
+// each (rims.js). Gives back the car's parts as they are now.
+function fitRims(scene, id, parts) {
+  const { spots, rest } = takeWheelsOff(parts);
+  const material = wheelMaterial(scene);
+  const made = spots.map((s, i) => {
+    const mesh = makeWheel(scene, rimFor(id), { radius: s.r, half: s.w, left: s.x < 0, material });
+    mesh.name = `wheel_${i}`;
+    mesh.position.set(s.x, s.y, s.z);
+    return mesh;
+  });
+  return [...rest, ...made];
+}
+
+// { spots (where the wheels were), rest (the parts left) }.
+function takeWheelsOff(parts) {
+  const spots = [];
+  const old = [];
+  for (const list of wheelGroups(parts).values()) {
+    const s = wheelSpot(list);
+    old.push(...list);
+    const same = spots.findIndex((o) => Math.hypot(o.x - s.x, o.z - s.z) < 0.4);
+    if (same < 0) spots.push(s);
+    else if (s.r > spots[same].r) spots[same] = s;
+  }
+  const rest = parts.filter((m) => !old.includes(m));
+  for (const m of old) {
+    const own = m.material;
+    m.dispose(true);
+    if (!own || rest.some((p) => p.material === own)) continue;
+    // (Some have the body's own picture on them: that stays.)
+    for (const t of own.getActiveTextures()) if (!rest.some((p) => p.material?.hasTexture(t))) t.dispose();
+    own.dispose();
+  }
+  return { spots, rest };
+}
+
 const boundsOf = (meshes) => {
   const min = new Vector3(Infinity, Infinity, Infinity);
   const max = new Vector3(-Infinity, -Infinity, -Infinity);
@@ -406,23 +482,17 @@ export async function loadVehicle(scene, id, onProgress) {
   const body = new TransformNode("carBody", scene);
   body.parent = root;
   gltfRoot.parent = body;
-  const parts = result.meshes.filter((m) => m.getTotalVertices() > 0);
+  let parts = result.meshes.filter((m) => m.getTotalVertices() > 0);
   const known = knownLamps(result);
+  if (hasRims(id)) parts = fitRims(scene, id, parts);
   const materials = new Set(parts.map((m) => m.material).filter(Boolean));
   const head = prepareVehicleMaterials(materials);
   // Lighter windows on the one you drive, so the view from the driver's seat isn't dark.
   for (const m of materials) if (/glass/i.test(m.name)) m.alpha = Math.min(m.alpha, 0.45);
 
   // Wheels: one steer node at each wheel's middle, a spin node under it.
-  const groups = new Map();
-  for (const m of parts) {
-    const k = /^wheel_(\d+)/.exec(m.name)?.[1];
-    if (k === undefined) continue;
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(m);
-  }
   const wheels = [];
-  for (const [k, list] of groups) {
+  for (const [k, list] of wheelGroups(parts)) {
     const { min, max } = boundsOf(list);
     const c = min.add(max).scale(0.5);
     const steer = new TransformNode("wheelSteer", scene);
@@ -554,14 +624,22 @@ function knownLamps(result) {
 export async function loadVehicleLod(scene, id, file = id) {
   const result = await ImportMeshAsync(`assets/vehicles/${file}.glb${STAMP}`, scene, vehicleOptions);
   const gltfRoot = result.meshes[0];
-  const parts = result.meshes.filter((m) => m.getTotalVertices() > 0);
+  let parts = result.meshes.filter((m) => m.getTotalVertices() > 0);
+  // (The plain cars' wheels are drawn separately: rims.js.)
+  let wheels = null;
+  const whole = boundsOf(parts);
+  if (hasRims(id)) {
+    const off = takeWheelsOff(parts);
+    wheels = off.spots;
+    parts = off.rest;
+  }
   const materials = new Set(parts.map((m) => m.material).filter(Boolean));
   const lights = prepareVehicleMaterials(materials);
-  const { min, max } = boundsOf(parts);
+  const { min, max } = whole;
   const tailLamps = knownLamps(result) ?? (await findTailLamps(parts));
   const mesh = mergeParts(parts, true);
   mesh.name = `traffic_${id}`;
   gltfRoot.dispose();
   mesh.isPickable = false;
-  return { mesh, lights, length: max.z - min.z, halfWidth: (max.x - min.x) / 2, height: max.y, centreZ: (min.z + max.z) / 2, tailLamps };
+  return { mesh, lights, length: max.z - min.z, halfWidth: (max.x - min.x) / 2, height: max.y, centreZ: (min.z + max.z) / 2, tailLamps, wheels };
 }

@@ -297,7 +297,7 @@ async function start() {
     }),
   );
   const lights = new TrafficLights(scene, world, colliders);
-  const traffic = new Traffic(scene, world, [{ id: "gt", mesh: lod, length: 4.6, halfWidth: 1.0, weight: 1, parked: true, coloured: true, tailLamps: lod.metadata?.tailLamps }, ...kinds.filter(Boolean)], preset);
+  const traffic = new Traffic(scene, world, [{ id: "gt", mesh: lod, length: 4.6, halfWidth: 1.0, weight: 1, parked: true, coloured: true, tailLamps: lod.metadata?.tailLamps, wheels: lod.metadata?.wheels }, ...kinds.filter(Boolean)], preset);
   // What each kind of traffic sounds like (audio.js): a real car's own
   // engine, else a plain one (the city bus is electric).
   const soundOfKind = new Map(REAL.map((g) => [g.model, g.sound]));
@@ -570,13 +570,13 @@ async function start() {
   const autodriver = new AutoDriver(world, navigator);
   autodriver.lights = lights;
   autodriver.colliders = colliders;
-  const mapImage = renderMapImage(world, town.parks);
+  const mapImage = renderMapImage(world, town.parks, !LITE);
   report.checkCanvas("The map picture", mapImage);
   report.provide(() => ({ engine, scene, level, settings, preset, pipeline, daynight, mapImage, car, damage, chase, mode }));
   const minimap = new MiniMap($("minimap"), mapImage);
   // The sat nav: what's next, its map, and its panel in the corner.
   const navGuide = new NavGuide({ settings, daynight });
-  const navView = new NavView(world, LITE ? null : mapImage.land, town.roofs);
+  const navView = new NavView(world, mapImage.land, town.roofs);
   const navPanel = new NavPanel({ view: navView, settings, onTap: () => $("minimap").click() });
   // The cockpit seen from the driver's seat (dials, wheel, map screen...).
   const cabin = new Cabin(scene, { vehicle, fuel, damage, daynight, settings, minimap, navGuide, navView });

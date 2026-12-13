@@ -93,7 +93,7 @@ function drawRaceBadge(c, x, y, r) {
 const toWorld = (px, py) => [X0 + px * MPP, Z1 - py * MPP];
 
 // Paints the whole world once: sea, beaches, hills (with shading), towns, roads.
-export function renderMapImage(world, parks = []) {
+export function renderMapImage(world, parks = [], withLand = true) {
   const w = Math.round((X1 - X0) / MPP);
   const h = Math.round((Z1 - Z0) / MPP);
   const canvas = document.createElement("canvas");
@@ -155,11 +155,13 @@ export function renderMapImage(world, parks = []) {
   }
   // (The land without its roads, half the size: the sat nav draws its own
   // roads on it, navView.js.)
-  const land = document.createElement("canvas");
-  land.width = w >> 1;
-  land.height = h >> 1;
-  land.getContext("2d").drawImage(canvas, 0, 0, land.width, land.height);
-  canvas.land = { image: land, x0: X0, z1: Z1, mpp: MPP * 2 };
+  const land = withLand && document.createElement("canvas");
+  if (land) {
+    land.width = w >> 1;
+    land.height = h >> 1;
+    land.getContext("2d").drawImage(canvas, 0, 0, land.width, land.height);
+    canvas.land = { image: land, x0: X0, z1: Z1, mpp: MPP * 2 };
+  }
   // Roads: dark edge, light middle.
   const drawRoad = (road, width, colour) => {
     ctx.beginPath();
