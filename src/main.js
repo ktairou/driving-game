@@ -516,6 +516,9 @@ async function start() {
     traffic.types = traffic.types.filter((k) => k !== t);
     nightLights.lodHead = nightLights.lodHead.filter((m) => !t.lights?.includes(m));
     csm.removeShadowCaster(t.mesh, false);
+    // (Not the material its extra details share with the other kinds: carModel.js.)
+    const all = t.mesh.material;
+    if (all?.subMaterials) all.subMaterials = all.subMaterials.filter((m) => m?.name !== "trims");
     t.mesh.dispose(false, true);
   };
   // The garage's real cars take turns in the traffic (not while a race or the
@@ -2250,7 +2253,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

@@ -7,7 +7,7 @@ import { report } from "../report.js";
 // The reset button or a trip to the garage puts it all right again.
 
 // Outside parts of your car that can be bent.
-const DENTABLE = /^car_(Paint|Panel|material2|Headlight|Brakelight|Signallight|Mirror|Glass|Mechanical|License)/;
+const DENTABLE = /^car_(Paint|Panel|material2|Headlight|Brakelight|Signallight|Mirror|Glass|Mechanical|License|Trims)/;
 // No panel folds in further than this, however many hits. (It was 0.17 m: deep
 // enough to push the outside of the car in behind its insides and the parts
 // under the paint, so bits of the car looked to vanish after a few bumps.)

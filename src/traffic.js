@@ -758,6 +758,12 @@ export class Traffic {
       t.mesh.setEnabled(t.count > 0);
       t.mesh.thinInstanceBufferUpdated("matrix");
       if (t.colours) t.mesh.thinInstanceBufferUpdated("color");
+      // (Babylon only looks for each car's colour once, and not while there
+      // are none to draw: told to look again at the first one.)
+      if (t.colours && t.count && !t.tinted) {
+        t.tinted = true;
+        t.mesh._markSubMeshesAsAttributesDirty();
+      }
     }
     this.rims.end();
     this.loads.end();
