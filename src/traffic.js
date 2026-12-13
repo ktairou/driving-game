@@ -346,7 +346,7 @@ export class Traffic {
   }
 
   // The lane it can really be in at sample s: out of one that's coned off
-  // (into the next one), and in towns not in the one by the kerb, where cars park.
+  // (into the next one: on a country road it's always lane 0), and in towns not in the one by the kerb, where cars park.
   _openLane(car, x, z) {
     const n = lanesOf(car.road);
     let k = Math.min(car.laneIx, n - 1);
@@ -357,7 +357,7 @@ export class Traffic {
       // coming on from a slip road.)
       if (car.exit) k = 0;
       else if (k === 0 && shut !== 1 && this._joiners(car)) k = 1;
-    } else if (k === 0 && n > 2 && inTown(x, z, 10)) k = 1;
+    } else if (k === 0 && n > 2 && (inTown(x, z, 10) || closedLane(car.road, car.s, car.dir) === 0)) k = 1;
     return k;
   }
 
@@ -620,7 +620,7 @@ export class Traffic {
       // Where a motorway narrows, its lanes run together: anyone in the
       // next lane counts as ahead too, so they merge in turn.
       // (Likewise where a lane is closed for road works.)
-      const merging = car.road.hws && (widthShare(car.road, car.s) < 0.98 || closedLane(car.road, car.s, car.dir) >= 0);
+      const merging = (car.road.hws && widthShare(car.road, car.s) < 0.98) || closedLane(car.road, car.s, car.dir) >= 0;
       // The gap is bumper to bumper, so long buses keep their distance too.
       // (Looking further ahead the faster it goes: at motorway speed it needs
       // room to stop for a queue, or a car stopped in the lane.)

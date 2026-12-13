@@ -1,6 +1,8 @@
 // The road works you can see (roadworks.js says where): traffic cones, a road
 // works sign and a lane closed sign (with the lower speed limit) before
-// each, and a lit arrow board on a trailer in the closed lane.
+// each, and a lit arrow board on a trailer in the closed lane. Out in the
+// country there's more: the road dug up, a digger and barriers with flashing
+// lamps (roadworksSite.js).
 //
 // Cones have nothing solid about them: drive into one and it's knocked
 // flying, tumbles and slides to a stop. Once you're well away, every cone of
@@ -8,7 +10,8 @@
 import { Matrix, Quaternion, Vector3, DynamicTexture, Color3 } from "@babylonjs/core";
 import { GeometryBuilder, normalize } from "../geom.js";
 import { plainMaterial, rgb } from "./materials.js";
-import { roadworks, WORKS_LIMIT } from "./roadworks.js";
+import { COUNTRY_LIMIT, roadworks, WORKS_LIMIT } from "./roadworks.js";
+import { buildSites } from "./roadworksSite.js";
 
 const ORANGE = [1.0, 0.3, 0.03, 1];
 const WHITE = [0.97, 0.97, 0.97, 1];
@@ -59,7 +62,8 @@ function coneMesh(scene) {
 
 // One picture for every sign: the road works triangle (top left), the arrow
 // board (top right), the lane closed board with the right lane shut and with
-// the left one (bottom left, one above the other), and the speed limit.
+// the left one (bottom left, one above the other), and (bottom right) the two
+// speed limits with the blue arrow below.
 function signPicture(scene) {
   const S = 1024;
   const tex = new DynamicTexture("worksSigns", { width: S, height: S }, scene, true);
@@ -163,19 +167,39 @@ function signPicture(scene) {
   };
   closedBoard(512, true);
   closedBoard(768, false);
-  // Speed limit roundel.
+  // Speed limit roundels.
+  for (const [x, limit] of [[640, WORKS_LIMIT], [896, COUNTRY_LIMIT]]) {
+    c.fillStyle = "#ffffff";
+    c.beginPath();
+    c.arc(x, 640, 122, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = "#d4161b";
+    c.lineWidth = 24;
+    c.beginPath();
+    c.arc(x, 640, 109, 0, Math.PI * 2);
+    c.stroke();
+    c.fillStyle = "#111";
+    c.font = `bold 104px ${FONT}`;
+    c.fillText(String(limit), x, 646);
+  }
+  // Pass this side: a blue disc with a white arrow pointing down to the left.
   c.fillStyle = "#ffffff";
   c.beginPath();
-  c.arc(768, 768, 240, 0, Math.PI * 2);
+  c.arc(640, 896, 122, 0, Math.PI * 2);
   c.fill();
-  c.strokeStyle = "#d4161b";
-  c.lineWidth = 46;
+  c.fillStyle = "#0b57b8";
   c.beginPath();
-  c.arc(768, 768, 214, 0, Math.PI * 2);
-  c.stroke();
-  c.fillStyle = "#111";
-  c.font = `bold 200px ${FONT}`;
-  c.fillText(String(WORKS_LIMIT), 768, 780);
+  c.arc(640, 896, 114, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = "#ffffff";
+  c.save();
+  c.translate(640, 896);
+  c.rotate(Math.PI / 4);
+  c.beginPath();
+  for (const [x, y] of [[0, 84], [50, 24], [17, 24], [17, -80], [-17, -80], [-17, 24], [-50, 24]]) c.lineTo(x, y);
+  c.closePath();
+  c.fill();
+  c.restore();
   tex.update();
   return tex;
 }
@@ -269,18 +293,19 @@ export class Roadworks {
         const back = [-s.fx, 0, -s.fz]; // towards the drivers
         const right = [s.fz, 0, -s.fx]; // the drivers' right
         const y = s.y;
+        const foot = z.country ? -0.6 : 0; // (on grass: the posts go into the ground)
         const solid = (a, d, r) => colliders.addCircle(c[0] + right[0] * a + fwd[0] * d, c[2] + right[2] * a + fwd[2] * d, r, y - 2.5, y + 2.5);
         if (s.kind === "works") {
           board(boards, c, right, back, 1.3, 1.0, 2.3, [0, 0, 512, 512]);
           for (const a of [-0.45, 0.45]) {
-            box(frames, c, right, fwd, a - 0.04, a + 0.04, 0, 1.9, 0.08, 0.16);
+            box(frames, c, right, fwd, a - 0.04, a + 0.04, foot, 1.9, 0.08, 0.16);
             solid(a, 0.12, 0.12);
           }
         } else if (s.kind === "closed") {
           board(boards, c, right, back, 2.4, 1.0, 2.2, z.closedOnRight ? [0, 512, 512, 768] : [0, 768, 512, 1024]);
-          board(boards, c, right, back, 1.0, 2.3, 3.3, [528, 528, 1008, 1008]);
+          board(boards, c, right, back, 1.0, 2.3, 3.3, z.limit === COUNTRY_LIMIT ? [770, 514, 1022, 766] : [514, 514, 766, 766]);
           for (const a of [-1.0, 1.0]) {
-            box(frames, c, right, fwd, a - 0.05, a + 0.05, 0, 3.0, 0.08, 0.18);
+            box(frames, c, right, fwd, a - 0.05, a + 0.05, foot, 3.0, 0.08, 0.18);
             solid(a, 0.13, 0.13);
           }
         } else {
@@ -292,6 +317,7 @@ export class Roadworks {
         }
       }
     }
+    this._sites(scene, colliders, boards, board);
     const keep = (g, name, m) => {
       const mesh = g.toMesh(name, scene);
       mesh.material = m;
@@ -304,10 +330,48 @@ export class Roadworks {
     keep(frames, "worksFrames", steel);
   }
 
+  // What stands in the closed lanes out in the country, and the blue arrows there.
+  _sites(scene, colliders, boards, board) {
+    const zones = this.zones.filter((z) => z.country);
+    if (!zones.length) return;
+    const place = (z, u, y, w) => {
+      const { p } = z.spot(u, w);
+      return [p[0], p[1] + y, p[2]];
+    };
+    const turn = (z, u, y, w) => {
+      const { tx, tz } = z.spot(0, 0);
+      return [tx * u + tz * z.side * w, y, tz * u - tx * z.side * w];
+    };
+    const { sites, lamps, boards: arrows } = buildSites(scene, zones, place, turn, (x, z, r, y0, y1) => colliders.addCircle(x, z, r, y0, y1));
+    const paint = plainMaterial(scene, "worksSiteMat", rgb(1, 1, 1), { roughness: 0.6 });
+    this.lampMat = plainMaterial(scene, "worksLampMat", rgb(0.9, 0.35, 0.02), { roughness: 0.3 });
+    lamps.material = this.lampMat;
+    for (const m of [...sites, lamps]) {
+      m.isPickable = false;
+      m.freezeWorldMatrix();
+    }
+    // (Each casts its shadow only while you're near: main.js.)
+    this.nearCasters = sites.map((m, i) => {
+      m.material = paint;
+      m.receiveShadows = true;
+      return { box: zones[i].box, meshes: [m] };
+    });
+    for (const { zone, u, y, w } of arrows) {
+      const { p, tx, tz } = zone.spot(u, w);
+      board(boards, p, [tz, 0, -tx], [-tx, 0, -tz], 0.9, y - 0.45, y + 0.45, [514, 770, 766, 1022], !zone.closedOnRight);
+    }
+  }
+
   // Every frame: cones the car runs into are knocked flying; knocked ones
   // slide and fall; a stretch you've left well behind is put back.
   update(dt, vehicle, driving) {
     if (!this.mesh) return;
+    if (this.lampMat) {
+      // (The barriers' lamps flash, about once a second.)
+      this.time = ((this.time ?? 0) + dt) % 1.1;
+      const b = this.time < 0.5 ? 2.6 : 0.12;
+      this.lampMat.emissiveColor.set(b, b * 0.42, b * 0.03);
+    }
     const vx0 = vehicle.x;
     const vz0 = vehicle.z;
     const fx = Math.sin(vehicle.heading);

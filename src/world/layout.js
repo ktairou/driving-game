@@ -498,6 +498,19 @@ export const ROADWORKS = [
   { motorway: "motorwayUSA", dir: -1, lane: 0, from: 600, to: 400, signs: [900, 780] },
   { motorway: "motorwayFrance", dir: -1, lane: 4, from: 600, to: 380, signs: [900, 800] },
 ];
+// Road works out in the country: the lane by the verge dug up, at sample `at`
+// of `road`, for traffic going up its samples. On straight, level stretches
+// away from bridges, junctions, towns, fuel stations, speed cameras and the
+// street races' starts.
+export const COUNTRY_WORKS = [
+  { road: "britainWest", at: 171 },
+  { road: "britainHills", at: 351 },
+  { road: "franceNorthCoast", at: 777 },
+  { road: "franceSouthWest", at: 321 },
+  { road: "egyptWest", at: 135 },
+  { road: "usaPass", at: 201 },
+  { road: "usaEast", at: 291 },
+];
 
 // --- Make the countries bigger ------------------------------------------------------
 {

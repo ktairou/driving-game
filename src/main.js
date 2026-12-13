@@ -204,7 +204,7 @@ async function start() {
   const trackParts = buildRunningTracks(scene, world, colliders, runningTracks);
   const planes = new Planes(scene);
   const airportParts = buildAirports(scene, world, colliders, planes);
-  road.nearCasters.push(...airportParts.nearCasters);
+  road.nearCasters.push(...airportParts.nearCasters, ...(roadworks.nearCasters ?? []));
   const flights = new Flights(scene, world, airports, planes);
   const speedSigns = new SpeedSigns(scene, world, colliders, planSpeedSigns(world), settings.units);
   const homeParts = buildHome(scene, world, colliders, home);
