@@ -30,6 +30,7 @@ import { Planes } from "./world/planes.js";
 import { Flights, VIEWS } from "./flight.js";
 import { planRunningTracks, buildRunningTracks } from "./world/runningTracks.js";
 import { planSpeedSigns, SpeedSigns } from "./world/speedSigns.js";
+import { planRoadSigns, RoadSigns } from "./world/roadSigns.js";
 import { Plates } from "./plates.js";
 import { ChristmasElf, elfPortrait } from "./world/elf.js";
 import { buildShops } from "./world/shops.js";
@@ -206,7 +207,9 @@ async function start() {
   const airportParts = buildAirports(scene, world, colliders, planes);
   road.nearCasters.push(...airportParts.nearCasters, ...(roadworks.nearCasters ?? []));
   const flights = new Flights(scene, world, airports, planes);
-  const speedSigns = new SpeedSigns(scene, world, colliders, planSpeedSigns(world), settings.units);
+  // (The road signs are placed first: the speed limits and the trees keep clear.)
+  const roadSigns = new RoadSigns(scene, world, colliders, planRoadSigns(world));
+  const speedSigns = new SpeedSigns(scene, world, colliders, planSpeedSigns(world, roadSigns.signs), settings.units);
   const homeParts = buildHome(scene, world, colliders, home);
   // (The rooms are lit by their own lamp, never the sun.)
   home.parts = homeParts;
@@ -217,7 +220,7 @@ async function start() {
   const londonEye = new LondonEye(scene, world, colliders);
   const parks = buildParks(scene, world, colliders, town.parks, preset, town.lampGlow);
   town.lampSpots.push(...stationParts.lampSpots, ...carParkParts.lampSpots, ...airportParts.lampSpots, ...trackParts.lampSpots, ...parks.lampSpots, ...dragParts.lampSpots);
-  const flags = buildFlags(scene, world, colliders, { roofs: town.roofs, parks: town.parks, stations, strips });
+  const flags = buildFlags(scene, world, colliders, { roofs: town.roofs, parks: town.parks, stations, strips, roadSigns: roadSigns.signs });
   airportParts.walkSpots.forEach((sp, i) => town.pavementSpots.splice(Math.min(town.pavementSpots.length, i * 5 + 2), 0, sp));
   // (Mixed in near the front, so some people stroll in the parks even when there are few people.)
   parks.walkSpots.forEach((sp, i) => town.pavementSpots.splice(Math.min(town.pavementSpots.length, i * 3), 0, sp));
@@ -1839,6 +1842,7 @@ async function start() {
     if (mode === "fly") scene.fogDensity *= 0.5;
     damage.update(dt, vehicle, daynight.night);
     nightLights.update(daynight.night, braking, me, traffic.cars);
+    roadSigns.update(daynight.night);
     // Your house's windows and lamps come on at dusk.
     const dusk = Math.min(1, Math.max(0, (daynight.night - 0.2) / 0.35));
     if (Math.abs(dusk - homeDusk) > 0.01) {
@@ -2175,7 +2179,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

@@ -37,7 +37,8 @@ const shown = (kmh, units) => (units === "mph" ? Math.round((kmh * 0.621371) / 5
 
 // Where every sign goes: { x, y (road level), ground, fx, fz (the way it
 // faces: back towards the traffic it's for), limit, usa }.
-export function planSpeedSigns(world) {
+// (`others`: the road signs already standing, to keep away from.)
+export function planSpeedSigns(world, others = []) {
   const net = world.network;
   const signs = [];
   for (const road of net.roads) {
@@ -76,7 +77,7 @@ export function planSpeedSigns(world) {
         if (want === null && since < REPEAT[z0]) continue;
         if (road.bridge[k]) continue;
         const s = signAt(world, road, k, dir, keepLeft);
-        if (!s) continue;
+        if (!s || others.some((o) => Math.abs(o.x - s.x) < 22 && Math.abs(o.z - s.z) < 22)) continue;
         signs.push({ ...s, limit: z0, usa });
         since = 0;
         want = null;

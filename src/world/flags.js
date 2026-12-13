@@ -298,7 +298,7 @@ function welcomeBoard(scene, id, name) {
   return m;
 }
 
-export function buildFlags(scene, world, colliders, { roofs, parks, stations, strips = [] }) {
+export function buildFlags(scene, world, colliders, { roofs, parks, stations, strips = [], roadSigns = [] }) {
   const rand = mulberry32(1776);
   const net = world.network;
   const WIND = 0.5; // which way the flags fly (radians, round the pole)
@@ -372,13 +372,19 @@ export function buildFlags(scene, world, colliders, { roofs, parks, stations, st
         if (world.getHeight(fx, fz) > 1) fly(country, fx, fz, 13, 3);
       }
       // The sign stands on the side people drive on, a little further on.
-      const k = Math.max(0, Math.min(n - 1, j + dir * 10));
-      if (road.bridge[k]) continue;
-      const [qx, qz] = road.points[k];
-      const drive = world.islandById(country).def.drive === "left" ? -1 : 1;
-      const sx = qx + az * drive * (ROAD_HALF_WIDTH + 6);
-      const sz = qz - ax * drive * (ROAD_HALF_WIDTH + 6);
-      if (world.getHeight(sx, sz) > 1 && clearOfRoads(sx, sz, ROAD_HALF_WIDTH + 3)) welcome.push({ country, x: sx, z: sz, facing: [-ax, -az] });
+      // (A little further on if a road sign stands there.)
+      for (const on of [10, 18, 26, 34, 42]) {
+        const k = Math.max(0, Math.min(n - 1, j + dir * on));
+        if (road.bridge[k]) continue;
+        const [qx, qz] = road.points[k];
+        const drive = world.islandById(country).def.drive === "left" ? -1 : 1;
+        const sx = qx + az * drive * (ROAD_HALF_WIDTH + 6);
+        const sz = qz - ax * drive * (ROAD_HALF_WIDTH + 6);
+        if (world.getHeight(sx, sz) <= 1 || !clearOfRoads(sx, sz, ROAD_HALF_WIDTH + 3)) continue;
+        if (roadSigns.some((s) => Math.hypot(s.x - sx, s.z - sz) < 26)) continue;
+        welcome.push({ country, x: sx, z: sz, facing: [-ax, -az] });
+        break;
+      }
     }
   }
 
