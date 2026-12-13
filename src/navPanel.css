@@ -1,0 +1,76 @@
+/* The sat nav in the corner (navPanel.js). */
+.nav-panel {
+  display: flex;
+  flex-direction: column;
+  width: 220px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #11161d;
+  color: #fff;
+  text-align: left;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.nav-panel[hidden],
+.nav-lanes[hidden],
+#minimap[hidden] {
+  display: none;
+}
+
+.nav-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  background: #0b6b43;
+}
+
+.nav-top b {
+  display: block;
+  font-size: 23px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.nav-top small {
+  display: block;
+  max-width: 138px;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-panel canvas {
+  display: block;
+  flex: none;
+}
+
+.nav-lanes {
+  background: #085234;
+}
+
+.nav-foot {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  padding: 6px 12px 8px;
+  text-align: center;
+}
+
+.nav-foot b {
+  display: block;
+  font-size: 17px;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.nav-foot small {
+  font-size: 12px;
+  color: #a9b4c0;
+}
+
+.nav-foot > span:first-child b {
+  color: #4fdc93;
+}

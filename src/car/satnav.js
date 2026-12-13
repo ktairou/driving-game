@@ -1,4 +1,5 @@
 import { drawNavMap } from "../map.js";
+import { drawLane, drawTurn } from "../navGuide.js";
 
 // The sat nav on the dashboard of the downloaded vehicles (cabin.js draws it
 // into its centre screen a few times a second). Every vehicle has its own:
@@ -88,6 +89,8 @@ const OTHERS = {
   bintruck: ["fleet", "#3cc35a", "WASTE"],
 };
 
+const FLAT = new Set(["retro", "early"]);
+
 // A small, steady number from a word (so each model's touches never change).
 function hash(s) {
   let h = 2166136261;
@@ -154,13 +157,38 @@ function roundRect(c, x, y, w, h, r) {
 // The map in a shape (`path` draws it), with you at (ax, ay) inside it.
 function mapIn(c, info, d, path, ax, ay, zoom = d.zoom, route = d.accent) {
   c.save();
+  c.beginPath();
   path();
   c.clip();
   c.fillStyle = "#1d4e6b";
   c.fillRect(0, 0, d.w, d.h);
-  if (info.map) drawNavMap(c, info.map, { cx: ax, cy: ay, zoom, northUp: d.northUp, route });
+  // (The newer ones show it from behind the car, as it is; the older ones flat.)
+  const tilted = info.view && !d.northUp && !FLAT.has(d.style);
+  const st = info.map?.state;
+  if (tilted && st) {
+    const w = 2 * Math.max(ax, d.w - ax);
+    info.view.draw(c, { x: ax - w / 2, y: 0, w, h: d.h }, { at: st, route: st.route, progress: st.progress, next: info.nav?.next, metres: info.nav?.metres, destination: st.destination, night: info.night, speed: info.pace, names: d.h >= 160 });
+  } else if (info.map) drawNavMap(c, info.map, { cx: ax, cy: ay, zoom, northUp: d.northUp, route });
+  if (info.nav && !d.pixels) turnBox(c, d, info, ax);
   c.restore();
-  arrow(c, ax, ay, Math.max(7, d.h * 0.055), d.northUp ? info.heading : 0, d.style === "tablet" ? "#ffffff" : d.accent);
+  if (!tilted) arrow(c, ax, ay, Math.max(7, d.h * 0.055), d.northUp ? info.heading : 0, d.style === "tablet" ? "#ffffff" : d.accent);
+}
+
+// The next turn, over the top of the map: its arrow and how far, and the
+// lanes to be in.
+function turnBox(c, d, info, ax) {
+  const { next, lanes } = info.nav;
+  const y = d.style === "round" ? 42 : d.style === "early" ? 26 : d.style === "luxury" || d.style === "rugged" ? 22 : 13;
+  c.font = `700 17px ${FONT}`;
+  const w = c.measureText(info.turnText).width + 46;
+  roundRect(c, ax - w / 2, y, w, lanes ? 48 : 30, 8);
+  c.fillStyle = "rgba(9, 92, 58, 0.95)";
+  c.fill();
+  drawTurn(c, next, ax - w / 2 + 18, y + 15, 25);
+  c.textBaseline = "middle";
+  text(c, info.turnText, ax - w / 2 + 35, y + 16, 17, "#ffffff", { weight: 700 });
+  c.textBaseline = "alphabetic";
+  lanes?.forEach((l, i) => drawLane(c, l, ax + (i - lanes.length / 2) * 18, y + 29, 18, 16));
 }
 
 // You: a pointed arrow, outlined so it shows on any map.
@@ -430,7 +458,7 @@ const DRAW = {
     c.fillRect(0, H - 52, W, 52);
     c.restore();
     text(c, info.clock, W / 2, H - 22, 22, "#ffffff", { weight: 700, align: "center" });
-    text(c, info.dest ? info.dest.dist : COMPASS[info.dir], W / 2, 34, 14, "#ffffff", { weight: 700, align: "center" });
+    if (!info.nav) text(c, info.dest ? info.dest.dist : COMPASS[info.dir], W / 2, 34, 14, "#ffffff", { weight: 700, align: "center" });
   },
 
   // An old green screen with big square pixels.
@@ -553,7 +581,8 @@ const DRAW = {
 };
 
 // Draws a sat nav. `info`: { map (the MiniMap), clock, heading, dir (0-7),
-// speed, unit, limit, dest: { name, dist } or null, fuel (0-1), night (0-1),
+// speed, unit, limit, dest: { name, dist } or null, view (navView.js), nav (the
+// next turn: navGuide.js), turnText (how far it is), pace (m/s), fuel (0-1), night (0-1),
 // alt (m), fare (text), flash (a police light's beat) }.
 export function drawSatnav(c, d, info) {
   c.save();

@@ -3,6 +3,7 @@ import { GeometryBuilder, normalize, cross, add, sub, scale } from "../geom.js";
 import { clamp, lerp, smoothstep } from "../noise.js";
 import { speedLimitAt } from "../world/trafficLights.js";
 import { STYLES, satnavDesign, drawSatnav } from "./satnav.js";
+import { distText } from "../navGuide.js";
 import { cabinStyle, LINING } from "./cabinStyle.js";
 import { drawControls, drawDashcam } from "./cabinScreens.js";
 import { Hands } from "./hands.js";
@@ -431,7 +432,7 @@ function glowMaterial(scene, name, texture) {
 }
 
 export class Cabin {
-  constructor(scene, { vehicle, fuel, damage, daynight, settings, minimap }) {
+  constructor(scene, { vehicle, fuel, damage, daynight, settings, minimap, navGuide = null, navView = null }) {
     this.scene = scene;
     this.vehicle = vehicle;
     this.fuel = fuel;
@@ -439,6 +440,8 @@ export class Cabin {
     this.daynight = daynight;
     this.settings = settings;
     this.minimap = minimap;
+    this.navGuide = navGuide;
+    this.navView = navView;
     // The cockpit is drawn after the world (rendering group 1) and must always
     // be in front of the vehicle's own inside. It used to wipe the depth
     // half way through each frame for that, which made iPads flicker black
@@ -1528,6 +1531,10 @@ export class Cabin {
     const fare = 2.8 + (this.odometer / 1000) * (mph ? 2.6 : 1.6);
     drawSatnav(this.screen.getContext(), this.design, {
       map: this.minimap,
+      view: this.navView,
+      nav: this.navGuide?.state ?? null,
+      turnText: this.navGuide?.state ? distText(this.navGuide.state.metres, mph) : "",
+      pace: v.speed,
       clock: this.daynight.clock,
       heading: h,
       dir: Math.round(h / (Math.PI / 4)) % 8,
@@ -1543,12 +1550,6 @@ export class Cabin {
     });
     this.screen.update();
   }
-}
-
-// A distance for the sat nav: metres, then km (or yards, then miles).
-function distText(m, mph) {
-  if (mph) return m < 320 ? `${Math.round(m / 0.9144 / 10) * 10} yd` : `${(m / 1609.34).toFixed(1)} mi`;
-  return m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
 }
 
 function roundRect(c, x, y, w, h, r) {

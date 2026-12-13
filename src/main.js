@@ -73,6 +73,10 @@ import { setDragStrips, setSpeedTraps, setStreetRaces } from "./map.js";
 import { planStreetRaces, buildStreetRaces } from "./world/streetRaces.js";
 import { StreetRace } from "./streetRace.js";
 import { Lessons } from "./lessons.js";
+import { NavGuide } from "./navGuide.js";
+import { NavPanel } from "./navPanel.js";
+import { NavView } from "./navView.js";
+import { speak } from "./voice.js";
 import { planSpeedTraps, planTownCameras, buildSpeedTraps, cameraEye } from "./world/speedtraps.js";
 import { SpeedTraps } from "./traps.js";
 import { PhotoMode } from "./photo.js";
@@ -570,8 +574,12 @@ async function start() {
   report.checkCanvas("The map picture", mapImage);
   report.provide(() => ({ engine, scene, level, settings, preset, pipeline, daynight, mapImage, car, damage, chase, mode }));
   const minimap = new MiniMap($("minimap"), mapImage);
+  // The sat nav: what's next, its map, and its panel in the corner.
+  const navGuide = new NavGuide({ settings, daynight });
+  const navView = new NavView(world, LITE ? null : mapImage.land, town.roofs);
+  const navPanel = new NavPanel({ view: navView, settings, onTap: () => $("minimap").click() });
   // The cockpit seen from the driver's seat (dials, wheel, map screen...).
-  const cabin = new Cabin(scene, { vehicle, fuel, damage, daynight, settings, minimap });
+  const cabin = new Cabin(scene, { vehicle, fuel, damage, daynight, settings, minimap, navGuide, navView });
   cabin.indicators = indicators; // (for the arrows on its dials)
   cabin.setCar(car, carEntry);
   // Reversing: the rear camera and the parking sensors.
@@ -1966,6 +1974,17 @@ async function start() {
           }
         }
         guide.progress = best;
+        // Well off the way: another way from here.
+        guide.off = !guide.race && mode === "drive" && bestD > 55 * 55 ? (guide.off ?? 0) + dt : 0;
+        if (guide.off > 1.5) {
+          guide.off = -6; // (not again straight away)
+          const fresh = navigator.route(me.x, me.z, guide.x, guide.z, me.y);
+          if (fresh) {
+            guide.route = fresh;
+            guide.progress = 0;
+            if (settings.sound) speak("Finding another way.");
+          }
+        }
         // (A street race says when you're over the line itself.)
         if (!guide.race && Math.hypot(guide.x - me.x, guide.z - me.z) < 15) {
           toast(`You've arrived at ${guide.name}`);
@@ -2129,6 +2148,9 @@ async function start() {
     const me = playerPos();
     const heading = mode === "drive" || mode === "fly" ? vehicle.heading : chase.yaw;
     minimap.draw(dt, me.x, me.z, heading, guide?.route ?? null, guide?.progress ?? 0, guide);
+    // (In a street race the little map is enough.)
+    const nav = navGuide.update(guide, vehicle.speed, mode === "drive" && !paused && !guide?.race && !autodriver.active);
+    navPanel.update(dt, street.active || mode === "fly" ? null : nav, { at: { x: me.x, z: me.z, heading }, guide, night: daynight.night, speed: vehicle.speed });
 
     const speed = Math.round(Math.abs(vehicle.forwardSpeed) * (settings.units === "mph" ? 2.23694 : 3.6));
     if (speed !== shownSpeed) {
@@ -2225,7 +2247,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

@@ -153,6 +153,13 @@ export function renderMapImage(world, parks = []) {
     const [ax, ay] = toPx(p.x0, p.z1);
     ctx.fillRect(ax, ay, (p.x1 - p.x0) / MPP, (p.z1 - p.z0) / MPP);
   }
+  // (The land without its roads, half the size: the sat nav draws its own
+  // roads on it, navView.js.)
+  const land = document.createElement("canvas");
+  land.width = w >> 1;
+  land.height = h >> 1;
+  land.getContext("2d").drawImage(canvas, 0, 0, land.width, land.height);
+  canvas.land = { image: land, x0: X0, z1: Z1, mpp: MPP * 2 };
   // Roads: dark edge, light middle.
   const drawRoad = (road, width, colour) => {
     ctx.beginPath();
@@ -323,7 +330,7 @@ export class MiniMap {
   }
 }
 
-// The minimap's map for a car's sat nav screen (car/satnav.js): the same
+// The minimap's map for an older car's sat nav (car/satnav.js): the same
 // picture, route and badges, centred at (cx, cy) on the canvas, turned so you
 // face up (or north up), `zoom` times the map's own scale, the route in
 // `route`'s colour. The caller clips it to its screen's shape.

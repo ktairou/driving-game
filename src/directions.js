@@ -6,7 +6,7 @@ import { ROAD_SAMPLE_STEP } from "./world/layout.js";
 // Each: { at (its point on the route), type, turn (radians, + to the right),
 //   side ("left", "right" or "" for straight on), road (the one you end up on) }
 //   type: "turn"        at a junction or crossroads (only where you turn)
-//         "roundabout"  with exit (1, 2...) and end (the point you leave it)
+//         "roundabout"  with exit (1, 2...), end (the point you leave it) and drive (the side you drive on)
 //         "slip"        onto a slip road leading to a motorway
 //         "join"        from a slip road onto the motorway
 //         "exit"        off a motorway onto a slip road
@@ -39,7 +39,7 @@ export function directions(route) {
       while (e < n && pts[e].road === b) e++;
       if (e >= n) break;
       const turn = turned(heading(k - 14, k - 5), heading(e + 4, e + 14));
-      out.push({ at: k, end: e, type: "roundabout", turn, side: sideOf(turn), exit: exitNumber(b, pts[k].i, pts[e - 1].i), road: pts[e].road });
+      out.push({ at: k, end: e, type: "roundabout", turn, side: sideOf(turn), exit: exitNumber(b, pts[k].i, pts[e - 1].i), drive: b.drive, road: pts[e].road });
       k = e;
       continue;
     }

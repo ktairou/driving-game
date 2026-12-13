@@ -279,7 +279,7 @@ export async function buildTown(scene, world, colliders) {
         rand();
         const L = { style: t.style, x0: x, x1: xe, zN: zNear, zF: zFar, s: side, y: ground, floors, low: lowest(x, xe, zA, zB), rand: mulberry32(isl.seed * 7919 + ti * 1013 + lot++ * 37) };
         const top = buildFront(ctx, L);
-        roofs.push({ x: top.x, z: top.z, y: top.y, floors, island: isl.id });
+        roofs.push({ x: top.x, z: top.z, y: top.y, floors, island: isl.id, box: [x, xe, zA, zB] });
         colliders.addBox((x + xe) / 2, (zA + zB) / 2, (xe - x) / 2, (zB - zA) / 2);
         x = xe + 3 + rand() * 7;
       }
@@ -335,7 +335,7 @@ export async function buildTown(scene, world, colliders) {
           const floors = Math.max(t.style === "paris" ? 4 : t.style === "city" ? 3 : st.floors[0], Math.round(st.floors[0] * 0.7 + span * (t.style === "city" ? 0.05 + mid * mid * rb() * 0.6 : rb() * 0.35 + mid * 0.3)));
           const L = { style: t.style, x0: x, x1: xe, zN, zF, s: side, y: ground, floors, low: lowest(x, xe, zA, zB), rand: mulberry32(isl.seed * 4409 + ti * 677 + k * 151 + lot++ * 43) };
           const top = buildFront(ctx, L);
-          roofs.push({ x: top.x, z: top.z, y: top.y, floors, island: isl.id });
+          roofs.push({ x: top.x, z: top.z, y: top.y, floors, island: isl.id, box: [x, xe, zA, zB] });
           colliders.addBox((x + xe) / 2, (zA + zB) / 2, (xe - x) / 2, (zB - zA) / 2);
           reserved.push([x - 1, xe + 1, zA - 1, zB + 1]);
           x = xe + (rb() < 0.6 ? 1 + rb() * 2 : 4 + rb() * 5);
@@ -420,7 +420,7 @@ export async function buildTown(scene, world, colliders) {
           const floors = garage ? 1 : back.floors[0] + Math.floor(r2() * (back.floors[1] - back.floors[0] + 1));
           const L = { style: t.style, x0: x, x1: x + w, zN: zNear, zF: zFar, s: side, y: ground, floors, garage, low: lowest(x, x + w, zA, zB), rand: mulberry32(isl.seed * 3571 + ti * 211 + lot++ * 41) };
           const top = buildBack(ctx, L);
-          roofs.push({ x: top.x, z: top.z, y: top.y, floors, island: isl.id });
+          roofs.push({ x: top.x, z: top.z, y: top.y, floors, island: isl.id, box: [x, x + w, zA, zB] });
           colliders.addBox(x + w / 2, (zA + zB) / 2, w / 2, (zB - zA) / 2);
           x += w + 3 + r2() * 9;
         }

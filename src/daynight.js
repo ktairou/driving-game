@@ -92,8 +92,14 @@ export class DayNight {
   }
 
   get clock() {
-    const h = Math.floor(this.hour);
-    const m = Math.floor((this.hour - h) * 60);
+    return this.clockIn(0);
+  }
+
+  // What the clock will say in so many (real) seconds.
+  clockIn(seconds) {
+    const hour = (this.hour + (seconds * 24) / DAY_SECONDS) % 24;
+    const h = Math.floor(hour);
+    const m = Math.floor((hour - h) * 60);
     return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
   }
 

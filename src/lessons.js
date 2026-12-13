@@ -5,6 +5,7 @@ import { laneOffset } from "./world/motorway.js";
 import { directions, inWords } from "./directions.js";
 import { ALLOWED, FAULTS, LESSONS } from "./lessonList.js";
 import { FACE, faultList, licence, stars } from "./lessonCards.js";
+import { farWords, hush, speak } from "./voice.js";
 import { StopBox, roofSign } from "./lessonProps.js";
 import "./lessons.css";
 
@@ -119,36 +120,16 @@ export class Lessons {
   }
 
   _speak(text) {
-    const s = window.speechSynthesis;
-    if (!s || !this.settings.sound || typeof SpeechSynthesisUtterance === "undefined") return;
-    try {
-      s.cancel();
-      // (Only the voices on the iPad itself: nothing is sent anywhere.)
-      const local = s.getVoices().filter((v) => v.localService && /^en/i.test(v.lang));
-      const british = local.filter((v) => /GB/i.test(v.lang));
-      const voice = british.find((v) => /serena|kate|martha|stephanie|hazel/i.test(v.name)) ?? british[0] ?? local[0];
-      if (!voice) return;
-      const u = new SpeechSynthesisUtterance(text);
-      u.voice = voice;
-      u.lang = voice.lang;
-      s.speak(u);
-    } catch {
-      // (No voice: the words are on the screen.)
-    }
+    if (this.settings.sound) speak(text);
   }
 
   _praise() {
     this.say(PRAISE[this.praised++ % PRAISE.length]);
   }
 
-  // Speeds and distances in words, in your units.
+  // A speed in words, in your units.
   _speed(kmh) {
     return this.settings.units === "mph" ? `${Math.round((kmh * 0.621371) / 5) * 5} miles an hour` : `${kmh} kilometres an hour`;
-  }
-
-  _far(m) {
-    if (this.settings.units === "mph") return `${Math.max(50, Math.round((m * 1.0936) / 50) * 50)} yards`;
-    return `${Math.max(50, Math.round(m / 50) * 50)} metres`;
   }
 
   // --- Starting and ending --------------------------------------------------
@@ -195,7 +176,7 @@ export class Lessons {
     this.sign?.dispose();
     this.sign = null;
     this.hooks.guide(null);
-    window.speechSynthesis?.cancel();
+    hush();
   }
 
   _next() {
@@ -501,7 +482,7 @@ export class Lessons {
           if (coach) this.say("Nearly there. Stop in the yellow box ahead.");
         } else if (d.type === "join") this.say(coach ? `Speed up! Aim for ${this._speed(100)}, signal ${need}, and move over.` : "Join the motorway.", true);
         else if (d.type === "exit") this.say(`Take the next exit.${coach ? ` Signal ${need}.` : ""}`, true);
-        else this.say(m > 60 ? `In ${this._far(m)}, ${words}.` : `${words[0].toUpperCase()}${words.slice(1)}.`, true);
+        else this.say(m > 60 ? `In ${farWords(m, this.settings.units)}, ${words}.` : `${words[0].toUpperCase()}${words.slice(1)}.`, true);
       }
       if (need && m < 130 && signal === need) d.signalled = true;
       if (coach && need && d.told && !d.signalled && !d.nudged && m < clamp(v.speed * 5, 35, 110) && m > 4) {
