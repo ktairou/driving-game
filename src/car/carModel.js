@@ -3,6 +3,7 @@ import { BRIGHT } from "../look.js";
 import "@babylonjs/loaders/glTF";
 import { measureCockpit, samplePaint } from "./cabin.js";
 import { findTailLamps } from "./carFx.js";
+import { hasTrims, makeTrims, trimMaterial } from "./trims.js";
 import { hasRims, makeWheel, rimFor, wheelMaterial } from "./rims.js";
 
 export const WHEEL_RADIUS = 0.38;
@@ -146,6 +147,21 @@ function dropSpares(scene) {
   }
 }
 
+// The extra details (trims.js) for a traffic kind, ready to be merged with its
+// parts. (One material does for all of the plain kinds.)
+let shared = null;
+function trafficTrims(scene, id, parts) {
+  if (shared?.getScene() !== scene) shared = trimMaterial(scene);
+  const mesh = makeTrims(scene, id, parts, shared);
+  // (Only parts wound the same way round can be merged.)
+  const way = parts[0].sideOrientation;
+  if (mesh.sideOrientation !== way) {
+    mesh.flipFaces(false);
+    mesh.sideOrientation = way;
+  }
+  return mesh;
+}
+
 // Light version for traffic and parked cars: everything merged into one
 // mesh (one piece per material), ready to be drawn many times at once.
 export async function loadCarLod(scene) {
@@ -175,9 +191,11 @@ export async function loadCarLod(scene) {
   // Its tail lamps, for the brake lights on the traffic version (the lamp
   // material is shared by every car drawn, so it can't light up for just one).
   const tailLamps = await findTailLamps(bodyParts, { test: /^Brakelight$/, red: false });
-  const mesh = mergeParts(bodyParts, true);
+  const trims = trafficTrims(scene, "gt", bodyParts);
+  const mesh = mergeParts([...bodyParts, trims], true);
   mesh.name = "carLod";
   gltfRoot.dispose();
+  trims.dispose();
   mesh.isPickable = false;
   mesh.metadata = { tailLamps, wheels };
   dropSpares(scene);
@@ -321,7 +339,21 @@ export async function loadCar(scene, onProgress) {
   // (Its seats fill the view behind the driver, so looking behind uses the
   // camera on the back; see camera.js.)
   const views = { seesBehind: seesBehind(meshes, eye, 4.6) };
+  addTrims(scene, "gt", body, meshes, shadowMeshes);
   return { root, body, wheels, meshes, shadowMeshes, geometry, materials: [...materials], steeringPivot, steeringAxis, eye, views };
+}
+
+// The extra details on the outside of a car you drive (trims.js). Put on
+// last, after everything has been measured from the car itself.
+function addTrims(scene, id, body, meshes, shadowMeshes) {
+  const own = meshes.filter((m) => m.isDescendantOf(body));
+  const mesh = makeTrims(scene, id, own, trimMaterial(scene), { inverse: body.computeWorldMatrix(true).clone().invert(), own: true });
+  mesh.name = "car_Trims";
+  mesh.parent = body;
+  mesh.isPickable = false;
+  mesh.receiveShadows = true;
+  meshes.push(mesh);
+  shadowMeshes.push(mesh);
 }
 
 export function setPaint(car, color) {
@@ -588,6 +620,7 @@ export async function loadVehicle(scene, id, onProgress) {
   views.seesBehind = seesBehind(meshes, eye, length);
   // Where its tail lamps are, for the brake lights.
   const tailLamps = known ?? (await findTailLamps(meshes));
+  if (hasTrims(id)) addTrims(scene, id, body, meshes, shadowMeshes);
   return {
     id,
     root,
@@ -637,9 +670,17 @@ export async function loadVehicleLod(scene, id, file = id) {
   const lights = prepareVehicleMaterials(materials);
   const { min, max } = whole;
   const tailLamps = knownLamps(result) ?? (await findTailLamps(parts));
+  let carry = null;
+  if (hasTrims(id)) {
+    const trims = trafficTrims(scene, id, parts);
+    carry = trims.metadata?.carry ?? null;
+    trims.metadata = null;
+    parts.push(trims);
+  }
   const mesh = mergeParts(parts, true);
   mesh.name = `traffic_${id}`;
   gltfRoot.dispose();
+  parts.find((m) => m.name === "trims")?.dispose();
   mesh.isPickable = false;
-  return { mesh, lights, length: max.z - min.z, halfWidth: (max.x - min.x) / 2, height: max.y, centreZ: (min.z + max.z) / 2, tailLamps, wheels };
+  return { mesh, lights, length: max.z - min.z, halfWidth: (max.x - min.x) / 2, height: max.y, centreZ: (min.z + max.z) / 2, tailLamps, wheels, carry };
 }

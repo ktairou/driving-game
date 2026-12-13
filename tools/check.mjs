@@ -62,6 +62,7 @@ async function main() {
     "--disable-renderer-backgrounding",
     "--disable-backgrounding-occluded-windows",
     "--enable-precise-memory-info",
+    "--js-flags=--expose-gc", // (a script can clear the rubbish before it measures)
     "--ignore-gpu-blocklist",
     ...(SOFTWARE ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : []),
     ...(OFFLINE ? ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost"] : []),

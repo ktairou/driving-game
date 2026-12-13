@@ -1,4 +1,5 @@
 import { TrafficWheels, anyRim, rimFor } from "./car/rims.js";
+import { TrafficLoads } from "./car/trims.js";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core";
 import { clamp, lerp, mulberry32 } from "./noise.js";
 import { inTown } from "./world/road.js";
@@ -113,6 +114,7 @@ export class Traffic {
     this._pos = new Vector3();
     this.types = [];
     this.rims = new TrafficWheels(scene, this.maxInstances);
+    this.loads = new TrafficLoads(scene, this.maxInstances);
     this.hold = null; // { x, z, r }: moving cars wait outside this circle (a street race's start grid)
     for (const t of types) this.addType(t);
 
@@ -723,6 +725,7 @@ export class Traffic {
     const pos = this._pos;
     for (const t of this.types) t.count = 0;
     this.rims.begin();
+    this.loads.begin();
     for (const car of this.cars) {
       const t = car.type;
       if (t.count >= this.maxInstances) continue;
@@ -757,6 +760,7 @@ export class Traffic {
       if (t.colours) t.mesh.thinInstanceBufferUpdated("color");
     }
     this.rims.end();
+    this.loads.end();
   }
 
   // Its wheels: a design of its own, turning at its speed and steering the
@@ -765,6 +769,7 @@ export class Traffic {
     if (car.rimOf !== t) {
       car.rimOf = t;
       car.rim = car.abandoned || car.gold ? rimFor(t.id) : anyRim(t.id, Math.random);
+      car.load = car.abandoned ? t.carry?.own ?? null : car.racing ? null : this.loads.pick(t.carry);
       car.roll = 0;
       car.steer = 0;
       car.lastYaw = car.yaw;
@@ -778,6 +783,7 @@ export class Traffic {
     }
     car.lastYaw = car.yaw;
     this.rims.add(car.rim, m, t.wheels, car.roll, car.steer);
+    if (car.load && !car.racing) this.loads.add(car.load, m, t.carry);
   }
 
   // Whether a road's end (its last sample if `atEnd`, else its first) joins another road.

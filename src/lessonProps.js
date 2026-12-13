@@ -100,7 +100,8 @@ export function roofSign(scene, car, groundY) {
   const p = new Vector3();
   let top = null;
   for (const m of car.meshes) {
-    if (/seat|interior|steering|wheel/i.test(m.name)) continue;
+    // (Nor anything on it, or the sign floats: only what it carries, trims.js.)
+    if (/seat|interior|steering|wheel/i.test(m.name) || (m.name === "car_Trims" && !m.metadata?.carry?.own)) continue;
     const pos = m.getVerticesData(VertexBuffer.PositionKind);
     if (!pos) continue;
     const to = m.computeWorldMatrix(true).multiply(inv);

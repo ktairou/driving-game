@@ -63,6 +63,10 @@ const FITTED = {
   pickup: ["six", "trail", "deep"],
   taxi: ["five"],
   police: ["steel"],
+  // (Three of the real cars: their models' own wheels are too rough.)
+  "toyota-supra-mk4": ["five"],
+  "land-rover-defender": ["trail"],
+  "chevrolet-impala-1967": ["deep"],
 };
 
 export const hasRims = (id) => !!FITTED[id];
