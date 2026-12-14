@@ -7,6 +7,7 @@ import { ALLOWED, FAULTS, LESSONS } from "./lessonList.js";
 import { FACE, faultList, licence, stars } from "./lessonCards.js";
 import { farWords, hush, speak } from "./voice.js";
 import { StopBox, roofSign } from "./lessonProps.js";
+import { moreSteps } from "./lessonMore.js";
 import "./lessons.css";
 
 // The driving school: a teacher who talks you through moving off, steering,
@@ -27,13 +28,16 @@ const PRAISE = ["Well done!", "Lovely turn.", "Nicely done.", "That's it, perfec
 
 export class Lessons {
   // hooks: { place(x, z, heading), toast, onStart(), guide(route, name) (null
-  //   to clear), car() -> the car's model, ready() -> could a lesson start now }
-  constructor({ scene, world, navigator, vehicle, traffic, lights, indicators, input, fuel, carParks, settings, save, hooks }) {
-    Object.assign(this, { scene, world, navigator, vehicle, traffic, lights, indicators, input, fuel, settings, save, hooks });
+  //   to clear), car() -> the car's model, ready() -> could a lesson start now,
+  //   kinds: { load(id), release(ids) } (more kinds of vehicle),
+  //   sky({ hour, weather }) -> puts it back }
+  constructor({ scene, world, navigator, vehicle, traffic, lights, indicators, input, fuel, carParks, roadworks, beacons, settings, save, hooks }) {
+    Object.assign(this, { scene, world, navigator, vehicle, traffic, lights, indicators, input, fuel, roadworks, beacons, settings, save, hooks });
     this.park = carParks.find((p) => p.name === "Kingsford") ?? carParks[0];
     this.lesson = null;
     this.step = null;
     this.steps = [];
+    this.tidy = []; // (what to undo when the lesson ends)
     this.mark = new StopBox(scene, world);
     this.praised = 0;
     this.clock = 0;
@@ -132,6 +136,11 @@ export class Lessons {
     return this.settings.units === "mph" ? `${Math.round((kmh * 0.621371) / 5) * 5} miles an hour` : `${kmh} kilometres an hour`;
   }
 
+  // And a distance, as you'd say it.
+  distance(m) {
+    return this.settings.units === "mph" ? `${Math.round(m * 1.0936)} yards` : `${Math.round(m)} metres`;
+  }
+
   // --- Starting and ending --------------------------------------------------
 
   start(id) {
@@ -140,7 +149,8 @@ export class Lessons {
     this.end();
     this.hooks.onStart();
     if (!this.fuel.auto && this.fuel.level < 0.5) this.fuel.level = 0.5; // (the school's treat)
-    const steps = lesson.park ? this._parkingSteps() : lesson.via ? this._routeSteps(lesson) : this._firstSteps(lesson);
+    this.token = {}; // (this go at it)
+    const steps = lesson.more ? moreSteps(this, lesson) : lesson.park ? this._parkingSteps() : lesson.via ? this._routeSteps(lesson) : this._firstSteps(lesson);
     if (!steps) {
       this.hooks.toast("Couldn't set up this lesson");
       return;
@@ -170,6 +180,8 @@ export class Lessons {
     if (!this.lesson) return;
     this.lesson = this.step = null;
     this.steps = [];
+    this.token = null;
+    for (const undo of this.tidy.splice(0)) undo();
     this.card.hidden = true;
     this.shout.hidden = true;
     this.mark.show(null);
@@ -243,7 +255,7 @@ export class Lessons {
     this.stepTime += dt;
     if (this.step.hint && !this.hinted && this.stepTime > 9) {
       this.hinted = true;
-      this.say(this.step.hint);
+      if (!this.step.still || this.vehicle.speed < 2) this.say(this.step.hint);
     }
     if (this.step.update(dt)) this._next();
   }
@@ -335,8 +347,7 @@ export class Lessons {
           const far = Math.hypot(v.x - from[0], v.z - from[1]);
           if (far >= 45) this.faults.push("stop");
           const how = far < 26 ? "Wow, that was quick!" : far < 45 ? "Good stop!" : "We stopped, but brake sooner next time.";
-          const length = this.settings.units === "mph" ? `${Math.round(far * 1.0936)} yards` : `${Math.round(far)} metres`;
-          this.say(`${how} It took us ${length} to stop. That's why we leave a gap to the car in front.`, true);
+          this.say(`${how} It took us ${this.distance(far)} to stop. That's why we leave a gap to the car in front.`, true);
           return true;
         },
       },
@@ -563,10 +574,10 @@ export class Lessons {
   }
 
   // Stopped in the bay (reversed in, if it has to be)? If it isn't straight,
-  // you get one more go at it, then it's a fault.
-  _parked(dt, backwards) {
+  // you get one more go at it, then it's a fault. (`slack`: not so strict.)
+  _parked(dt, backwards, slack = 1) {
     const { along, across, turned } = this.mark.place(this.vehicle);
-    const inside = Math.abs(along) < 1.5 && Math.abs(across) < 1.25;
+    const inside = Math.abs(along) < 1.5 * slack && Math.abs(across) < 1.25;
     this.parkedFor = inside && this.vehicle.speed < 0.15 ? this.parkedFor + dt : Math.min(0, this.parkedFor);
     if (this.parkedFor < 0.8) return false;
     this.parkedFor = -5;
@@ -575,7 +586,7 @@ export class Lessons {
       this.say("You're in, but facing the wrong way. Drive out and back in.", true);
       return false;
     }
-    const straight = Math.min(a, Math.PI - a) < 0.16 && Math.abs(across) < 0.55 && Math.abs(along) < 0.9;
+    const straight = Math.min(a, Math.PI - a) < 0.16 * slack && Math.abs(across) < 0.55 * slack && Math.abs(along) < 0.9 * slack;
     if (straight) return true;
     if (!this.retried) {
       this.retried = true;

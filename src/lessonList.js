@@ -1,6 +1,7 @@
 // The driving school's lessons (lessons.js), all in Britain, in and round
 // Kingsford. `via`: the places the route goes through, as [road id, sample],
 // "park" (Kingsford's car park, on the road in front of it) or [x, z].
+// `more`: one on a single stretch of road (lessonMore.js).
 export const LESSONS = [
   { id: "start", name: "Moving off and stopping", what: "Look, signal, go, and an emergency stop", at: ["britain", 1620, 1] },
   { id: "lane", name: "Steering and bends", what: "Stay in your lane on a twisty hill road", via: [["britainNorthHills", 60], ["britainNorthHills", 440]], lane: true, intro: "This lesson is about steering. In Britain we drive on the left. Keep the white dot in the middle of the bar, and slow down before the bends." },
@@ -8,6 +9,14 @@ export const LESSONS = [
   { id: "roundabouts", name: "Roundabouts", what: "Pick the right exit, twice", via: [["britain", 1480], ["britainHills", 200], ["britainSouthEast", 90]], intro: "Let's do roundabouts. Slow down, signal, and go round to the left. I'll tell you which exit to take." },
   { id: "motorway", name: "Joining a motorway", what: "Speed up, merge in, and leave again", via: [["britainSouthEast", 300], ["britainHills", 120]], intro: "Time for the motorway. We speed up on the slip road, so we're as fast as the other cars when we join them." },
   { id: "parking", name: "Parking", what: "Forwards into a bay, then backwards", park: true },
+  { id: "parallel", name: "Parking between two cars", what: "Backwards into a space by the kerb", more: true },
+  { id: "hill", name: "Hill starts", what: "Set off up a hill without rolling back", more: true },
+  { id: "night", name: "Driving at night", what: "See what's coming in the dark", more: true },
+  { id: "rain", name: "Rain and fog", what: "Stop on a wet road, and keep a safe gap", more: true },
+  { id: "overtake", name: "Overtaking", what: "Get safely past a slow truck", more: true },
+  { id: "works", name: "Road works", what: "Move over when your lane is closed", more: true },
+  { id: "lanes", name: "Changing lanes", what: "Look, signal, move, on the motorway", more: true },
+  { id: "ambulance", name: "Letting an ambulance past", what: "Hear the siren? Get out of its way", more: true },
   { id: "test", name: "Driving test", what: "Everything together. Pass it to get your licence", test: true, via: [["britainSouthEast", 300], ["britainHills", 130], [-300, 0], "park"], intro: "Hello. This is your driving test. I'll tell you where to go, but I won't help. Drive safely, and good luck." },
 ];
 
@@ -27,5 +36,12 @@ export const FAULTS = {
   missed: { name: "Missed a turning", say: "We missed that one. Never mind, I've found another way." },
   stop: { name: "Stopped too late", say: "That was a little too far. Start braking sooner." },
   bay: { name: "Not straight in the bay", say: "" },
+  look: { name: "Didn't look behind first", say: "Always look behind before you move over." },
+  close: { name: "Too close to the one in front", say: "We're too close! Slow down, and leave a gap." },
+  roll: { name: "Rolled back on a hill", say: "We rolled back! Hold BRAKE, press GAS, then let go of BRAKE." },
+  cone: { name: "Hit a cone", say: "Oops, that was a cone!" },
+  late: { name: "Moved over too late", say: "Our lane has run out! Move over sooner next time." },
+  works: { name: "Too fast through road works", say: "Slow down. People could be working here." },
+  block: { name: "Got in the ambulance's way", say: "It can't get past! Move over to the left." },
 };
 export const ALLOWED = 5; // small faults you can have in the test and still pass

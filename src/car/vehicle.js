@@ -338,7 +338,8 @@ export class Vehicle {
     } else {
       this.yawRate *= 1 - 0.8 * dt;
     }
-    if (Math.abs(vLong) < 0.05 && throttle === 0 && !(reverse > 0)) vLong = 0;
+    const holds = !this.rollsBack || brake > 0.5; // (parked where it stops, or held by the brake)
+    if (Math.abs(vLong) < 0.05 && throttle === 0 && !(reverse > 0) && holds) vLong = 0;
 
     this.heading += this.yawRate * dt;
     const s2 = Math.sin(this.heading);
@@ -346,8 +347,9 @@ export class Vehicle {
     this.vx = s2 * vLong + c2 * vLat;
     this.vz = c2 * vLong - s2 * vLat;
 
-    // Gravity pulls you down hills (but a stopped car stays parked).
-    if (this.grounded && !(throttle === 0 && !(reverse > 0) && speed < 1.5)) {
+    // Gravity pulls you down hills (but a stopped car stays parked, unless
+    // it's learning hill starts with its foot off the brake: lessonMore.js).
+    if (this.grounded && !(holds && !(reverse > 0) && speed < 1.5 && (throttle === 0 || this.rollsBack))) {
       const n = this.world.getNormal(this.x, this.z, 1.5, this.y);
       this.vx += n[0] * G * n[1] * dt;
       this.vz += n[2] * G * n[1] * dt;

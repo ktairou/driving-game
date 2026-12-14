@@ -451,6 +451,39 @@ export class GameAudio {
     this._set(this.rumble.gain, level * 1.5, 0.4);
   }
 
+  // An emergency vehicle's siren: how loud (0 to 1), and from where (-1 left, 1 right).
+  setSiren(level, pan = 0) {
+    if (!this.ctx || (!this.siren && level < 0.01)) return;
+    const { ctx } = this;
+    if (!this.siren) {
+      // Two notes sliding up and down, quicker by turns, through a narrow filter.
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      o.frequency.value = 960;
+      const wail = ctx.createOscillator();
+      wail.type = "triangle";
+      wail.frequency.value = 0.34;
+      const depth = ctx.createGain();
+      depth.gain.value = 330;
+      wail.connect(depth).connect(o.frequency);
+      const f = ctx.createBiquadFilter();
+      f.type = "bandpass";
+      f.frequency.value = 1250;
+      f.Q.value = 0.9;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      const p = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+      o.connect(f).connect(g);
+      if (p) g.connect(p).connect(this.master);
+      else g.connect(this.master);
+      o.start();
+      wail.start();
+      this.siren = { g, p };
+    }
+    this._set(this.siren.g.gain, level * 0.3, 0.12);
+    if (this.siren.p) this._set(this.siren.p.pan, clamp(pan, -1, 1), 0.12);
+  }
+
   splash() {
     if (!this.ctx) return;
     this._burst("lowpass", 1200, 1, 1.4);

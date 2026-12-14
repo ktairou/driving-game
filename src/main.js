@@ -85,6 +85,7 @@ import { Rescue } from "./rescue.js";
 import { SpeedPhotos } from "./speedPhotos.js";
 import { PhotoAlbum } from "./album.js";
 import { FinishShow } from "./finishShow.js";
+import { Beacons } from "./beacons.js";
 import { PictureCheck } from "./pictureCheck.js";
 
 const $ = (id) => document.getElementById(id);
@@ -425,6 +426,7 @@ async function start() {
   weather.set(settings.weather);
   const rainbow = new Rainbow(scene);
   const daynight = new DayNight(scene, sky, pipeline, weather, settings.hour);
+  let schoolHour = null; // (your own time of day, while a driving lesson has another)
   const nightLights = new NightLights(scene, { world, town, car, lod });
   for (const t of traffic.types) if (t.lights) nightLights.addTrafficLights(t.lights);
 
@@ -646,6 +648,8 @@ async function start() {
       show: finishShow,
     },
   });
+  // Blue lights and sirens, on any emergency vehicle that's on its way somewhere.
+  const beacons = new Beacons(scene, (level, pan) => audio.setSiren(level, pan));
   // ---------- Driving school ----------
   const lessons = new Lessons({
     scene,
@@ -658,9 +662,28 @@ async function start() {
     input: () => input,
     fuel,
     carParks,
+    roadworks: () => roadworks.zones,
+    beacons,
     settings,
     save: saveSettings,
     hooks: {
+      kinds: { load: trafficKind, release: releaseKinds },
+      // A lesson's own time of day and weather, until it's put back.
+      sky: ({ hour, weather: id }) => {
+        const was = { hour: daynight.hour, weather: weather.mode };
+        if (hour !== undefined) {
+          daynight.hour = hour;
+          schoolHour = was.hour;
+        }
+        if (id) weather.set(id);
+        return () => {
+          if (hour !== undefined) {
+            daynight.hour = was.hour;
+            schoolHour = null;
+          }
+          if (id) weather.set(was.weather);
+        };
+      },
       place: (x, z, heading) => {
         vehicle.place(x, z, heading);
         chase._first = true;
@@ -800,7 +823,7 @@ async function start() {
     const i = TIME_PRESETS.findIndex((p) => p.id === daynight.phase);
     const next = TIME_PRESETS[(i + 1) % TIME_PRESETS.length];
     daynight.jumpTo(next.id);
-    settings.hour = daynight.hour;
+    settings.hour = schoolHour ?? daynight.hour;
     saveSettings(settings);
     toast(next.name);
   });
@@ -1107,7 +1130,7 @@ async function start() {
     else if (did === "sleep") {
       daynight.hour = 7;
       daynight.update(0);
-      settings.hour = daynight.hour;
+      settings.hour = schoolHour ?? daynight.hour;
       saveSettings(settings);
       homeParts.inside.act("stand");
       toast("Good morning. It's seven o'clock");
@@ -1859,6 +1882,7 @@ async function start() {
     carFx.begin();
     traffic.update(dt, mode === "foot" ? people.player : vehicle, chase.camera);
     plates.update(chase.camera);
+    beacons.update(dt, daynight.night, chase.camera);
     // (A car that has just driven into you backs off to where it was: it never pushes you along.)
     if (mode !== "foot" && mode !== "fly") traffic.keepOff(vehicle);
     flights.traffic(dt, me.x, me.z);
@@ -1928,7 +1952,7 @@ async function start() {
     saveTimer -= dt;
     if (saveTimer <= 0) {
       saveTimer = 20;
-      settings.hour = daynight.hour;
+      settings.hour = schoolHour ?? daynight.hour;
       settings.fuel = fuel.level;
       saveSettings(settings);
     }
@@ -2276,7 +2300,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, picture, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, picture, beacons, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 
