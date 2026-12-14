@@ -1,4 +1,5 @@
 import { Color3, DynamicTexture, HemisphericLight, Mesh, MeshBuilder, PBRMaterial, PointLight, StandardMaterial, Texture, Vector3, VertexBuffer } from "@babylonjs/core";
+import { HALL, hallKinds, hallMovers, hallRoom } from "./bigShopRooms.js";
 
 // ---------- Going into the shops ---------------------------------------------
 // On foot by a shop's door in town (town.js gives each shop's door, name and
@@ -11,6 +12,9 @@ import { Color3, DynamicTexture, HemisphericLight, Mesh, MeshBuilder, PBRMateria
 //
 // There is one shop room, far under the ground, set out afresh for each shop
 // you go into (every kind is built once; only that kind's things are shown).
+// Beside it is a bigger one, for the big shops out on the roads
+// (bigShops.js; what's in them is bigShopRooms.js), where you fill a basket
+// and pay at the till.
 // Its windows show a picture of a street outside. It's lit by its own lamps.
 //
 // The room's frame: a across it (x), d from the front wall in (z), h up.
@@ -24,6 +28,11 @@ const HIGH = 3.3; // ...and this high
 const EYE = 1.62;
 const BODY = 0.28;
 const DOOR_REACH = 2.0; // this near a shop's door (outside) you can go in
+// The two rooms: half the width, the depth, where the middle is, and its lamps.
+const ROOMS = {
+  room: { A: HALF_A, D: DEPTH, x: 0, lampH: 1.8, lamp: 9, range: 16, fill: 0.9 },
+  hall: { A: HALL.A, D: HALL.D, x: HALL.x, lampH: 2.2, lamp: 9, range: 30, fill: 0.72 },
+};
 
 // The kind of shop, from its name; and what you buy there.
 function kindOf(name) {
@@ -61,12 +70,16 @@ const BUY = {
   "Rug Shop": "a small rug",
   "Lamp Shop": "a lamp",
 };
+// What's going on in the pet and toy shops for a while after you've stroked,
+// fed or tooted something (seconds left, in the state).
+const BUSY = ["toot", "hop", "wag", "feed", "bob"];
 // Walls, by kind.
 const WALLS = { cafe: "#efe2cc", bakery: "#f6ecc8", books: "#2f4a3a", florist: "#e8f0e4", chemist: "#f4f6f7", news: "#e9edf3", barber: "#f2f2ee", wine: "#6e3b2c", market: "#d9a46a" };
 // The street outside the windows, by town style.
 const STREET = {
   british: { sky: "#9cc4e8", walls: ["#9a4b3a", "#c9a46a", "#efe7d6", "#b45a44"] },
   paris: { sky: "#a9cbe8", walls: ["#efe2c4", "#e8d8b8", "#f2e8d2", "#dcc9a6"] },
+  roadside: { sky: "#9cc4e8", fields: true },
   city: { sky: "#a4c2df", walls: ["#7d8288", "#a8642f", "#c9c4ba", "#5b6066"] },
   desert: { sky: "#bcd6ee", walls: ["#e8c99a", "#fbf3e3", "#d9bd90", "#eedcb8"] },
 };
@@ -107,6 +120,26 @@ function terracotta(g, W, H) {
     g.fillRect((i * W) / n + 2, (j * H) / n + 2, W / n - 4, H / n - 4);
   }
 }
+// Pale tiles; and a toy shop's squares of every colour.
+function pale(g, W, H) {
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+    const k = ((i + j) % 2) * 8;
+    g.fillStyle = `rgb(${196 - k}, ${199 - k}, ${198 - k})`;
+    g.fillRect((i * W) / 2, (j * H) / 2, W / 2, H / 2);
+  }
+  g.fillStyle = "#9da1a0";
+  for (const p of [0, 0.5]) {
+    g.fillRect(p * W, 0, 2, H);
+    g.fillRect(0, p * H, W, 2);
+  }
+}
+function playmat(g, W, H) {
+  const c = ["#5fb6e8", "#f6c945", "#f08a5a", "#7cc66a"];
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+    g.fillStyle = c[j * 2 + i];
+    g.fillRect((i * W) / 2, (j * H) / 2, W / 2, H / 2);
+  }
+}
 // Book spines: rows of colours, a few lighter titles.
 function spines(g, W, H) {
   g.fillStyle = "#3a2a1c";
@@ -138,6 +171,7 @@ function spines(g, W, H) {
 function kit(scene) {
   const groups = new Map();
   let set = "room";
+  let ox = IX; // (where the middle of the room being furnished is)
   const add = (mat, col, m) => {
     if (col) {
       const c = lin(col);
@@ -152,35 +186,39 @@ function kit(scene) {
     return m;
   };
   return {
-    use(s) {
+    use(s, x = 0) {
       set = s;
+      ox = IX + x;
     },
     box(mat, col, a, d, h, sa, sh, sd) {
       const m = MeshBuilder.CreateBox("shopPart", { width: sa, height: sh, depth: sd }, scene);
-      m.position.set(IX + a, IY + h + sh / 2, IZ + d);
+      m.position.set(ox + a, IY + h + sh / 2, IZ + d);
       return add(mat, col, m);
     },
     cyl(mat, col, a, d, h, diam, sh, top = diam, tess = 14) {
       const m = MeshBuilder.CreateCylinder("shopPart", { diameterTop: top, diameterBottom: diam, height: sh, tessellation: tess }, scene);
-      m.position.set(IX + a, IY + h + sh / 2, IZ + d);
+      m.position.set(ox + a, IY + h + sh / 2, IZ + d);
       return add(mat, col, m);
     },
+    // (There are a great many little ones in the big shops: those are plainer.)
     ball(mat, col, a, d, h, diam, squash = 1) {
-      const m = MeshBuilder.CreateSphere("shopPart", { diameterX: diam, diameterZ: diam, diameterY: diam * squash, segments: 6 }, scene);
-      m.position.set(IX + a, IY + h, IZ + d);
+      const m = MeshBuilder.CreateSphere("shopPart", { diameterX: diam, diameterZ: diam, diameterY: diam * squash, segments: ox === IX ? 6 : diam < 0.12 ? 1 : diam < 0.25 ? 3 : diam < 0.6 ? 4 : 8 }, scene);
+      m.position.set(ox + a, IY + h, IZ + d);
       return add(mat, col, m);
     },
     // A picture on a wall, facing `face` (+d, -d, +a, -a); its middle yMid up.
     plane(mat, a, d, yMid, w, h, face) {
       const m = MeshBuilder.CreatePlane("shopPart", { width: w, height: h }, scene);
       const f = { "+d": [0, 1], "-d": [0, -1], "+a": [1, 0], "-a": [-1, 0] }[face];
-      m.position.set(IX + a, IY + yMid, IZ + d);
+      m.position.set(ox + a, IY + yMid, IZ + d);
       m.rotation.y = Math.atan2(-f[0], -f[1]);
       return add(mat, null, m);
     },
-    floor(mat) {
-      const m = MeshBuilder.CreateGround("shopPart", { width: HALF_A * 2, height: DEPTH }, scene);
-      m.position.set(IX, IY, IZ + DEPTH / 2);
+    floor(mat, { A, D }) {
+      const m = MeshBuilder.CreateGround("shopPart", { width: A * 2, height: D }, scene);
+      // (The pattern the same size in either room.)
+      m.setVerticesData(VertexBuffer.UVKind, m.getVerticesData(VertexBuffer.UVKind).map((v, i) => (i % 2 ? (v * D) / DEPTH : (v * A) / HALF_A)));
+      m.position.set(ox, IY, IZ + D / 2);
       return add(mat, null, m);
     },
     merge(mats) {
@@ -202,6 +240,7 @@ function kit(scene) {
         m.material = mats[mat];
         m.isPickable = false;
         m.freezeWorldMatrix();
+        m.geometry.fixed = true; // (memory.js lets go of its copy)
         m.setEnabled(false);
         (sets[s] ??= []).push(m);
       }
@@ -259,6 +298,8 @@ export function buildShops(scene, shops) {
     glow: pbr("shopGlow", 0.5),
     floorWood: floorMat("shopFloorWood", boards, [3, 3.75]),
     floorTile: floorMat("shopFloorTile", checker, [5, 6.25]),
+    floorPale: floorMat("shopFloorPale", pale, [4, 5]),
+    floorPlay: floorMat("shopFloorPlay", playmat, [4, 5]),
     floorStone: floorMat("shopFloorStone", terracotta, [4, 5]),
     books: pbr("shopBooks", 0.8),
     window: shown("shopWindowMat", windowTex),
@@ -329,15 +370,17 @@ export function buildShops(scene, shops) {
   const blocksOf = {};
   const spotsOf = {};
   const peopleOf = {};
-  const begin = (kind, floor, walls) => {
-    K.use(kind);
-    kinds[kind] = { floor, walls };
-    K.floor(floor);
+  const keeperOf = {};
+  const begin = (kind, floor, walls, room = "room") => {
+    K.use(kind, ROOMS[room].x);
+    kinds[kind] = { floor, walls, room };
+    K.floor(floor, ROOMS[room]);
     blocksOf[kind] = [];
     spotsOf[kind] = [];
   };
   const block = (kind, a0, a1, d0, d1) => blocksOf[kind].push([a0, a1, d0, d1]);
-  const seat = (kind, a, d, look) => spotsOf[kind].push({ a, d, r: 1.0, id: "sit", label: "Sit down", pose: { a, d, yaw: look, h: 1.12 } });
+  // (`plate`: where food goes in front of it.)
+  const seat = (kind, a, d, look, plate = null) => spotsOf[kind].push({ a, d, r: 1.0, id: "sit", label: "Sit down", pose: { a, d, yaw: look, h: 1.12 }, plate });
   const chair = (a, d, look, col = "#3a2a20") => {
     box("wood", col, a, d, 0.44, 0.42, 0.05, 0.42);
     for (const [x, z] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) box("wood", col, a + x, d + z, 0, 0.04, 0.44, 0.04);
@@ -543,8 +586,18 @@ export function buildShops(scene, shops) {
   }
   peopleOf.market = [{ a: 2.0, d: 3.2, h: Math.PI / 2 }, { a: 2.0, d: 6.4, h: Math.PI / 2 }];
 
+  // The big shops' room, and what's in each.
+  const st = { on: false, shop: null, kind: null, a: 0, d: 1, yaw: 0, pitch: 0, pose: null, lookYaw: 0, lookPitch: 0, eyeH: EYE, basket: [], bought: [], t: 0 };
+  for (const k of BUSY) st[k] = 0;
+  K.use("hall", HALL.x);
+  hallRoom({ K });
+  const movers = hallKinds({ K, begin, block, seat, shelves, row, plant, chair, spotsOf, peopleOf, keeperOf, st });
+  hallMovers({ K });
+
   const sets = K.merge(mats);
   const meshes = Object.values(sets).flat();
+  // (What moves is moved about every frame while you're in its shop.)
+  for (const [s, list] of Object.entries(sets)) if (s.includes("~")) for (const m of list) m.unfreezeWorldMatrix();
 
   // Lit by its own lamps (main.js keeps the sun off it).
   const fill = new HemisphericLight("shopFill", new Vector3(0, 1, 0), scene);
@@ -570,6 +623,38 @@ export function buildShops(scene, shops) {
     const H = 256;
     g.fillStyle = night ? "#0d1424" : s.sky;
     g.fillRect(0, 0, W, H);
+    if (s.fields) {
+      // Out of town: hills, the road, and the cars parked outside.
+      for (const [y, amp, col] of [[92, 26, night ? "#1b2a22" : "#8fb86a"], [118, 14, night ? "#15231a" : "#6fa04c"]]) {
+        g.fillStyle = col;
+        g.beginPath();
+        g.moveTo(0, H);
+        for (let x = 0; x <= W; x += 8) g.lineTo(x, y - Math.sin((x / W) * Math.PI * 2 + amp) * amp);
+        g.lineTo(W, H);
+        g.fill();
+      }
+      g.fillStyle = night ? "#1e1f22" : "#5a5d63";
+      g.fillRect(0, 136, W, 26);
+      g.fillRect(0, 172, W, 84);
+      g.fillStyle = night ? "#8a8a8a" : "#f0f0f0";
+      for (let x = 0; x < W; x += 50) g.fillRect(x, 148, 28, 2);
+      ["#c0392b", "#2e6db4", "#d8dce0", "#2b2f33", "#e5b13a"].forEach((c, i) => {
+        const x = 14 + i * 102;
+        g.fillStyle = "#22262b";
+        g.fillRect(x + 8, 222, 12, 12);
+        g.fillRect(x + 50, 222, 12, 12);
+        g.fillStyle = c;
+        g.fillRect(x, 200, 70, 24);
+        g.fillRect(x + 10, 184, 50, 18);
+        g.fillStyle = night ? "#2a3040" : "#a9c4d8";
+        g.fillRect(x + 14, 187, 42, 13);
+        g.fillStyle = night ? "#fff2b0" : "#f4f4f0";
+        g.fillRect(x + 4, 206, 10, 6);
+        g.fillRect(x + 56, 206, 10, 6);
+      });
+      windowTex.update(true);
+      return;
+    }
     // The buildings across the road, with their windows (lit at night).
     let x = -20;
     let k = 0;
@@ -633,7 +718,7 @@ export function buildShops(scene, shops) {
     g.font = "bold 24px sans-serif";
     g.fillText("MENU", 92, 42);
     g.font = "16px sans-serif";
-    const items = kind === "bakery" ? [["Loaf", "2.20"], ["Baguette", "1.40"], ["Croissant", "1.10"], ["Iced bun", "0.90"], ["Apple pie", "3.50"]] : [["Coffee", "2.80"], ["Tea", "2.20"], ["Hot chocolate", "3.00"], ["Cake", "3.20"], [name.includes("Pizza") ? "Pizza slice" : "Sandwich", "4.50"]];
+    const items = kind === "chips" ? [["Fish and chips", "7.50"], ["Sausage, chips", "4.80"], ["Fishcake", "2.20"], ["Mushy peas", "1.50"], ["Fizzy drink", "1.40"]] : kind === "bakery" ? [["Loaf", "2.20"], ["Baguette", "1.40"], ["Croissant", "1.10"], ["Iced bun", "0.90"], ["Apple pie", "3.50"]] : [["Coffee", "2.80"], ["Tea", "2.20"], ["Hot chocolate", "3.00"], ["Cake", "3.20"], [name.includes("Pizza") ? "Pizza slice" : "Sandwich", "4.50"]];
     items.forEach(([n, p], i) => {
       g.fillText(n, 22, 82 + i * 32);
       g.fillText(p, 186, 82 + i * 32);
@@ -647,13 +732,29 @@ export function buildShops(scene, shops) {
   drawMenu("", "cafe");
 
   // ---- You, walking about inside.
-  const st = { on: false, shop: null, kind: null, a: 0, d: 1, yaw: 0, pitch: 0, pose: null, lookYaw: 0, lookPitch: 0, eyeH: EYE };
+  const room = () => ROOMS[kinds[st.kind].room];
   const free = (a, d) => {
-    if (a < -A + BODY || a > A - BODY || d < 0.35 || d > DEPTH - BODY) return false;
+    const R = room();
+    if (a < -R.A + BODY || a > R.A - BODY || d < 0.35 || d > R.D - BODY) return false;
     return !blocksOf[st.kind].some(([a0, a1, d0, d1]) => a > a0 - BODY && a < a1 + BODY && d > d0 - BODY && d < d1 + BODY);
   };
   const crowd = []; // the figures inside (people.js), shown in the shop you're in
   let dusk = 0;
+  // "some apples, a bottle of milk and some cheese"
+  const listed = (things) => (things.length > 1 ? `${things.slice(0, -1).join(", ")} and ${things[things.length - 1]}` : things[0]);
+  const labelOf = (p) => {
+    const n = st.basket.length;
+    if (p.id === "buy") return `Buy ${BUY[st.shop.name] ?? "something"}`;
+    if (p.id === "take") return `${st.kind === "chips" ? "Order" : "Pick up"} ${p.what}`;
+    if (p.id === "pay") return `Pay for ${n === 1 ? st.basket[0] : `${n} things`}`;
+    return p.plate && st.bought.length ? "Sit down and eat" : p.label;
+  };
+  const showMeal = (plate) => {
+    for (const m of sets["chips~meal"]) {
+      m.setEnabled(!!plate);
+      if (plate) m.position.set(HALL.x + plate.a, plate.h, plate.d);
+    }
+  };
   const shopsAPI = {
     meshes,
     list: shops,
@@ -665,13 +766,13 @@ export function buildShops(scene, shops) {
       return st.shop;
     },
     // Figures for people.js to stand in the shop: [{ x, y, z, heading }] slots, filled on enter.
-    slots: 3,
+    slots: 6,
     // The shop whose door you're at (outside), or null.
     near(x, z) {
       let best = null;
-      let bd = DOOR_REACH;
+      let bd = 1;
       for (const s of shops) {
-        const d = Math.hypot(x - (s.x + s.nx * 0.9), z - (s.z + s.nz * 0.9));
+        const d = Math.hypot(x - (s.x + s.nx * 0.9), z - (s.z + s.nz * 0.9)) / (s.reach ?? DOOR_REACH);
         if (d < bd) {
           bd = d;
           best = s;
@@ -685,7 +786,7 @@ export function buildShops(scene, shops) {
       crowd.push(...list);
     },
     enter(shop) {
-      const kind = kindOf(shop.name);
+      const kind = shop.big ?? kindOf(shop.name);
       st.on = true;
       st.shop = shop;
       st.kind = kind;
@@ -693,9 +794,18 @@ export function buildShops(scene, shops) {
       st.d = 1.0;
       st.yaw = 0;
       st.pitch = 0;
+      for (const k of BUSY) st[k] = 0;
       st.pose = null;
       st.eyeH = EYE;
-      for (const [s, list] of Object.entries(sets)) for (const m of list) m.setEnabled(s === "room" || s === kind);
+      st.basket = [];
+      st.bought = [];
+      const R = room();
+      for (const [s, list] of Object.entries(sets)) for (const m of list) m.setEnabled(s === kinds[kind].room || s.split("~")[0] === kind);
+      showMeal(null);
+      lamp.position.set(IX + R.x, IY + R.lampH, IZ + R.D / 2);
+      lamp.intensity = R.lamp;
+      lamp.range = R.range;
+      fill.intensity = R.fill;
       mats.wall.albedoColor = lin(kinds[kind].walls);
       drawStreet(shop.style, dusk > 0.5);
       drawSign(shop.name, kind);
@@ -703,12 +813,12 @@ export function buildShops(scene, shops) {
       fill.setEnabled(true);
       lamp.setEnabled(true);
       // The shopkeeper behind the counter, and the customers.
-      const spots = [{ a: -3.25, d: 5.2 + ((shop.name.length % 3) - 1) * 0.8, h: Math.PI / 2 }, ...peopleOf[kind]];
+      const spots = [keeperOf[kind] ?? { a: -3.25, d: 5.2 + ((shop.name.length % 3) - 1) * 0.8, h: Math.PI / 2 }, ...peopleOf[kind]];
       crowd.forEach((p, i) => {
         const s = spots[i];
         p.hidden = !s;
         if (!s) return;
-        p.x = IX + s.a;
+        p.x = IX + R.x + s.a;
         p.z = IZ + s.d;
         p.y = IY;
         p.heading = s.h;
@@ -722,12 +832,16 @@ export function buildShops(scene, shops) {
       lamp.setEnabled(false);
       for (const p of crowd) p.hidden = true;
       const s = st.shop;
-      return { x: s.x + s.nx * 1.3, z: s.z + s.nz * 1.3, heading: Math.atan2(s.nx, s.nz) };
+      const out = s.big ? 2.2 : 1.3;
+      return { x: s.x + s.nx * out, z: s.z + s.nz * out, heading: Math.atan2(s.nx, s.nz) };
     },
     setDusk(d) {
       dusk = d;
     },
     update(dt, stickX, stickY) {
+      st.t += dt;
+      for (const k of BUSY) st[k] = Math.max(0, st[k] - dt);
+      for (const o of movers[st.kind] ?? []) for (const m of sets[o.set]) o.update(m, st.t, dt);
       if (st.pose) {
         st.lookYaw = Math.max(-1.5, Math.min(1.5, st.lookYaw + stickX * 1.6 * dt));
         st.lookPitch = Math.max(-0.7, Math.min(0.9, st.lookPitch - stickY * 1.1 * dt));
@@ -743,34 +857,61 @@ export function buildShops(scene, shops) {
           break;
         }
       }
+      // (By the pens and the train set, you look down into them.)
+      const down = spotsOf[st.kind].some((p) => p.down && Math.hypot(p.a - st.a, p.d - st.d) < p.r && Math.cos(st.yaw - Math.atan2(p.down[0] - st.a, p.down[1] - st.d)) > 0.6);
+      st.pitch += ((down ? -0.42 : 0) - st.pitch) * Math.min(1, dt * 4);
       const want = st.pose ? st.pose.h : EYE;
       st.eyeH += (want - st.eyeH) * Math.min(1, dt * 8);
     },
     actions() {
       if (st.pose) return [{ id: "shop:stand", label: "Stand up" }];
       const out = [];
-      if (st.d < 1.7 && Math.abs(st.a) < 1.2) out.push({ id: "shop:out", label: "Go outside" });
+      if (st.d < (st.shop.big ? 2 : 1.7) && Math.abs(st.a) < (st.shop.big ? 1.9 : 1.2)) out.push({ id: "shop:out", label: "Go outside" });
       spotsOf[st.kind]
         .map((p, i) => ({ p, i, dist: Math.hypot(p.a - st.a, p.d - st.d) }))
-        .filter((o) => o.dist < o.p.r)
+        .filter((o) => o.dist < o.p.r && (o.p.id !== "pay" || st.basket.length))
         .sort((x, y) => x.dist - y.dist)
         .slice(0, 2)
-        .forEach(({ p, i }) => out.push({ id: `shop:spot:${i}`, label: p.id === "buy" ? `Buy ${BUY[st.shop.name] ?? "something"}` : p.label }));
+        .forEach(({ p, i }) => out.push({ id: `shop:spot:${i}`, label: labelOf(p) }));
       return out;
     },
     // Returns what main.js must do: "outside", or { toast }.
     act(id) {
       if (id === "shop:out") return "outside";
       if (id === "shop:stand") {
+        showMeal(null);
         st.pose = null;
         return null;
       }
       const p = spotsOf[st.kind][Number(id.split(":")[2])];
       if (!p) return null;
       if (p.id === "buy") return { toast: `You bought ${BUY[st.shop.name] ?? "something"}. Thank you!` };
+      const chippy = st.kind === "chips";
+      if (p.id === "take") {
+        const where = chippy ? "Pay at the till" : "Pay at the till by the door";
+        // (One of each is plenty.)
+        if (st.basket.includes(p.what)) return { toast: `You've already got ${p.what}. ${where}` };
+        st.basket.push(p.what);
+        return { toast: chippy ? `You ordered ${p.what}. ${where}` : `You picked up ${p.what}. ${where}` };
+      }
+      if (p.id === "pay") {
+        const got = st.basket.splice(0);
+        st.bought.push(...got);
+        return { toast: `You bought ${got.length > 3 ? `${got.length} things` : listed(got)}. ${chippy ? "Now find a table!" : "Thank you!"}`, sound: "ding" };
+      }
+      if (p.id === "look") {
+        for (const k of BUSY) if (p[k]) st[k] = p[k];
+        return { toast: p.toast, sound: p.toot ? "toot" : p.wag ? "woof" : null };
+      }
       st.pose = p.pose;
       st.lookYaw = 0;
       st.lookPitch = -0.1;
+      if (p.plate && st.bought.length) {
+        const fish = st.bought.includes("fish and chips");
+        showMeal(fish ? p.plate : null);
+        if (fish) st.lookPitch = -0.45;
+        return { toast: fish ? "Yum! Hot and crispy" : "Yum! That's tasty" };
+      }
       if (p.id === "haircut") return { toast: "Snip, snip... looking sharp!" };
       return null;
     },
@@ -780,11 +921,13 @@ export function buildShops(scene, shops) {
       const a = st.pose ? st.pose.a : st.a;
       const d = st.pose ? st.pose.d : st.d;
       const c = Math.cos(pitch);
-      const eye = [IX + a, IY + st.eyeH, IZ + d];
+      const eye = [IX + room().x + a, IY + st.eyeH, IZ + d];
       return { eye, ahead: [eye[0] + Math.sin(yaw) * c, eye[1] + Math.sin(pitch), eye[2] + Math.cos(yaw) * c] };
     },
     // (For tests.)
     _state: st,
+    _spots: (kind) => spotsOf[kind],
+    _free: free,
     _kindOf: kindOf,
   };
   return shopsAPI;

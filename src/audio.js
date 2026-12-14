@@ -611,6 +611,43 @@ export class GameAudio {
     o.stop(now + len + 0.02);
   }
 
+  // A note that rings (or not) and dies away: for the little shop sounds.
+  _note(type, from, to, volume, len, delay = 0) {
+    const ctx = this.ctx;
+    const at = ctx.currentTime + delay;
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(from, at);
+    o.frequency.exponentialRampToValueAtTime(to, at + len);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(volume, at + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+    o.connect(g).connect(this.master);
+    o.start(at);
+    o.stop(at + len + 0.02);
+  }
+
+  // In the big shops: the till, the toy train's whistle, the puppies.
+  ding() {
+    if (!this.ctx) return;
+    this._note("sine", 1568, 1568, 0.2, 0.5);
+    this._note("sine", 2093, 2093, 0.2, 0.9, 0.12);
+  }
+
+  toot() {
+    if (!this.ctx) return;
+    for (const [at, len] of [[0, 0.22], [0.32, 0.5]]) for (const f of [740, 932]) this._note("triangle", f, f * 0.98, 0.12, len, at);
+  }
+
+  woof() {
+    if (!this.ctx) return;
+    for (const at of [0, 0.28, 0.75]) {
+      this._note("sawtooth", 620, 260, 0.14, 0.13, at);
+      this._burst("bandpass", 900, 0.25, 0.07, this.white, at);
+    }
+  }
+
   // One pip of the parking sensors (parking.js), `len` seconds long: back to
   // back they make the steady tone when you're very close.
   parkBeep(len = 0.07) {

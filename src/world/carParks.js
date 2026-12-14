@@ -20,9 +20,9 @@ import { cleanTarmac, plainMaterial, rgb } from "./materials.js";
 //                 18 - 25    the back aisle (joined to the way in at both ends)
 //                 25 - 30.5  the back row
 
-const EDGE = ROAD_HALF_WIDTH + 0.3; // the yard starts at the road's edge
-const PAD_U = 22; // half its length along the road
-const PAD_W = 31; // how far back it reaches from EDGE
+export const EDGE = ROAD_HALF_WIDTH + 0.3; // the yard starts at the road's edge
+export const PAD_U = 22; // half its length along the road
+export const PAD_W = 31; // how far back it reaches from EDGE
 const BAY = 2.7; // a bay's width
 const DEPTH = 5.5; // and length
 const END = 7; // the aisles round the ends of the middle rows
@@ -176,7 +176,7 @@ function toPark(p, x, z) {
 
 // Flattens the ground under the yard to the road's height, easing back to
 // the land around it. The road itself is left alone.
-function levelGround(world, p) {
+export function levelGround(world, p) {
   const isl = world.islandById(p.island.id);
   const { size, cell, minX, minZ, heights } = isl;
   const reach = Math.hypot(PAD_U + BLEND, EDGE + PAD_W + BLEND) + cell;
@@ -312,5 +312,5 @@ export function buildCarParks(scene, world, colliders, parks) {
     meshes.push(m);
   }
   const casters = meshes.filter((m) => m.material === mats.metal);
-  return { meshes, casters, lampSpots };
+  return { meshes, casters, lampSpots, mats };
 }

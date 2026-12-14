@@ -37,6 +37,28 @@ function drawFuelBadge(c, x, y, r) {
   c.fillRect(x - r * 0.38, y - r * 0.45, r * 0.5, r * 0.9);
   c.fillRect(x + r * 0.12, y - r * 0.2, r * 0.3, r * 0.12);
 }
+// The big shops (bigShops.js), shown as small shopping bags.
+let SHOPS = [];
+export function setBigShops(list) {
+  SHOPS = list;
+}
+
+function drawShopBadge(c, x, y, r) {
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  c.fillStyle = "#c2367f";
+  c.fill();
+  c.lineWidth = r * 0.22;
+  c.strokeStyle = "#ffffff";
+  c.stroke();
+  // The bag, and its handle.
+  c.fillStyle = "#ffffff";
+  c.fillRect(x - r * 0.42, y - r * 0.15, r * 0.84, r * 0.68);
+  c.beginPath();
+  c.arc(x, y - r * 0.15, r * 0.25, Math.PI, 0);
+  c.lineWidth = r * 0.14;
+  c.stroke();
+}
 // Drag strips and street race start gates, shown as small chequered badges
 // on both maps (each has mapX, mapZ); speed traps as small camera badges
 // (the towns' speed cameras smaller still).
@@ -303,6 +325,7 @@ export class MiniMap {
     drawCountryNames(c, -heading);
     drawRoute(c, route, progress);
     for (const s of FUEL) drawFuelBadge(c, ...toPx(s.x, s.z), 4.5);
+    for (const s of SHOPS) drawShopBadge(c, ...toPx(s.x, s.z), 5);
     for (const s of RACES) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
     for (const s of STREET) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
     for (const t of TRAPS) drawTrapBadge(c, ...toPx(t.mapX, t.mapZ), t.town ? 3 : 4);
@@ -349,6 +372,7 @@ export function drawNavMap(c, map, { cx, cy, zoom, northUp = false, route = "#2f
   drawCountryNames(c, northUp ? 0 : -st.heading);
   drawRoute(c, st.route, st.progress, route, 5);
   for (const s of FUEL) drawFuelBadge(c, ...toPx(s.x, s.z), 4.5);
+  for (const s of SHOPS) drawShopBadge(c, ...toPx(s.x, s.z), 5);
   for (const s of RACES) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
   for (const s of STREET) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
   if (st.destination) {
@@ -462,6 +486,15 @@ export class BigMap {
       c.fillText(p.name, sx, sy - 12);
     }
     for (const s of FUEL) drawFuelBadge(c, ...screen(s.x, s.z), 9);
+    for (const s of SHOPS) {
+      const [sx, sy] = screen(s.x, s.z);
+      drawShopBadge(c, sx, sy, 10);
+      c.lineWidth = 4;
+      c.strokeStyle = "rgba(0,0,0,0.55)";
+      c.strokeText(s.name, sx, sy - 15);
+      c.fillStyle = "#fff";
+      c.fillText(s.name, sx, sy - 15);
+    }
     for (const s of RACES) drawRaceBadge(c, ...screen(s.mapX, s.mapZ), 9);
     for (const s of STREET) drawRaceBadge(c, ...screen(s.mapX, s.mapZ), 9);
     for (const t of TRAPS) drawTrapBadge(c, ...screen(t.mapX, t.mapZ), t.town ? 6 : 8);
