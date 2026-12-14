@@ -1,7 +1,10 @@
-import { DARK_SKY_SIZE } from "./pictureSize.js";
-import { HDRCubeTexture, Vector3 } from "@babylonjs/core";
+import { DARK_SKY_SIZE, SKY_SIZE } from "./pictureSize.js";
+import { Texture, Vector3 } from "@babylonjs/core";
 import { clamp, lerp } from "./noise.js";
 import { LOOK } from "./look.js";
+import { report } from "./report.js";
+import { SKY_FILE } from "./sky.js";
+import { loadSky, skyFault } from "./skyLight.js";
 
 // One game day lasts this many real seconds (24 minutes: an hour a minute).
 const DAY_SECONDS = 24 * 60;
@@ -48,7 +51,7 @@ export class DayNight {
     this.weather = weather;
     this.hour = hour;
     this.night = 0;
-    this.skies = { day: { tex: sky.env, box: sky.skybox, sun: sky.toSun.clone(), gain: 1 } };
+    this.skies = { day: { tex: sky.env, box: sky.skybox, sun: sky.toSun.clone(), gain: 1, url: SKY_FILE, size: SKY_SIZE } };
     sky.skybox.alphaIndex = 0;
     this._dir = new Vector3();
     this._asked = new Set(); // the skies being fetched
@@ -61,9 +64,8 @@ export class DayNight {
     this._asked.add(name);
     try {
       const sun = await (await fetch(`assets/sky/sun_${name}.json`)).json();
-      const tex = await new Promise((resolve, reject) => {
-        const t = new HDRCubeTexture(`assets/sky/sky_${name}_2k.hdr`, this.scene, DARK_SKY_SIZE, false, true, false, true, () => resolve(t), (m) => reject(new Error(m)));
-      });
+      const url = `assets/sky/sky_${name}_2k.hdr`;
+      const tex = await loadSky(this.scene, url, DARK_SKY_SIZE);
       const box = this.scene.createDefaultSkybox(tex, true, 1500, 0, false);
       box.name = `sky_${name}`;
       box.applyFog = false;
@@ -73,10 +75,32 @@ export class DayNight {
       box.setEnabled(false);
       const dir = name === "night" ? MOON.clone() : new Vector3(...sun.direction).normalize();
       box.material.environmentIntensity = SKY_SHOW[name];
-      this.skies[name] = { tex, box, sun: dir, gain: SKY_GAIN[name] };
+      this.skies[name] = { tex, box, sun: dir, gain: SKY_GAIN[name], url, size: DARK_SKY_SIZE };
     } catch (err) {
       console.warn("couldn't load sky", name, err);
     }
+  }
+
+  // Any sky that has gone wrong is loaded afresh (pictureCheck.js). True if one had.
+  async mendSkies() {
+    let mended = false;
+    for (const [name, s] of Object.entries(this.skies)) {
+      const fault = skyFault(s.tex);
+      if (!fault) continue;
+      mended = true;
+      report.add("error", `The ${name} sky has gone wrong: ${fault}`);
+      const old = s.tex;
+      const tex = await loadSky(this.scene, s.url, s.size);
+      const m = s.box.material;
+      const shown = m.reflectionTexture;
+      m.reflectionTexture = tex.clone();
+      m.reflectionTexture.coordinatesMode = Texture.SKYBOX_MODE;
+      s.tex = tex;
+      if (this.scene.environmentTexture === old) this.scene.environmentTexture = tex;
+      shown?.dispose();
+      old.dispose();
+    }
+    return mended;
   }
 
   jumpTo(id) {

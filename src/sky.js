@@ -1,12 +1,13 @@
 import { SKY_SIZE } from "./pictureSize.js";
-import { HDRCubeTexture, DirectionalLight, Vector3, Color3, Scene, CascadedShadowGenerator, ShadowGenerator } from "@babylonjs/core";
+import { DirectionalLight, Vector3, Color3, Scene, CascadedShadowGenerator, ShadowGenerator } from "@babylonjs/core";
 import { LOOK } from "./look.js";
+import { loadSky } from "./skyLight.js";
+
+export const SKY_FILE = "assets/sky/sky_2k.hdr";
 
 export async function setupSky(scene) {
   const sun = await (await fetch("assets/sky/sun.json")).json();
-  const env = await new Promise((resolve, reject) => {
-    const t = new HDRCubeTexture("assets/sky/sky_2k.hdr", scene, SKY_SIZE, false, true, false, true, () => resolve(t), (m) => reject(new Error(m)));
-  });
+  const env = await loadSky(scene, SKY_FILE, SKY_SIZE);
   scene.environmentTexture = env;
   scene.environmentIntensity = 0.9;
 

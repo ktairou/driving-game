@@ -4,23 +4,26 @@ import { startFailed } from "./memory.js";
 // Makes sure the game can be seen. On an iPad it has opened to a black screen
 // with everything running behind it, and nothing said why. So for a while after
 // the start (and after coming back to the app, or a change of graphics level)
-// this looks at a few dots of the finished picture. If they're all black twice
+// this looks at a few dots of the finished picture. If nearly all are black twice
 // running, it writes down what it can find out (Settings > Problem report) and
 // tries to put it right, one thing at a time, gentlest first.
 
 const LOOKS = 20; // how many times to look, a second apart
-const DARK = 6; // of 255: a dot no brighter than this counts as black (a night road isn't)
+const DARK = 24; // of 255: a dot no brighter than this counts as black (the darkest night has few under 45)
+const BRIGHT = 5; // it takes this many brighter dots for the picture to be there (a lamp or two may still shine)
 const AGAIN = "drivingGame.black"; // when the game last started again because of this
 const COLS = [0.1, 0.3, 0.5, 0.7, 0.9];
 const ROWS = [0.08, 0.25, 0.5, 0.75, 0.94];
 
 export class PictureCheck {
+  // mendSkies(): loads afresh any sky that has gone wrong (a promise: true if one had).
   // rebuild(): makes the finishing effects afresh. resetCamera(): puts the camera back behind the car.
-  constructor({ engine, scene, camera, rebuild, resetCamera }) {
+  constructor({ engine, scene, camera, mendSkies, rebuild, resetCamera }) {
     this.engine = engine;
     this.scene = scene;
     this.camera = camera;
     this.fixes = [
+      ["a fresh sky", mendSkies],
       ["new finishing effects", rebuild],
       ["a fresh camera", resetCamera],
       ["no finishing effects", () => this._plain()],
@@ -28,6 +31,7 @@ export class PictureCheck {
     ];
     this.dot = new Uint8Array(4);
     this.said = false;
+    this.busy = false; // (a repair is still going on)
     this.watch();
     document.addEventListener("visibilitychange", () => document.hidden || this.watch());
   }
@@ -35,33 +39,33 @@ export class PictureCheck {
   // Look for a while from now.
   watch() {
     this.left = LOOKS;
-    this.due = 0.5;
+    this.due = performance.now() + 500;
     this.black = 0;
     this.tried = 0;
   }
 
-  // The brightest of the dots (0 to 255). Only right after a frame is drawn.
+  // How bright the dots are (0 to 255): the BRIGHTth brightest. Only right after a frame is drawn.
   brightest() {
     const { engine, dot } = this;
     const gl = engine._gl;
     engine.restoreDefaultFramebuffer();
     const w = gl.drawingBufferWidth;
     const h = gl.drawingBufferHeight;
-    let most = 0;
+    const all = [];
     for (const y of ROWS) {
       for (const x of COLS) {
         gl.readPixels(Math.floor(w * x), Math.floor(h * y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot);
-        most = Math.max(most, dot[0], dot[1], dot[2]);
-        if (most > DARK) return most;
+        all.push(Math.max(dot[0], dot[1], dot[2]));
       }
     }
-    return most;
+    return all.sort((a, b) => b - a)[BRIGHT - 1];
   }
 
   // Every frame, straight after it's drawn.
-  afterFrame(dt) {
-    if (this.left <= 0 || document.hidden || (this.due -= dt) > 0) return;
-    this.due = 1;
+  afterFrame() {
+    const now = performance.now();
+    if (this.left <= 0 || this.busy || document.hidden || now < this.due) return;
+    this.due = now + 1000;
     this.left--;
     const light = this.brightest();
     if (light > DARK) {
@@ -72,17 +76,25 @@ export class PictureCheck {
       return;
     }
     if (++this.black < 2) return;
-    if (!this.tried) report.add("error", `Black picture · ${this._facts()}`);
+    if (!this.tried) report.add("error", `Black picture (${light}) · ${this._facts()}`);
     const fix = this.fixes[this.tried];
     if (!fix) return;
     this.tried++;
     this.left = Math.max(this.left, 3);
-    this.due = 1.5;
+    this.due = now + 1500;
+    this._try(fix);
+  }
+
+  async _try([name, mend]) {
+    this.busy = true;
     try {
-      fix[1]();
+      // (Nothing for it to mend: on to the next.)
+      if ((await mend()) === false) this.due = 0;
+      else this.due = performance.now() + 1500;
     } catch (err) {
-      report.add("error", `Couldn't try ${fix[0]}: ${err?.message ?? err}`);
+      report.add("error", `Couldn't try ${name}: ${err?.message ?? err}`);
     }
+    this.busy = false;
   }
 
   _size() {

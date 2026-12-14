@@ -2229,6 +2229,7 @@ async function start() {
     engine,
     scene,
     camera: chase.camera,
+    mendSkies: () => daynight.mendSkies(),
     rebuild: () => {
       engine.wipeCaches(true);
       engine.resize(true);
@@ -2337,7 +2338,7 @@ async function start() {
     }
     watchFrameRate(dt);
     scene.render();
-    picture.afterFrame(dt);
+    picture.afterFrame();
   });
   if (lastStartFailed()) {
     toast("Started with lighter graphics");
