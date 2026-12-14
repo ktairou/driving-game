@@ -451,6 +451,25 @@ export class GameAudio {
     this._set(this.rumble.gain, level * 1.5, 0.4);
   }
 
+  // The fire crew's water hissing on the lava (volcanoRescue.js), 0 to 1.
+  setSpray(level) {
+    if (!this.ctx || (!this.spray && level < 0.01)) return;
+    if (!this.spray) {
+      const s = this.ctx.createBufferSource();
+      s.buffer = this.white;
+      s.loop = true;
+      const f = this.ctx.createBiquadFilter();
+      f.type = "bandpass";
+      f.frequency.value = 3200;
+      f.Q.value = 0.5;
+      this.spray = this.ctx.createGain();
+      this.spray.gain.value = 0;
+      s.connect(f).connect(this.spray).connect(this.master);
+      s.start();
+    }
+    this._set(this.spray.gain, level * 0.3, 0.25);
+  }
+
   // An emergency vehicle's siren: how loud (0 to 1), and from where (-1 left, 1 right).
   setSiren(level, pan = 0) {
     if (!this.ctx || (!this.siren && level < 0.01)) return;

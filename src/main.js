@@ -83,6 +83,7 @@ import { planSpeedTraps, planTownCameras, buildSpeedTraps, cameraEye } from "./w
 import { SpeedTraps } from "./traps.js";
 import { PhotoMode } from "./photo.js";
 import { Rescue } from "./rescue.js";
+import { VolcanoRescue } from "./volcanoRescue.js";
 import { SpeedPhotos } from "./speedPhotos.js";
 import { PhotoAlbum } from "./album.js";
 import { FinishShow } from "./finishShow.js";
@@ -536,7 +537,7 @@ async function start() {
       const t = traffic.type(id);
       if (t && !traffic.cars.some((c) => c.type === t)) dropKind(t);
     },
-    busy: () => lessons.active || race.state !== "idle" || street.state !== "idle" || rescue.state !== "idle",
+    busy: () => lessons.active || race.state !== "idle" || street.state !== "idle" || rescue.state !== "idle" || volcanoRescue.active,
   });
 
   // ---------- Drag races ----------
@@ -761,6 +762,7 @@ async function start() {
   // barrier (a road can end at one, like a drag strip's tyre wall).
   const resetCar = () => {
     endRaces();
+    volcanoRescue.cancel();
     const { road: r, index } = world.network.nearest(vehicle.x, vehicle.z, vehicle.y);
     const spot = (i) => {
       const [x, z] = r.points[i];
@@ -972,27 +974,63 @@ async function start() {
   // ---------- Out of fuel: calling for help ----------
   // A road service truck comes along the roads and fills you up for free.
   // Come close to a volcano and it wakes up (world/volcanoes.js). If the lava
-  // has you, you're put back where its road begins.
+  // or a flying rock gets you, you're stuck till you call for help (below).
   const volcanoes = new Volcanoes(
     scene,
     world,
     {
       toast,
       boom: (loud) => audio.boom(loud),
-      caught: (v) => {
-        audio.splash();
-        toast("Too hot! Putting you back on the road");
-        fade(() => {
-          if (mode === "foot") setMode("drive");
-          autodriver.stop();
-          $("auto-chip").hidden = true;
-          vehicle.place(v.spot.x, v.spot.z, v.spot.heading + Math.PI, v.spot.y);
-          chase._first = true;
-        });
+      caught: (v, how, from) => {
+        endRaces();
+        rescue.cancel();
+        autodriver.stop();
+        $("auto-chip").hidden = true;
+        if (how === "rock") {
+          audio.crash(1);
+          chase.shake = 1;
+          if (mode === "drive") {
+            // (A dent where it hit.)
+            const s = Math.sin(vehicle.heading);
+            const c = Math.cos(vehicle.heading);
+            const dx = from.x - vehicle.x;
+            const dz = from.z - vehicle.z;
+            const l = Math.hypot(dx, dz) || 1;
+            const half = car.geometry.halfWidth ?? 1;
+            const lx = Math.max(-half, Math.min(half, dx * c - dz * s));
+            const lz = dx * s + dz * c;
+            damage.hit({ x: from.x, y: vehicle.y + 1, z: from.z, nx: -dx / l, nz: -dz / l, lx, lz, nlx: -(dx * c - dz * s) / l, nlz: -(dx * s + dz * c) / l, speed: 11 });
+          }
+        } else audio.splash();
+        volcanoRescue.caught(v, how, playerPos());
       },
     },
     level !== "low",
   );
+  // Stuck there: a fire engine and an ambulance come when you call (volcanoRescue.js).
+  const volcanoRescue = new VolcanoRescue({
+    scene,
+    world,
+    traffic,
+    beacons,
+    volcanoes,
+    hooks: {
+      kinds: { load: trafficKind, release: releaseKinds },
+      toast,
+      spray: (level) => audio.setSpray(level),
+      safe: (v, then) =>
+        fade(() => {
+          if (mode === "foot") setMode("drive");
+          autodriver.stop();
+          $("auto-chip").hidden = true;
+          // (Facing out, so in the other lane from the one you'd drive in by.)
+          vehicle.place(2 * v.spot.roadX - v.spot.x, 2 * v.spot.roadZ - v.spot.z, v.spot.heading + Math.PI, v.spot.y);
+          damage.repair();
+          chase._first = true;
+          then();
+        }),
+    },
+  });
   const rescue = new Rescue({
     world,
     navigator,
@@ -1167,6 +1205,10 @@ async function start() {
   });
   $("btn-action").addEventListener("click", async () => {
     if (swapping) return;
+    if (volcanoRescue.holding) {
+      toast("Stay where you are! Help will get you out");
+      return;
+    }
     if (mode === "drive") {
       endRaces();
       // Step out on the driver's side. If that spot is far below the car (off
@@ -1800,7 +1842,7 @@ async function start() {
     input.update();
     // Out of fuel (or being filled up by the road service): the engine gives
     // nothing, and the self-driving gives up.
-    vehicle.engineOff = fuel.empty || rescue.holding;
+    vehicle.engineOff = fuel.empty || rescue.holding || volcanoRescue.holding;
     if (fuel.empty && autodriver.active) {
       autodriver.stop();
       $("auto-chip").hidden = true;
@@ -1831,6 +1873,7 @@ async function start() {
           guide = null;
         }
       }
+      if (volcanoRescue.holding) controls = IDLE;
       vehicle.dynamic = [...dynamicCars, ...people.colliders()];
       vehicle.speedCap = racing ? Infinity : speedCapAt();
       vehicle.update(dt, controls);
@@ -1869,7 +1912,8 @@ async function start() {
         if (homeParts.pool.swim(dt, input.stick.x, input.stick.y, chase.yaw, p) === "out") p.y = world.surfaceHeight(p.x, p.z, p.y + 1);
         nearbyCar = null;
       } else {
-        people.movePlayer(dt, input.stick.x, input.stick.y, chase.yaw, colliders, [...dynamicCars, ...own]);
+        const still = volcanoRescue.holding;
+        people.movePlayer(dt, still ? 0 : input.stick.x, still ? 0 : input.stick.y, chase.yaw, colliders, [...dynamicCars, ...own]);
         homeParts.pool.check(people.player);
         // Which car could you get into?
         const p = people.player;
@@ -1887,6 +1931,7 @@ async function start() {
     finishShow.update(realDt);
     speedTraps.update(dt);
     rescue.update(dt);
+    volcanoRescue.update(dt, playerPos());
     photos.update(dt);
     // Brake lights: the brake pedal, or Reverse or Gas stopping the car
     // rolling the other way (whoever is driving: you or the self-driving).
@@ -1899,7 +1944,7 @@ async function start() {
     // (A car that has just driven into you backs off to where it was: it never pushes you along.)
     if (mode !== "foot" && mode !== "fly") traffic.keepOff(vehicle);
     flights.traffic(dt, me.x, me.z);
-    volcanoes.update(dt, me.x, me.z, me.y, mode === "fly" || fading || race.state !== "idle" || street.state !== "idle" || homeParts.inside.on || !!shops.on);
+    volcanoes.update(dt, me.x, me.z, me.y, mode === "fly" || fading || race.state !== "idle" || street.state !== "idle" || homeParts.inside.on || !!shops.on || volcanoRescue.active);
     chase.shake = Math.max(chase.shake, volcanoes.shake * 0.75);
     audio.setRumble(volcanoes.noise);
     rotation.update(dt, chase.camera.globalPosition.x, chase.camera.globalPosition.z);
@@ -2132,7 +2177,10 @@ async function start() {
   const moveCamera = (dt) => {
     if (photo.active) photo.update(dt);
     else if (finishShow.filming) finishShow.film(dt);
-    else if (mode === "drive") chase.update(dt, vehicle);
+    else if (volcanoRescue.filming) {
+      volcanoRescue.film(chase.camera);
+      chase._first = true;
+    } else if (mode === "drive") chase.update(dt, vehicle);
     else if (mode === "fuel") refuel.camera(chase.camera);
     else if (mode === "fly") flights.camera(chase.camera);
     else if (homeParts.inside.on || shops.on) {
@@ -2156,7 +2204,7 @@ async function start() {
       cam.setTarget(eyeTarget);
     } else chase.followPerson(dt, people.player);
     // (Hidden while you look behind, as the head turns away from it.)
-    const inSeat = mode === "drive" && chase.inDriverSeat && !finishShow.filming;
+    const inSeat = mode === "drive" && chase.inDriverSeat && !finishShow.filming && !volcanoRescue.filming;
     cabin.setShown(inSeat && !chase.lookingBack && !photo.active);
     indicators.update(dt, vehicle.steerInput, mode === "drive" && !finishShow.filming);
     routeArrows.update(mode === "drive" ? guide : null);
@@ -2253,7 +2301,8 @@ async function start() {
     fuelBtn.hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && !lessons.active && pumpSpotAt(stations, vehicle));
     if (!fuelBtn.hidden) fuelBtn.textContent = fuel.electric ? "Charge" : "Fill up";
     // Out of fuel: the Call for help card (not at a pump, where Fill up shows instead).
-    rescue.hud(fuel.empty && mode !== "fuel" && fuelBtn.hidden);
+    volcanoRescue.hud();
+    rescue.hud(fuel.empty && mode !== "fuel" && fuelBtn.hidden && !volcanoRescue.holding);
     // At your front door: Go inside; indoors by the door: Go outside.
     const houseBtn = $("btn-house");
     // (By a shop's door in town: Go into the shop.)
@@ -2313,7 +2362,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, picture, beacons, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

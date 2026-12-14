@@ -1,4 +1,4 @@
-import { Color3, Color4, DynamicTexture, MeshBuilder, ParticleSystem, Vector3, Vector4, VertexBuffer } from "@babylonjs/core";
+import { Color3, Color4, DynamicTexture, Matrix, MeshBuilder, ParticleSystem, Vector3, Vector4, VertexBuffer } from "@babylonjs/core";
 import { PBRCustomMaterial } from "@babylonjs/materials/custom/pbrCustomMaterial";
 import { GeometryBuilder } from "../geom.js";
 import { clamp, createNoise2D, lerp, mulberry32, smoothstep } from "../noise.js";
@@ -9,7 +9,8 @@ import { plainMaterial, rgb } from "./materials.js";
 // close and one wakes up: the ground shakes, then it erupts. Ash pours up, a
 // fountain of sparks and glowing rocks flies out, and lava runs down its sides
 // and spreads over the ground and the road round it. Drive away, and it calms
-// down; the lava cools to black rock, and it sleeps for a while.
+// down; the lava cools to black rock, and it sleeps for a while. If the lava
+// or a flying rock catches you, you're stuck till help comes (volcanoRescue.js).
 //
 // How the lava spreads is worked out once for each volcano: for every spot on
 // a grid, how many seconds after the eruption starts it gets there (it runs
@@ -25,7 +26,9 @@ const COOL = 26; // seconds to cool to black rock
 const SLEEP = 100; // then it sleeps for at least this long
 const CELL = 3.5; // metres between the lava grid's points
 const REACH = 205; // how far out the grid goes
-const SINK = 0.9; // seconds in hot lava before you're fetched out
+const SINK = 0.9; // seconds in hot lava before you're stuck in it
+const ROCK_HIT = 2.1; // a rock lands this near the middle of your car: it has hit you
+const AIMED = 0.16; // this many of the rocks come down near you
 
 export function planVolcanoes(world) {
   for (const v of VOLCANOES) {
@@ -133,13 +136,18 @@ function spread(world, v) {
 
 // The lava's material: black crust with glowing cracks, hotter at its moving
 // edge. `lava` = (seconds since it began, how hot 0..1, its own clock, how far it has sunk away).
-function lavaMaterial(scene, lava) {
+// `cold`: where the fire crew has cooled it (volcanoRescue.js): `way`, 8 points
+// of a path (x, z), two to a column, and `size` = (metres to each side of it, or
+// 0 for none; metres round its last point).
+function lavaMaterial(scene, lava, cold) {
   const m = new PBRCustomMaterial("lava", scene);
   m.albedoColor = new Color3(0.02, 0.017, 0.016);
   m.metallic = 0;
   m.roughness = 0.75;
   m.emissiveColor = new Color3(1, 1, 1);
   m.AddUniform("lava", "vec4", lava);
+  m.AddUniform("coldWay", "mat4", cold.way);
+  m.AddUniform("coldSize", "vec4", cold.size);
   m.AddAttribute("reached");
   m.Vertex_Definitions("attribute float reached;\nvarying float vReached;");
   // (It swells up behind its front edge, and the edge itself dips into the ground.)
@@ -148,6 +156,23 @@ function lavaMaterial(scene, lava) {
   m.Fragment_Definitions(`
     varying float vReached;
     float lavaGlow;
+    float coldLeg(vec2 p, vec2 a, vec2 b) {
+      vec2 d = b - a;
+      return length(p - a - d * clamp(dot(p - a, d) / max(dot(d, d), 0.01), 0.0, 1.0));
+    }
+    // How cold it is here, 0 to 1.
+    float coldAt(vec2 p) {
+      if (coldSize.x <= 0.0) return 0.0;
+      float d = coldLeg(p, coldWay[0].xy, coldWay[0].zw);
+      d = min(d, coldLeg(p, coldWay[0].zw, coldWay[1].xy));
+      d = min(d, coldLeg(p, coldWay[1].xy, coldWay[1].zw));
+      d = min(d, coldLeg(p, coldWay[1].zw, coldWay[2].xy));
+      d = min(d, coldLeg(p, coldWay[2].xy, coldWay[2].zw));
+      d = min(d, coldLeg(p, coldWay[2].zw, coldWay[3].xy));
+      d = min(d, coldLeg(p, coldWay[3].xy, coldWay[3].zw));
+      float cold = 1.0 - smoothstep(coldSize.x * 0.75, coldSize.x * 1.15, d);
+      return max(cold, 1.0 - smoothstep(coldSize.y * 0.75, coldSize.y * 1.1, length(p - coldWay[3].zw)));
+    }
     vec2 lavaHash(vec2 p) {
       vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
       q += dot(q, q.yzx + 33.33);
@@ -182,7 +207,7 @@ function lavaMaterial(scene, lava) {
     float edge = 1.0 - smoothstep(0.0, 1.6, lavaAge);
     float crack = (1.0 - smoothstep(0.0, 0.16 + 0.34 * fresh, big)) + 0.55 * (1.0 - smoothstep(0.0, 0.12 + 0.3 * fresh, small));
     float pulse = 0.85 + 0.15 * sin(lava.z * 1.7 + lp.x * 0.07 + lp.y * 0.05);
-    lavaGlow = clamp(crack + fresh * 0.5 + edge, 0.0, 1.35) * lava.y * pulse;
+    lavaGlow = clamp(crack + fresh * 0.5 + edge, 0.0, 1.35) * lava.y * pulse * (1.0 - coldAt(lp));
     surfaceAlbedo = mix(surfaceAlbedo * (0.8 + 0.9 * small), vec3(0.25, 0.04, 0.01), clamp(lavaGlow, 0.0, 1.0) * 0.5);
   `);
   m.Fragment_Before_FinalColorComposition("finalEmissive = mix(vec3(0.0), mix(vec3(0.6, 0.03, 0.0), vec3(2.1, 0.5, 0.02), smoothstep(0.35, 1.25, lavaGlow)), smoothstep(0.04, 0.45, lavaGlow));");
@@ -225,7 +250,8 @@ function spark(scene) {
 }
 
 export class Volcanoes {
-  // `hooks`: toast(text), boom(loudness), caught() when the lava has you.
+  // `hooks`: toast(text), boom(loudness), caught(v, how) when the lava has
+  // you ("lava") or a rock has hit you ("rock": `at`, where from).
   constructor(scene, world, hooks, full = true) {
     this.scene = scene;
     this.world = world;
@@ -237,10 +263,11 @@ export class Volcanoes {
     this.inLava = 0;
     this.lava = new Vector4(0, 0, 0, 0);
     this.time = 0;
-    this.material = lavaMaterial(scene, this.lava);
+    this.cold = { way: Matrix.Zero(), size: new Vector4(0, 0, 0, 0), pts: [] };
+    this.material = lavaMaterial(scene, this.lava, this.cold);
     // The lake of lava in each crater: always there, glowing.
     this.lakeFx = new Vector4(1000, 1, 0, 0);
-    const lakeMat = lavaMaterial(scene, this.lakeFx);
+    const lakeMat = lavaMaterial(scene, this.lakeFx, { way: Matrix.Zero(), size: new Vector4(0, 0, 0, 0) });
     lakeMat.name = "lavaLake";
     for (const o of this.list) {
       const lake = MeshBuilder.CreateDisc(`lavaLake_${o.v.id}`, { radius: VOLCANO.rim * 0.86, tessellation: 24 }, scene);
@@ -392,11 +419,41 @@ export class Volcanoes {
     o.mesh.setEnabled(false);
   }
 
-  // Is there hot lava at (x, z)?
+  // Is there hot lava at (x, z)? (Not where the fire crew has cooled it.)
   hotAt(x, z) {
     const o = this.near;
-    const f = o.flow;
-    if (!f || (o.state !== "erupting" && !(o.state === "cooling" && this.lava.y > 0.35))) return false;
+    if (o.state !== "erupting" && !(o.state === "cooling" && this.lava.y > 0.35)) return false;
+    return this.reachedAt(x, z) && !this._coldAt(x, z);
+  }
+
+  // The fire crew cools it: along a path of 8 points [x, z], `r` metres to
+  // each side, and `round` metres round its end.
+  cool(pts, r, round) {
+    const c = this.cold;
+    c.pts = pts;
+    Matrix.FromArrayToRef(pts.flat(), 0, c.way);
+    c.size.x = r;
+    c.size.y = round;
+  }
+
+  _coldAt(x, z) {
+    const { pts, size } = this.cold;
+    if (!size.x) return false;
+    const end = pts[pts.length - 1];
+    if (Math.hypot(x - end[0], z - end[1]) < size.y) return true;
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const [ax, az] = pts[k];
+      const [bx, bz] = [pts[k + 1][0] - ax, pts[k + 1][1] - az];
+      const t = clamp(((x - ax) * bx + (z - az) * bz) / Math.max(0.01, bx * bx + bz * bz), 0, 1);
+      if (Math.hypot(x - ax - bx * t, z - az - bz * t) < size.x) return true;
+    }
+    return false;
+  }
+
+  // Has the lava got to (x, z), hot or cold?
+  reachedAt(x, z) {
+    const f = this.near.flow;
+    if (!f || this.near.state === "waking" || this.lava.w > 0.6) return false;
     const i = Math.round((x - f.x0) / CELL);
     const j = Math.round((z - f.z0) / CELL);
     if (i < 0 || j < 0 || i >= f.n || j >= f.n) return false;
@@ -442,6 +499,7 @@ export class Volcanoes {
         if (!o.flow) this._build(o);
         o.mesh.setEnabled(false);
         this.lava.set(0, 1, this.time, 0);
+        this.cold.size.x = this.cold.size.y = 0;
         this.hooks.toast(`${v.name} is waking up! The ground is shaking`);
       }
     } else if (o.state === "waking") {
@@ -476,7 +534,7 @@ export class Volcanoes {
     const felt = power * (1 - smoothstep(180, 620, d));
     this.shake = felt;
     this.noise = power * (1 - smoothstep(200, 1300, d));
-    this._throw(dt, o);
+    this._throw(dt, o, away ? null : { x, y, z });
 
     // Caught by the lava?
     const hot = !away && this.hotAt(x, z) && y < this.world.getHeight(x, z) + 3;
@@ -484,11 +542,12 @@ export class Volcanoes {
     this.inLava = hot ? this.inLava + dt : Math.max(0, this.inLava - dt * 2);
     if (this.inLava > SINK) {
       this.inLava = 0;
-      this.hooks.caught(v);
+      this.hooks.caught(v, "lava");
     }
   }
 
-  _throw(dt, o) {
+  // (`you`: where you are, if you could be hit.)
+  _throw(dt, o, you) {
     const on = o.state === "erupting";
     for (const r of this.rocks) {
       if (!r.live) {
@@ -496,6 +555,13 @@ export class Volcanoes {
         const a = Math.random() * Math.PI * 2;
         const out = 9 + Math.random() * 17;
         Object.assign(r, { live: true, rest: 0, x: o.v.x, y: o.v.top, z: o.v.z, vx: Math.cos(a) * out, vz: Math.sin(a) * out, vy: 22 + Math.random() * 20 });
+        // Now and then one comes down close by you.
+        const far = you ? Math.hypot(you.x - r.x, you.z - r.z) : 0;
+        if (far > 40 && far < 260 && Math.random() < AIMED) {
+          const T = (r.vy + Math.sqrt(r.vy * r.vy + 28 * Math.max(0, r.y - you.y))) / 14;
+          r.vx = (you.x + (Math.random() - 0.5) * 22 - r.x) / T;
+          r.vz = (you.z + (Math.random() - 0.5) * 22 - r.z) / T;
+        }
         const s = 0.7 + Math.random() * 1.5;
         r.m.scaling.set(s * 1.2, s * 0.9, s);
         r.m.setEnabled(true);
@@ -514,6 +580,14 @@ export class Volcanoes {
       r.x += r.vx * dt;
       r.y += r.vy * dt;
       r.z += r.vz * dt;
+      // Hit you?
+      if (you && Math.abs(r.x - you.x) < ROCK_HIT && Math.abs(r.z - you.z) < ROCK_HIT && r.y < you.y + 2.2 && r.y > you.y - 1.5) {
+        this.hooks.caught(o.v, "rock", { x: r.x, z: r.z });
+        you = null;
+        r.vx *= -0.3;
+        r.vz *= -0.3;
+        r.vy = 5;
+      }
       const g = this.world.getHeight(r.x, r.z);
       if (r.vy < 0 && r.y < g + 0.4) {
         if (r.vy < -9 && g > 0) {
