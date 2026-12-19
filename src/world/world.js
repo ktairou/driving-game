@@ -25,7 +25,9 @@ export class World {
 
   // Places kept free of trees and rocks: circles (fuel stations) and turned
   // rectangles (drag strips: half sizes hu along (ux, uz), hw across it).
+  // (And the tracks through the forests: forestTracks.js.)
   isClear(x, z) {
+    if (this.trackDistance && this.trackDistance(x, z) < this.trackClear) return false;
     return !this.clearAreas?.some((a) => {
       if (Math.abs(x - a.x) >= a.r || Math.abs(z - a.z) >= a.r) return false;
       if (!a.hu) return Math.hypot(x - a.x, z - a.z) < a.r;

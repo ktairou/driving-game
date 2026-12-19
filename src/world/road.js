@@ -262,7 +262,13 @@ export function buildRoad(scene, world, colliders) {
     const rail = shared?.rail ?? new GeometryBuilder();
     const railOff = hw + 1.2;
     for (let side = -1; side <= 1; side += 2) {
+      // (Open where a forest track comes out: forestTracks.js.)
+      const gate = F.map((f) => {
+        const q = at(f, side * railOff);
+        return (world.trackDistance?.(q[0], q[2]) ?? 99) < 5.2;
+      });
       const needs = F.map((f, i) => {
+        if (gate[i]) return false;
         // (No barrier across the way into a fuel station.)
         if (rb || isBridge(i) || nearMeet(i, hw + 10) || inTown(f.c[0], f.c[2], 30) || !world.isClear(f.c[0], f.c[2])) return false;
         // (Nor across the mouth of a road that joins it at a slant.)
@@ -272,7 +278,7 @@ export function buildRoad(scene, world, colliders) {
         const p = at(f, side * (hw + 9));
         return f.c[1] - world.baseHeight(p[0], p[2]) > 2.5;
       });
-      for (let i = 0; i < n; i++) if (!needs[i] && needs[(i - 3 + n) % n] && needs[(i + 3) % n] && !isBridge(i)) needs[i] = true;
+      for (let i = 0; i < n; i++) if (!needs[i] && !gate[i] && needs[(i - 3 + n) % n] && needs[(i + 3) % n] && !isBridge(i)) needs[i] = true;
       for (let i = 0; i < segs; i++) {
         const j = (i + 1) % n;
         if (!needs[i] || !needs[j]) continue;

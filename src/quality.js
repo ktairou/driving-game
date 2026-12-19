@@ -9,8 +9,8 @@
 // "realKinds" is how many of the garage's real cars are in the traffic at
 // once (they take turns: trafficRotation.js).
 export const PRESETS = {
-  low: { scale: 1.0, msaa: 1, fxaa: true, bloom: false, sharpen: false, shadowSize: 1024, cascades: 2, shadowMaxZ: 90, trees: 1050, rocks: 240, cover: 0, fields: 0, wood: 0, traffic: 18, parked: 16, motorway: 26, realKinds: 6, people: 28, precip: 0.5, viewDistance: 1400, smoke: 70, edgeBlur: false },
-  medium: { scale: 1.4, msaa: 4, fxaa: false, bloom: true, sharpen: false, shadowSize: 1024, cascades: 2, shadowMaxZ: 100, trees: 1600, rocks: 390, cover: 2000, fields: 140, wood: 6500, traffic: 28, parked: 26, motorway: 50, realKinds: 12, people: 48, precip: 0.8, viewDistance: 1900, smoke: 150, edgeBlur: false },
+  low: { scale: 1.0, msaa: 1, fxaa: true, bloom: false, sharpen: false, shadowSize: 1024, cascades: 2, shadowMaxZ: 90, trees: 1150, rocks: 240, cover: 0, fields: 0, wood: 0, traffic: 18, parked: 16, motorway: 26, realKinds: 6, people: 28, precip: 0.5, viewDistance: 1400, smoke: 70, edgeBlur: false },
+  medium: { scale: 1.4, msaa: 4, fxaa: false, bloom: true, sharpen: false, shadowSize: 1024, cascades: 2, shadowMaxZ: 100, trees: 1800, rocks: 390, cover: 2000, fields: 140, wood: 6500, traffic: 28, parked: 26, motorway: 50, realKinds: 12, people: 48, precip: 0.8, viewDistance: 1900, smoke: 150, edgeBlur: false },
   high: { scale: 2.0, msaa: 4, fxaa: false, bloom: true, sharpen: true, shadowSize: 2048, cascades: 4, shadowMaxZ: 240, trees: 3300, rocks: 600, cover: 8000, fields: 210, wood: 15000, traffic: 40, parked: 38, motorway: 76, realKinds: 24, people: 72, precip: 1, viewDistance: 2600, smoke: 150, edgeBlur: true },
 };
 export const LEVELS = ["low", "medium", "high"];

@@ -143,6 +143,7 @@ function copies(template, items, far, meshes) {
   for (const [k, list] of groups) {
     const mesh = template.clone(`${template.name}_${k}`);
     mesh.makeGeometryUnique();
+    mesh.geometry.fixed = true; // (memory.js lets go of its copy)
     const mats = new Float32Array(list.length * 16);
     const cols = new Float32Array(list.length * 4);
     list.forEach((it, i) => {
@@ -190,7 +191,7 @@ export function buildUndergrowth(scene, world, colliders, quality, trees, roadsi
   }
 
   // Round the trees of the woods, more of it where you can see it from a road.
-  const woods = trees.filter((t) => t.wood).map((t) => ({ ...t, d: world.getRoadDistance(t.x, t.z) }));
+  const woods = trees.filter((t) => t.wood).map((t) => ({ ...t, d: (world.trackDistance?.(t.x, t.z) ?? 12) < 12 ? 20 : world.getRoadDistance(t.x, t.z) }));
   const weight = (t) => (t.d < 70 ? 1 : t.d < 130 ? 0.55 : 0.2);
   const each = quality.wood / Math.max(1, woods.reduce((sum, t) => sum + weight(t), 0));
   for (const t of woods) {

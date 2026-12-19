@@ -41,7 +41,8 @@ const KINDS = [
   ["crops", /^leavesCrops$/],
   ["plants", /^(groundCover|leavesWildLow|leavesWildTall|leavesHedge|leavesHedgeInside|leavesStraw)$/],
   ["grass", /^(parkLawn|homeLawn|townVerge|medianGrass|ringGrass|trackGrass)$/],
-  ["top", /^(roofTiles|roof|hedge|homeHedge|homeBush|homeDark|homeTrim|canopyWhite|trackRoof|dragRoof|boulder)$/],
+  ["track", /^forestTrack$/],
+  ["top", /^(roofTiles|roof|hedge|homeHedge|homeBush|homeDark|homeTrim|archWood|canopyWhite|trackRoof|dragRoof|boulder)$/],
 ];
 
 const HASH = `
@@ -95,6 +96,11 @@ const CODE = {
     surfaceAlbedo = leavesLying(surfaceAlbedo, vPositionW.xz, seasonNow.y * 0.12, length(fwidth(vPositionW.xz)));
     surfaceAlbedo *= mix(vec3(1.0), vec3(1.02, 1.12, 0.9), seasonNow.x);
     ${snowOn("0.3", "0.8", "0.86")}`,
+  // (Worn through the snow by the wheels.)
+  track: `
+    surfaceAlbedo = leavesLying(surfaceAlbedo, vPositionW.xz, seasonNow.y * 0.35, length(fwidth(vPositionW.xz)));
+    float seaRut = abs(abs(vAlbedoUV.x - 0.5) - 0.22);
+    surfaceAlbedo = mix(surfaceAlbedo, vec3(0.84, 0.88, 0.94), max(seasonNow.z, seasonNow.w) * mix(0.3, 0.85, smoothstep(0.04, 0.12, seaRut)));`,
   top: snowOn("0.25", "0.6", "0.9"),
 };
 
@@ -138,7 +144,7 @@ class SeasonLook extends MaterialPluginBase {
       };
     }
     return {
-      CUSTOM_FRAGMENT_DEFINITIONS: `${tree ? "varying vec2 vSeasonAt;" : ""}\n${HASH}${this.kind === "grass" ? LEAVES_GLSL : ""}`,
+      CUSTOM_FRAGMENT_DEFINITIONS: `${tree ? "varying vec2 vSeasonAt;" : ""}\n${HASH}${this.kind === "grass" || this.kind === "track" ? LEAVES_GLSL : ""}`,
       CUSTOM_FRAGMENT_UPDATE_ALBEDO: `
         #ifdef SEASONLOOK
           vec4 seasonNow = vec4(seasonIs.xyz * (${SOMEWHERE}), seasonIs.w);

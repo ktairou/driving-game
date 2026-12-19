@@ -184,6 +184,23 @@ export function renderMapImage(world, parks = [], withLand = true) {
     land.getContext("2d").drawImage(canvas, 0, 0, land.width, land.height);
     canvas.land = { image: land, x0: X0, z1: Z1, mpp: MPP * 2 };
   }
+  // The forests with a track through them, and the track.
+  for (const t of world.forests ?? []) {
+    ctx.fillStyle = "rgba(52, 104, 48, 0.5)";
+    for (const p of t.line) {
+      const [px, py] = toPx(p.x, p.z);
+      ctx.beginPath();
+      ctx.arc(px, py, 34 / MPP, 0, 7);
+      if (p === t.line[0] || t.line.indexOf(p) % 12 === 0) ctx.fill();
+    }
+    ctx.beginPath();
+    t.line.forEach((p, k) => (k ? ctx.lineTo(...toPx(p.x, p.z)) : ctx.moveTo(...toPx(p.x, p.z))));
+    ctx.setLineDash([5, 3]);
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = "#e3c088";
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
   // Roads: dark edge, light middle.
   const drawRoad = (road, width, colour) => {
     ctx.beginPath();

@@ -37,6 +37,7 @@ function poolMesh(scene, world, spots, radius) {
   data.uvs = uvs;
   data.indices = indices;
   data.applyToMesh(mesh);
+  mesh.geometry.fixed = true; // (memory.js lets go of its copy)
   return mesh;
 }
 

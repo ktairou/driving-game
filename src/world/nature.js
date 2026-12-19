@@ -6,6 +6,7 @@ import { inTown } from "./road.js";
 import { WindSway } from "./wind.js";
 import { farmable, fieldAt } from "./farmland.js";
 import { BRIGHT } from "../look.js";
+import { treesAlong } from "./forestTracks.js";
 import { ROAD_HALF_WIDTH, ISLANDS } from "./layout.js";
 
 const WOODED = 0.66; // the share of a green country's trees that stand in its woods
@@ -193,6 +194,7 @@ function instanceBySector(template, items, makeMatrix, withColor) {
   for (const [k, list] of groups) {
     const mesh = template.clone(`${template.name}_${k}`);
     mesh.makeGeometryUnique();
+    mesh.geometry.fixed = true; // (memory.js lets go of its copy)
     const mats = new Float32Array(list.length * 16);
     const cols = withColor ? new Float32Array(list.length * 4) : null;
     list.forEach((it, i) => {
@@ -233,7 +235,8 @@ function plantWoods(world, island, spots, want, treeSpot) {
         const f = fieldAt(island, x, z);
         if (f && farmable(world, x, z, f) > 0.3) continue;
         const y = treeSpot(x, z);
-        if (y !== null) wood.push({ x, z, y, r: rand(), firAbove: island.def.trees.firAbove, wood: true });
+        // (Room for a car to squeeze between them.)
+        if (y !== null && !wood.some((o) => Math.hypot(o.x - x, o.z - z) < 4.8)) wood.push({ x, z, y, r: rand(), firAbove: island.def.trees.firAbove, wood: true });
       }
     }
     if (wood.length < WOOD_TREES * 0.5) continue; // (not enough room here)
@@ -288,9 +291,11 @@ export function buildNature(scene, world, colliders, quality, extraTrees = []) {
     const want = Math.round((quality.trees * def.trees.share) / totalShare);
     let left = want;
     if (def.climate !== "desert") {
-      const woods = plantWoods(world, island, spots, Math.round(want * WOODED), treeSpot);
-      chosen.push(...woods);
-      left -= woods.length;
+      // Along the tracks first, then in woods beside the roads.
+      const along = (world.forests ?? []).filter((t) => t.island === def.id).flatMap((t) => treesAlong(t, Math.round(quality.trees * 0.075), def.trees.firAbove, treeSpot));
+      const woods = plantWoods(world, island, spots, Math.round(want * WOODED) - Math.round(along.length * 0.6), treeSpot);
+      chosen.push(...along, ...woods);
+      left = Math.max(Math.round(want * (1 - WOODED)), left - along.length - woods.length);
     }
     chosen.push(...spots.slice(0, left));
   }

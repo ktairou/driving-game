@@ -328,6 +328,7 @@ function copies(template, items, far, meshes, sector = SECTOR) {
   for (const [k, list] of groups) {
     const mesh = template.clone(`${template.name}_${k}`);
     mesh.makeGeometryUnique();
+    mesh.geometry.fixed = true; // (memory.js lets go of its copy)
     const mats = new Float32Array(list.length * 16);
     const cols = new Float32Array(list.length * 4);
     list.forEach((it, i) => {

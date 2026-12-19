@@ -62,6 +62,7 @@ import { Fuel, Refuel, pumpSpotAt, NEARLY_EMPTY } from "./fuel.js";
 import { ChaseCamera, EdgeBlur } from "./camera.js";
 import { Input } from "./input.js";
 import { Weather, WEATHERS } from "./weather.js";
+import { buildForests, planForests } from "./world/forestTracks.js";
 import { SEASONS, Seasons, dressForSeasons } from "./world/seasons.js";
 import { Rainbow } from "./world/rainbow.js";
 import { GameAudio } from "./audio.js";
@@ -181,7 +182,8 @@ async function start() {
   const world = new World();
   // Road works on the motorways (before traffic and the speed limits use them).
   planRoadworks(world);
-  // The airports are kept clear of everything planned after them.
+  // The tracks through the forests, and the airports, are kept clear of everything planned after them.
+  planForests(world);
   const airports = planAirports(world);
   const volcanoList = planVolcanoes(world);
   planWonders(world);
@@ -246,6 +248,7 @@ async function start() {
   // (The Christmas trees in the parks go in first: the parks' own trees keep out of their way.)
   const parkXmas = planParkXmas(world, colliders, town.parks, parks.trees);
   const farm = planFields(world);
+  const forestParts = buildForests(scene, world, colliders, world.forests);
   const nature = buildNature(scene, world, colliders, preset, [...parks.trees, ...town.yardTrees, ...farm.trees]);
   const fields = buildFields(scene, world, colliders, preset, farm);
   // (They moo and baa when you're near.)
@@ -350,7 +353,7 @@ async function start() {
 
   sky.light.excludedMeshes.push(...homeParts.inside.meshes, ...shops.meshes);
   const csm = createShadows(scene, sky.light, chase.camera, preset);
-  for (const m of [...car.shadowMeshes, ...town.casters, ...nature.casters, ...fields.casters, ...farmLife.casters, ...cover.casters, ...road.casters, ...landmarks.casters, ...londonEye.casters, ...traffic.types.map((t) => t.mesh), ...lights.casters, ...stationParts.casters, ...carParkParts.casters, ...bigShopParts.casters, ...trackParts.casters, ...planes.casters, ...homeParts.casters, ...parks.casters, ...flags.casters, ...dragParts.casters, ...trapParts.casters, ...gateParts.casters]) csm.addShadowCaster(m, false);
+  for (const m of [...car.shadowMeshes, ...town.casters, ...nature.casters, ...forestParts.casters, ...fields.casters, ...farmLife.casters, ...cover.casters, ...road.casters, ...landmarks.casters, ...londonEye.casters, ...traffic.types.map((t) => t.mesh), ...lights.casters, ...stationParts.casters, ...carParkParts.casters, ...bigShopParts.casters, ...trackParts.casters, ...planes.casters, ...homeParts.casters, ...parks.casters, ...flags.casters, ...dragParts.casters, ...trapParts.casters, ...gateParts.casters]) csm.addShadowCaster(m, false);
   // Only what's near you is put through the shadow pass. Left to itself it
   // works through every caster on the whole map, for every cascade, every
   // frame: about a third of the frame's time on an iPad's setting. The near
@@ -1316,6 +1319,8 @@ async function start() {
   for (const s of bigShops) PLACES.push({ name: s.name, country: s.island.name, x: s.ox, z: s.oz, shop: s });
   // Running tracks: listed with the towns too.
   for (const t of runningTracks) PLACES.push({ name: t.name, country: t.island.name, x: t.ox, z: t.oz, track: t });
+  // The forest tracks: to the way in at one end.
+  for (const t of world.forests) PLACES.push({ name: t.name, country: world.islandById(t.island).def.name, x: t.line[0].x, z: t.line[0].z, forest: t });
   for (const v of volcanoList) PLACES.push({ name: v.name, country: v.def.name, x: v.spot.roadX, z: v.spot.roadZ, volcano: v });
   for (const a of airports) PLACES.push({ name: a.name, country: a.def.name, x: a.spot.roadX, z: a.spot.roadZ, airport: a });
   // Drag strips: picking one drives you into its staging box.
@@ -1342,7 +1347,7 @@ async function start() {
     ["race", "Races"],
     ["airport", "Airports"],
   ];
-  const kindOf = (p) => (p.strip || p.street || p.trap ? "race" : p.station ? "fuel" : p.shop ? "shop" : p.airport ? "airport" : p.landmark || p.volcano ? "landmark" : "town");
+  const kindOf = (p) => (p.strip || p.street || p.trap ? "race" : p.station ? "fuel" : p.shop ? "shop" : p.airport ? "airport" : p.landmark || p.volcano || p.forest ? "landmark" : "town");
   let placeCountry = COUNTRIES[0];
   let placeKind = "landmark";
   const button = (parent, html, onClick, on = false) => {
@@ -1400,7 +1405,7 @@ async function start() {
       // there, and your best medal; a speed trap your best speed.)
       const best = p.strip ? [race.bestText(p.strip), race.brakeText(p.strip)].filter(Boolean).join(" · ") : p.street ? street.bestText(p.street) : p.trap ? speedTraps.bestText(p.trap) : "";
       const medal = p.strip || p.street ? settings.races[(p.strip ?? p.street).id]?.medal : null;
-      const what = p.street ? `${p.street.id.startsWith("track-") ? "Race track" : "Street race"}, ${(p.street.length / 1000).toFixed(1)} km · ` : "";
+      const what = p.forest ? `Forest track, ${Math.round(p.forest.length / 10) * 10} m · ` : p.street ? `${p.street.id.startsWith("track-") ? "Race track" : "Street race"}, ${(p.street.length / 1000).toFixed(1)} km · ` : "";
       button(list, `${p.name}<small>${what}${km < 1 ? "Under 1 km away" : `${km.toFixed(1)} km away`}${best ? ` · ${best}` : ""}${medal ? `<i class="medal-dot ${medal}"></i>` : ""}</small>`, () => {
         pickDestination(p.x, p.z, p.station?.name ?? p.strip?.name ?? p.name, p.station ?? null);
         bigmap.centreOn(p.x, p.z);
