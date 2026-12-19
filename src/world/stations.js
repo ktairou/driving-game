@@ -41,9 +41,10 @@ function siteAt(world, road, i) {
 
 // Puts the stations where layout.js FUEL_STATIONS froze them and levels the
 // ground under them.
-export function planStations(world) {
+// (`more`: the motorway services' ones, motorwayKit.js, on platforms of their own.)
+export function planStations(world, more = []) {
   const chosen = FUEL_STATIONS.map((f) => ({ ...siteAt(world, world.network.roads.find((r) => r.id === f.road), f.index), name: `Fuel station · ${f.name}` }));
-  return placeStations(world, chosen);
+  return placeStations(world, [...chosen, ...more]);
 }
 
 // How the frozen spots were picked (one near every town, plus three out on
@@ -139,7 +140,7 @@ function placeStations(world, chosen) {
     });
     return s;
   });
-  for (const s of stations) levelGround(world, s);
+  for (const s of stations) if (!s.services) levelGround(world, s);
   world.clearAreas = (world.clearAreas ?? []).concat(stations.map((s) => ({ x: s.x, z: s.z, r: Math.hypot(PAD_U, PAD_W) + 8 })));
   return stations;
 }
@@ -344,7 +345,8 @@ export function buildStations(scene, world, colliders, stations) {
     box(mats.glass, -13.5, -3.5, 0.2, 2.9, shopW0 - 0.04, shopW0, 1);
     colliders.addBox(...s.at(-8.5, (shopW0 + shopW1) / 2), (shopW1 - shopW0) / 2, 6, Math.atan2(s.tx, s.tz));
     // A tall sign by the road you can see from a distance (just past the
-    // end of the forecourt, clear of the way in).
+    // end of the forecourt, clear of the way in). Motorway services have their own.
+    if (s.services) continue;
     const SU = PAD_U + 3;
     const SW = EDGE + 3;
     box(mats.metal, SU - 0.2, SU + 0.2, -0.5, 4.4, SW - 0.2, SW + 0.2);

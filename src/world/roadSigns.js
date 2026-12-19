@@ -106,6 +106,7 @@ export function planRoadSigns(world, places = []) {
     if (!names) continue;
     for (const back of [130, 140, 120, 150, 110, 160, 180, 200, 220, 240, 260]) {
       const k = m.at - (m.dir * back) / STEP;
+      if (m.motorway.gantries?.some((g) => g.dir === m.dir && Math.abs(g.i - k) < 16)) continue; // (not behind a gantry's leg)
       const p = beside(world, m.motorway, k, m.dir, halfWidthAt(m.motorway, k) + 3.2, 9, 14);
       if (!free(p, 14)) continue;
       put({ kind: "exit", isl, lines: names, exit: exitWord(isl, m.number) }, p, 12);

@@ -6,6 +6,7 @@ import { LOOK } from "../look.js";
 import { TOWNS, ISLANDS, ROAD_HALF_WIDTH, ROAD_LANE, ROAD_LANES, ROAD_SAMPLE_STEP, MOTORWAY } from "./layout.js";
 import { MEDIAN, MOTORWAY_HW, halfWidthAt, laneOffset, widthShare } from "./motorway.js";
 import { slipBeside } from "./slips.js";
+import { openAt } from "./motorwayKit.js";
 import { SEA_FLOOR } from "./islands.js";
 import { buildRiverBridge, wallMaterial } from "./riverBridges.js";
 import { buildTowerBridge } from "./towerBridge.js";
@@ -722,6 +723,7 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
       if (bridge) {
         box(concrete, (k) => -hw(k) - 0.6, (k) => hw(k) + 0.6, -1.6, -0.05, i);
         for (const side of [-1, 1]) {
+          if (openAt(road, i, side)) continue; // (the way into some services)
           box(concrete, (k) => side * (hw(k) + 0.15), (k) => side * (hw(k) + 0.6), -0.05, 1.0, i);
           wall(side * (hw(i) + 0.15), i);
         }
@@ -766,102 +768,6 @@ function buildMotorway(scene, world, road, F, mats, keep, colliders, nearCasters
       nearCasters.push({ meshes: cast, box: box2 });
     }
   }
-
-  // A blue sign on a gantry over each side, 300 m after you join: where
-  // the motorway goes and how far. (Both carriageways' signs share one picture.)
-  const ends = world.network.junctions.filter((j) => j.road === road);
-  const goesTo = (end) => {
-    const other = ends.find((j) => j.end === end)?.other;
-    return ISLANDS.find((d) => d.id === other?.island)?.name ?? road.name ?? "";
-  };
-  const W = 512;
-  const H = 192;
-  const tex = new DynamicTexture(`mwSign_${road.id}`, { width: W, height: 2 * H }, scene, true);
-  const c = tex.getContext();
-  const AT = 150; // samples (300 m) in from each end
-  // (Not on or near a flyover: moved along to the nearest place at least
-  // 60 m from one, so it never stands over the road beneath.)
-  const clear = (i) => i >= 1 && i <= n - 2 && ![...(road.flyover ?? [])].some((k) => Math.abs(k - i) < 30);
-  const signAt = (i0) => {
-    for (let k = 0; k < 120; k++) {
-      if (clear(i0 + k)) return i0 + k;
-      if (clear(i0 - k)) return i0 - k;
-    }
-    return i0;
-  };
-  const iUp = signAt(Math.min(n - 2, AT));
-  const iDown = signAt(Math.max(1, n - 1 - AT));
-  const dirs = [
-    { dir: 1, i: iUp, to: road.signs?.[1] ?? goesTo(n - 1), left: (n - 1 - iUp) * ROAD_SAMPLE_STEP },
-    { dir: -1, i: iDown, to: road.signs?.[0] ?? goesTo(0), left: iDown * ROAD_SAMPLE_STEP },
-  ];
-  dirs.forEach((d, k) => {
-    const y0 = k * H;
-    c.fillStyle = "#1d4fa3";
-    c.fillRect(0, y0, W, H);
-    c.strokeStyle = "#ffffff";
-    c.lineWidth = 8;
-    c.strokeRect(10, y0 + 10, W - 20, H - 20);
-    c.fillStyle = "#ffffff";
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    // (Smaller for a long name, to fit inside the border.)
-    let size = 82;
-    c.font = `bold ${size}px ${SIGN_FONT}`;
-    while (c.measureText(d.to.toUpperCase()).width > W - 64 && size > 40) c.font = `bold ${(size -= 2)}px ${SIGN_FONT}`;
-    c.fillText(d.to.toUpperCase(), W / 2, y0 + 78);
-    c.font = `bold 46px ${SIGN_FONT}`;
-    c.fillText(`${(d.left / 1000).toFixed(1)} km`, W / 2, y0 + 146);
-  });
-  tex.update();
-  const signMat = plainMaterial(scene, `mwSignMat_${road.id}`, rgb(1, 1, 1), { roughness: 0.5 });
-  signMat.albedoTexture = tex;
-  signMat.emissiveTexture = tex;
-  signMat.emissiveColor = new Color3(0.3, 0.3, 0.3);
-  const board = new GeometryBuilder();
-  const frame = new GeometryBuilder();
-  const side = road.drive === "left" ? -1 : 1; // which side of the middle you drive on, going up the samples
-  dirs.forEach((d, k) => {
-    const f = F[d.i];
-    const fwd = [-f.right[2] * d.dir, 0, f.right[0] * d.dir]; // the way the traffic goes
-    const s = side * d.dir; // this carriageway's side of the middle
-    const inner = 0; // (on the barrier down the middle, clear of the fast lane)
-    const outer = s * (hw(d.i) + (isBridge(d.i) ? 0.38 : 0.9)); // (on a bridge, on top of its wall)
-    const mid = (inner + outer) / 2;
-    const half = 3.6;
-    const yb = 5.4;
-    const yt = 8.0;
-    const P = (off, y, ahead = 0) => [f.c[0] + f.right[0] * off + fwd[0] * ahead, f.c[1] + y, f.c[2] + f.right[2] * off + fwd[2] * ahead];
-    // Its face, towards the traffic coming up to it.
-    const v0 = k / 2;
-    const v1 = (k + 1) / 2;
-    // (Left and right as the drivers see it: it depends only on which way they go.)
-    const l = mid - d.dir * half;
-    const r = mid + d.dir * half;
-    // (The picture's top row is v = 1 - ...: DynamicTextures are drawn top down.)
-    board.addQuad(P(l, yb, -0.12), P(r, yb, -0.12), P(r, yt, -0.12), P(l, yt, -0.12), [-fwd[0], 0, -fwd[2]], [0, 1 - v1], [1, 1 - v1], [1, 1 - v0], [0, 1 - v0]);
-    // Its back, the beam across and the two legs.
-    const bx = (a0, a1, y0, y1, d0, d1) => {
-      const q = [P(a0, y0, d0), P(a1, y0, d0), P(a1, y0, d1), P(a0, y0, d1), P(a0, y1, d0), P(a1, y1, d0), P(a1, y1, d1), P(a0, y1, d1)];
-      const faces = [[0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [3, 0, 4, 7], [4, 5, 6, 7]];
-      for (const [a, b, cc, dd] of faces) {
-        const e1 = [q[b][0] - q[a][0], q[b][1] - q[a][1], q[b][2] - q[a][2]];
-        const e2 = [q[dd][0] - q[a][0], q[dd][1] - q[a][1], q[dd][2] - q[a][2]];
-        const nrm = normalize(cross(e1, e2));
-        frame.addQuad(q[a], q[b], q[cc], q[dd], nrm, [0, 0], [1, 0], [1, 1], [0, 1]);
-        frame.addQuad(q[a], q[dd], q[cc], q[b], [-nrm[0], -nrm[1], -nrm[2]], [0, 0], [1, 0], [1, 1], [0, 1]);
-      }
-    };
-    bx(Math.min(l, r), Math.max(l, r), yb, yt, -0.1, 0.05);
-    bx(Math.min(inner, outer), Math.max(inner, outer), yt - 0.9, yt - 0.6, 0.1, 0.35);
-    for (const off of [inner, outer]) {
-      bx(off - 0.18, off + 0.18, -0.3, yt - 0.6, 0.05, 0.4);
-      const p = P(off, 0, 0.22);
-      colliders.addCircle(p[0], p[2], 0.3, f.c[1] - 2.5, f.c[1] + 2.5);
-    }
-  });
-  keep(board.toMesh(`mwSigns_${road.id}`, scene), signMat);
-  keep(frame.toMesh(`mwSignFrames_${road.id}`, scene), mats.steel, true);
 }
 
 // Two tall towers, two main cables and hanging suspenders, all bridge red.

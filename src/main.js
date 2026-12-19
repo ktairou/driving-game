@@ -15,6 +15,7 @@ import { setReplay } from "./world/homeScreens.js";
 import { buildTerrain, weatherFx } from "./world/terrain.js";
 import { buildRoad } from "./world/road.js";
 import { planRoadworks } from "./world/roadworks.js";
+import { buildMotorwayKit, planMotorwayKit, servicesApproach } from "./world/motorwayKit.js";
 import { Roadworks } from "./world/cones.js";
 import { buildTown } from "./world/town.js";
 import { buildLandmarks } from "./world/landmarks.js";
@@ -191,7 +192,9 @@ async function start() {
   planWonders(world);
   const colliders = new Colliders();
   // Fuel stations are planned before the ground is built, so it can be levelled under them.
-  const stations = planStations(world);
+  // (The motorways' services have one each too.)
+  const services = planMotorwayKit(world);
+  const stations = planStations(world, services.map((s) => s.fuel));
   // ...and so is your house's plot.
   const home = planHome(world);
   // ...and so are the drag strips (levelled, and kept free of trees).
@@ -224,12 +227,13 @@ async function start() {
   landmarks.casters.push(...buildWonders(scene, world, colliders).casters);
   const stationParts = buildStations(scene, world, colliders, stations);
   const carParkParts = buildCarParks(scene, world, colliders, carParks);
+  const motorwayKit = buildMotorwayKit(scene, world, colliders, services, carParkParts.mats, settings.units);
   const bigShopParts = buildBigShops(scene, world, colliders, bigShops, carParkParts.mats);
   const zooParts = buildZoos(scene, world, colliders, zoos, carParkParts.mats);
   const trackParts = buildRunningTracks(scene, world, colliders, runningTracks);
   const planes = new Planes(scene);
   const airportParts = buildAirports(scene, world, colliders, planes);
-  road.nearCasters.push(...airportParts.nearCasters, ...(roadworks.nearCasters ?? []));
+  road.nearCasters.push(...airportParts.nearCasters, ...(roadworks.nearCasters ?? []), ...motorwayKit.nearCasters);
   const flights = new Flights(scene, world, airports, planes);
   // (The road signs are placed first: the speed limits and the trees keep clear.)
   const roadSigns = new RoadSigns(scene, world, colliders, planRoadSigns(world, [
@@ -250,7 +254,7 @@ async function start() {
   const landmarkModels = new LandmarkModels(scene, world, colliders);
   const londonEye = new LondonEye(scene, world, colliders);
   const parks = buildParks(scene, world, colliders, town.parks, preset, town.lampGlow);
-  town.lampSpots.push(...stationParts.lampSpots, ...carParkParts.lampSpots, ...bigShopParts.lampSpots, ...zooParts.lampSpots, ...airportParts.lampSpots, ...trackParts.lampSpots, ...parks.lampSpots, ...dragParts.lampSpots);
+  town.lampSpots.push(...stationParts.lampSpots, ...carParkParts.lampSpots, ...bigShopParts.lampSpots, ...zooParts.lampSpots, ...motorwayKit.lampSpots, ...airportParts.lampSpots, ...trackParts.lampSpots, ...parks.lampSpots, ...dragParts.lampSpots);
   const flags = buildFlags(scene, world, colliders, { roofs: town.roofs, parks: town.parks, stations, strips, roadSigns: roadSigns.signs });
   airportParts.walkSpots.forEach((sp, i) => town.pavementSpots.splice(Math.min(town.pavementSpots.length, i * 5 + 2), 0, sp));
   // (Mixed in near the front, so some people stroll in the parks even when there are few people.)
@@ -342,7 +346,7 @@ async function start() {
   // Cars in the car parks' bays: about half full (fewer on a slower setting).
   {
     const share = 0.55 * Math.min(1, Math.max(0.5, preset.parked / 38));
-    for (const p of [...carParks, ...bigShops, ...zoos]) for (const b of p.bays) if (b.pick < share) traffic.addParked(b.x, b.z, b.yaw, traffic._colour(), traffic._pickType(true).id).kerb = true;
+    for (const p of [...carParks, ...bigShops, ...zoos, ...services]) for (const b of p.bays) if (b.pick < share) traffic.addParked(b.x, b.z, b.yaw, traffic._colour(), traffic._pickType(true).id).kerb = true;
   }
   traffic.lights = lights;
   // Brake lights and a soft shadow under every vehicle (yours is the extra one).
@@ -701,7 +705,7 @@ async function start() {
     fuel,
     carParks,
     bigShops,
-    stations,
+    stations: stations.filter((s) => !s.services),
     home,
     roadworks: () => roadworks.zones,
     beacons,
@@ -1303,10 +1307,19 @@ async function start() {
   const bigmap = new BigMap($("bigmap"), mapImage, (x, z) => pickDestination(x, z, "Picked spot"));
   function pickDestination(x, z, name, station = null) {
     const p = playerPos();
-    const route = navigator.route(p.x, p.z, station ? station.ox : x, station ? station.oz : z, p.y);
+    let route = null;
+    if (station?.services) {
+      // Motorway services: the ones on your side of the road, the way you come.
+      for (const s of services.filter((q) => q.road === station.road)) {
+        const r = navigator.route(p.x, p.z, s.ox, s.oz, p.y);
+        const points = r && servicesApproach(r.points, s);
+        if (points && (!route || r.length < route.length)) route = Object.assign(r, { points });
+      }
+    }
+    route ??= navigator.route(p.x, p.z, station ? station.ox : x, station ? station.oz : z, p.y);
     if (!route) return;
     // To a fuel station: turn in and stop at a pump.
-    if (station) route.points = stationApproach(route.points, station);
+    if (station && !station.services) route.points = stationApproach(route.points, station);
     const end = route.points[route.points.length - 1];
     picked = { route, name, x: end.x, z: end.z };
     bigmap.route = route;
@@ -1321,14 +1334,14 @@ async function start() {
   setFuelStations(stations);
   const nearestStation = () => {
     const p = playerPos();
-    return stations.reduce((best, s) => (!best || Math.hypot(s.x - p.x, s.z - p.z) < Math.hypot(best.x - p.x, best.z - p.z) ? s : best), null);
+    return stations.filter((s) => !s.services).reduce((best, s) => (!best || Math.hypot(s.x - p.x, s.z - p.z) < Math.hypot(best.x - p.x, best.z - p.z) ? s : best), null);
   };
   // (Listed under their country, so "Fuel station · Britain north" shows as "North".)
   const shortName = (s) => {
     const n = s.name.replace("Fuel station · ", "").replace(`${s.island.name} `, "");
     return n[0].toUpperCase() + n.slice(1);
   };
-  for (const s of stations) PLACES.push({ name: shortName(s), country: s.island.name, x: s.x, z: s.z, station: s });
+  for (const s of stations) if (!s.services || s.services.dir > 0) PLACES.push({ name: shortName(s), country: s.island.name, x: s.x, z: s.z, station: s });
   // Car parks: listed with the towns.
   for (const p of carParks) PLACES.push({ name: p.name, country: p.island.name, x: p.ox, z: p.oz, carPark: p });
   // The big shops: a list of their own (they're in Britain), and badges on the maps.
@@ -2332,6 +2345,7 @@ async function start() {
     // Speed limit sign, in the same units as the speed; the speed turns red when over.
     const limitKmh = speedLimitAt(vehicle.x, vehicle.z);
     speedSigns.setUnits(settings.units); // (the signs by the road too)
+    motorwayKit.update(settings.units, weather.now);
     const limit = settings.units === "mph" ? Math.round((limitKmh * 0.621371) / 5) * 5 : limitKmh;
     if (limit !== shownLimit) {
       shownLimit = limit;
@@ -2421,7 +2435,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { zoos, zooLife, engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, wild, input, step, placeOn, traffic, people, weather, seasons, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { services, motorwayKit, zoos, zooLife, engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, wild, input, step, placeOn, traffic, people, weather, seasons, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

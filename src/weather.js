@@ -161,6 +161,11 @@ export class Weather {
     this.index = i < 0 ? 0 : i;
   }
 
+  // The weather there is now: its id.
+  get now() {
+    return WEATHERS[this.index].id;
+  }
+
   // "auto" or the chosen weather's id.
   get mode() {
     return this.auto ? "auto" : this.target.id;

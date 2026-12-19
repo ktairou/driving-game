@@ -77,12 +77,17 @@ export class World {
       for (let i = 0; i + 1 < r.count; i++) {
         if (!r.bridge[i] && !r.bridge[i + 1] && !ramp.has(i)) continue;
         const a = r.points[i];
-        const seg = { a, b: r.points[i + 1], ha: r.heights[i], hb: r.heights[i + 1], hw: Math.max(halfWidthAt(r, i), halfWidthAt(r, i + 1)) };
-        const k = deckKey(Math.floor(a[0] / DECK_CELL), Math.floor(a[1] / DECK_CELL));
-        if (!this.decks.has(k)) this.decks.set(k, []);
-        this.decks.get(k).push(seg);
+        this.addDeck(a, r.points[i + 1], r.heights[i], r.heights[i + 1], Math.max(halfWidthAt(r, i), halfWidthAt(r, i + 1)));
       }
     }
+  }
+
+  // A short piece of deck from a to b ([x, z], at heights ha and hb), hw each
+  // side of that line. (No longer than a few metres: see deckHeight.)
+  addDeck(a, b, ha, hb, hw) {
+    const k = deckKey(Math.floor(a[0] / DECK_CELL), Math.floor(a[1] / DECK_CELL));
+    if (!this.decks.has(k)) this.decks.set(k, []);
+    this.decks.get(k).push({ a, b, ha, hb, hw });
   }
 
   // Height of a bridge deck under (x, z), or null when not on one. With `y`
