@@ -227,7 +227,13 @@ async function start() {
   road.nearCasters.push(...airportParts.nearCasters, ...(roadworks.nearCasters ?? []));
   const flights = new Flights(scene, world, airports, planes);
   // (The road signs are placed first: the speed limits and the trees keep clear.)
-  const roadSigns = new RoadSigns(scene, world, colliders, planRoadSigns(world));
+  const roadSigns = new RoadSigns(scene, world, colliders, planRoadSigns(world, [
+    ...world.forests.flatMap((t) => [t.line[0], t.line[t.line.length - 1]].map((p) => ({ name: t.name, kind: "tree", x: p.x, z: p.z }))),
+    ...carParks.map((p) => ({ name: "Car park", kind: "parking", x: p.ox, z: p.oz })),
+    ...bigShops.map((s) => ({ name: s.name, kind: "trolley", x: s.ox, z: s.oz })),
+    ...runningTracks.map((t) => ({ name: "Running track", kind: "track", x: t.ox, z: t.oz })),
+    ...stations.map((s) => ({ name: "Fuel", kind: "pump", x: s.x, z: s.z })),
+  ]));
   const speedSigns = new SpeedSigns(scene, world, colliders, planSpeedSigns(world, roadSigns.signs), settings.units);
   const homeParts = buildHome(scene, world, colliders, home);
   // (The rooms are lit by their own lamp, never the sun.)

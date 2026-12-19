@@ -113,13 +113,128 @@ const PICTURES_OF = {
     c.fillRect(16, 56, 8, 14);
     c.fillRect(104, 56, 8, 14);
   },
+  wind(c) {
+    // A windsock, blown out flat.
+    c.fillStyle = "#141414";
+    c.fillRect(18, 14, 7, 106);
+    for (let k = 0; k < 4; k++) if (k % 2 === 0 || k === 3) poly(c, [[28 + k * 23, 22 + k * 3], [49 + k * 23, 25 + k * 3], [49 + k * 23, 55 - k * 3], [28 + k * 23, 58 - k * 3]]);
+    c.strokeStyle = "#141414";
+    c.lineWidth = 4;
+    c.strokeRect(28, 23, 90, 33);
+  },
+  side(c) {
+    // A road, and another off it to the right.
+    c.fillStyle = "#141414";
+    c.fillRect(44, 12, 22, 108);
+    c.fillRect(60, 58, 48, 13);
+  },
+  children(c) {
+    c.fillStyle = "#141414";
+    for (const [x, s] of [[42, 1], [88, 0.82]]) {
+      c.save();
+      c.translate(x, 120);
+      c.scale(s, s);
+      c.beginPath();
+      c.arc(0, -96, 11, 0, 7);
+      c.fill();
+      poly(c, [[-11, -82], [11, -82], [13, -44], [-13, -44]]);
+      c.strokeStyle = "#141414";
+      c.lineWidth = 9;
+      c.lineCap = "round";
+      for (const l of [[[-6, -44], [-18, -22], [-14, 0]], [[6, -44], [12, -22], [24, -4]], [[-9, -78], [-25, -60]], [[9, -78], [27, -64]]]) {
+        c.beginPath();
+        l.forEach((p) => c.lineTo(...p));
+        c.stroke();
+      }
+      c.restore();
+    }
+  },
+  tractor(c) {
+    c.fillStyle = "#141414";
+    poly(c, [[24, 60], [34, 22], [74, 22], [78, 54], [112, 56], [112, 88], [24, 88]]);
+    c.fillRect(94, 30, 6, 28);
+    for (const [x, y, r] of [[40, 88, 30], [102, 100, 18]]) {
+      c.fillStyle = "#f4f4f1";
+      c.beginPath();
+      c.arc(x, y, r + 4, 0, 7);
+      c.fill();
+      c.fillStyle = "#141414";
+      c.beginPath();
+      c.arc(x, y, r, 0, 7);
+      c.fill();
+      c.fillStyle = "#f4f4f1";
+      c.beginPath();
+      c.arc(x, y, r * 0.4, 0, 7);
+      c.fill();
+    }
+    poly(c, [[42, 30], [66, 30], [69, 52], [38, 52]]);
+  },
+  tree(c) {
+    c.fillStyle = "#fff";
+    c.fillRect(57, 96, 14, 24);
+    for (const [y, w] of [[8, 24], [34, 34], [60, 44]]) poly(c, [[64, y], [64 - w, y + 40], [64 + w, y + 40]]);
+  },
+  paw(c) {
+    c.fillStyle = "#fff";
+    for (const [x, y, rx, ry] of [[64, 84, 28, 24], [28, 56, 12, 16], [50, 34, 12, 17], [80, 34, 12, 17], [102, 56, 12, 16]]) {
+      c.beginPath();
+      c.ellipse(x, y, rx, ry, 0, 0, 7);
+      c.fill();
+    }
+  },
+  parking(c) {
+    c.fillStyle = "#fff";
+    c.font = `800 128px ${FONT}`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText("P", 64, 70);
+  },
+  pump(c) {
+    c.fillStyle = "#fff";
+    c.fillRect(26, 14, 52, 100);
+    c.fillRect(18, 110, 68, 10);
+    c.clearRect(36, 26, 32, 28);
+    c.strokeStyle = "#fff";
+    c.lineWidth = 8;
+    c.beginPath();
+    c.moveTo(78, 64);
+    c.lineTo(94, 70);
+    c.lineTo(94, 100);
+    c.quadraticCurveTo(104, 112, 112, 100);
+    c.lineTo(112, 46);
+    c.lineTo(94, 26);
+    c.stroke();
+  },
+  trolley(c) {
+    c.strokeStyle = c.fillStyle = "#fff";
+    c.lineWidth = 9;
+    c.lineJoin = c.lineCap = "round";
+    c.beginPath();
+    for (const p of [[8, 20], [26, 20], [44, 84], [104, 84]]) c.lineTo(...p);
+    c.stroke();
+    poly(c, [[33, 34], [116, 34], [104, 72], [43, 72]]);
+    for (const x of [52, 96]) {
+      c.beginPath();
+      c.arc(x, 106, 10, 0, 7);
+      c.fill();
+    }
+  },
+  track(c) {
+    c.strokeStyle = "#fff";
+    c.lineWidth = 12;
+    for (const r of [0, 20]) {
+      c.beginPath();
+      c.ellipse(64, 64, 54 - r, 38 - r, 0, 0, 7);
+      c.stroke();
+    }
+  },
   plane(c) {
     c.fillStyle = "#fff";
     poly(c, [[64, 4], [71, 16], [72, 44], [120, 74], [120, 86], [72, 70], [70, 100], [86, 112], [86, 120], [64, 113], [42, 120], [42, 112], [58, 100], [56, 70], [8, 86], [8, 74], [56, 44], [57, 16]]);
   },
 };
 
-const WHITE = new Set(["arrow", "chevronWhite", "motorway", "plane"]);
+const WHITE = new Set(["arrow", "chevronWhite", "motorway", "plane", "tree", "paw", "parking", "pump", "trolley", "track"]);
 
 function poly(c, points) {
   c.beginPath();
@@ -156,7 +271,7 @@ function chase(c, r, width, head) {
 export function signPictures(scene, words) {
   const rows = Math.ceil(words.length / 3);
   const top = rows * STRIP_H; // where the little pictures start
-  const H = Math.ceil((top + CELL * 2 + 40) / 128) * 128;
+  const H = Math.ceil((top + CELL * Math.ceil(Object.keys(PICTURES_OF).length / 8) + 40) / 128) * 128;
   const K = PICTURES >= 1 ? 1 : 0.625;
   const texture = new DynamicTexture("roadSigns", { width: W * K, height: H * K }, scene, true, Texture.TRILINEAR_SAMPLINGMODE);
   texture.hasAlpha = true;

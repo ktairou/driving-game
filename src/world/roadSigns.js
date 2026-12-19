@@ -6,6 +6,7 @@ import { plainMaterial, rgb } from "./materials.js";
 import { DIRECTIONS, EXITS } from "./signPlan.js";
 import { ISLAND_R } from "./roundabouts.js";
 import { signPictures } from "./signPictures.js";
+import { buildMoreSign, moreWords, planMoreSigns } from "./moreSigns.js";
 
 // Road signs (the speed limits are in speedSigns.js, the road works' in
 // cones.js, the motorways' gantries in road.js):
@@ -15,6 +16,7 @@ import { signPictures } from "./signPictures.js";
 //   - boards where you leave a motorway, and where you join one;
 //   - warnings: a red triangle, or a yellow diamond in the USA, before sharp
 //     bends, roundabouts, steep hills, and where animals cross or rocks fall;
+//   - and more in moreSigns.js: welcomes, distances, places coming up, Give way...
 //   - black and white arrows round the outside of the sharp bends, and on
 //     the roundabouts' islands.
 // A country's signs are two meshes: the boards with their posts, and the
@@ -65,7 +67,8 @@ function bendAt(road, i) {
 
 // Every sign. Called before the speed limits and the trees are placed, so
 // they keep clear of these.
-export function planRoadSigns(world) {
+// (`places`: what to point out along the roads, [{ name, kind, x, z }].)
+export function planRoadSigns(world, places = []) {
   const net = world.network;
   const byId = new Map(net.roads.map((r) => [r.id, r]));
   const signs = [];
@@ -215,6 +218,7 @@ export function planRoadSigns(world) {
       }
     }
   }
+  planMoreSigns(world, places, { put, free, beside, islandOf });
   return signs;
 }
 
@@ -225,6 +229,11 @@ export class RoadSigns {
     const words = new Map();
     const want = (text, colour = "#ffffff") => words.set(`${text} ${colour}`, [text, colour]);
     for (const s of signs) {
+      const own = moreWords(s);
+      if (own) {
+        for (const w of own) want(...w);
+        continue;
+      }
       for (const line of s.lines ?? []) want(s.kind === "exit" ? line[0] : line[1]);
       if (s.to) want(s.to);
       for (const ref of [s.ref, ...(s.lines ?? []).map((l) => l[3])]) if (ref) want(ref, YELLOW);
@@ -358,6 +367,8 @@ export class RoadSigns {
       }
       return;
     }
+
+    if (s.kind !== "arrows" && buildMoreSign({ ...s, out: Math.sign(ax * (s.ox ?? 0) + az * (s.oz ?? 0)) }, { panel, shape, picture, post, rounded, pictures, LINE })) return;
 
     if (s.kind === "arrows") {
       // (Britain, France: white on black; Egypt and the USA: black on white or yellow.)
