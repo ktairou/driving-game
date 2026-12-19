@@ -20,6 +20,8 @@ import { buildTown } from "./world/town.js";
 import { buildLandmarks } from "./world/landmarks.js";
 import { planWonders, buildWonders } from "./world/wonders.js";
 import { buildNature } from "./world/nature.js";
+import { buildFields, planFields } from "./world/fields.js";
+import { FarmLife } from "./world/farmLife.js";
 import { buildXmas, planParkXmas } from "./world/xmas.js";
 import { buildCandyCanes } from "./world/candyCanes.js";
 import { buildRoundabouts } from "./world/roundabouts.js";
@@ -241,7 +243,11 @@ async function start() {
   await nextFrame();
   // (The Christmas trees in the parks go in first: the parks' own trees keep out of their way.)
   const parkXmas = planParkXmas(world, colliders, town.parks, parks.trees);
-  const nature = buildNature(scene, world, colliders, preset, [...parks.trees, ...town.yardTrees]);
+  const farm = planFields(world);
+  const nature = buildNature(scene, world, colliders, preset, [...parks.trees, ...town.yardTrees, ...farm.trees]);
+  const fields = buildFields(scene, world, colliders, preset, farm);
+  // (They moo and baa when you're near.)
+  const farmLife = new FarmLife(scene, world, fields, { moo: (v) => audio.moo(v), baa: (v) => audio.baa(v) });
   const cover = buildGroundCover(scene, world, colliders, preset, nature.trunk);
   const xmas = buildXmas(scene, world, colliders, parkXmas);
   const candyCanes = buildCandyCanes(scene, world, colliders);
@@ -341,7 +347,7 @@ async function start() {
 
   sky.light.excludedMeshes.push(...homeParts.inside.meshes, ...shops.meshes);
   const csm = createShadows(scene, sky.light, chase.camera, preset);
-  for (const m of [...car.shadowMeshes, ...town.casters, ...nature.casters, ...cover.casters, ...road.casters, ...landmarks.casters, ...londonEye.casters, ...traffic.types.map((t) => t.mesh), ...lights.casters, ...stationParts.casters, ...carParkParts.casters, ...bigShopParts.casters, ...trackParts.casters, ...planes.casters, ...homeParts.casters, ...parks.casters, ...flags.casters, ...dragParts.casters, ...trapParts.casters, ...gateParts.casters]) csm.addShadowCaster(m, false);
+  for (const m of [...car.shadowMeshes, ...town.casters, ...nature.casters, ...fields.casters, ...farmLife.casters, ...cover.casters, ...road.casters, ...landmarks.casters, ...londonEye.casters, ...traffic.types.map((t) => t.mesh), ...lights.casters, ...stationParts.casters, ...carParkParts.casters, ...bigShopParts.casters, ...trackParts.casters, ...planes.casters, ...homeParts.casters, ...parks.casters, ...flags.casters, ...dragParts.casters, ...trapParts.casters, ...gateParts.casters]) csm.addShadowCaster(m, false);
   // Only what's near you is put through the shadow pass. Left to itself it
   // works through every caster on the whole map, for every cascade, every
   // frame: about a third of the frame's time on an iPad's setting. The near
@@ -1697,6 +1703,7 @@ async function start() {
       level = LEVELS[i - 1];
       preset = { ...PRESETS[level], trees: preset.trees, rocks: preset.rocks };
       cover.setEnabled(level !== "low");
+      fields.setEnabled(level !== "low");
       // (Off before the effects are rebuilt, which would put it first in line.)
       if (edgeBlur && !preset.edgeBlur) {
         edgeBlur.dispose();
@@ -1874,7 +1881,7 @@ async function start() {
         }
       }
       if (volcanoRescue.holding) controls = IDLE;
-      vehicle.dynamic = [...dynamicCars, ...people.colliders()];
+      vehicle.dynamic = [...dynamicCars, ...people.colliders(), ...farmLife.colliders()];
       vehicle.speedCap = racing ? Infinity : speedCapAt();
       vehicle.update(dt, controls);
     } else if (mode === "fly") {
@@ -1977,6 +1984,8 @@ async function start() {
     lights.update(dt);
     flags.update(dt);
     updateWind(dt);
+    farmLife.update(dt, me, vehicle);
+    fields.update(chase.camera.position, vehicle, { halfWidth: car.geometry.halfWidth, length: vehicle.length });
     if (mode === "drive" && lights.ranRed(vehicle.x, vehicle.z, vehicle.vx, vehicle.vz)) {
       if (lessons.active) lessons.ranRed();
       else toast("You went through a red light!");
@@ -2363,7 +2372,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, cover, input, step, placeOn, traffic, people, weather, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, input, step, placeOn, traffic, people, weather, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

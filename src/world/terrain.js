@@ -5,6 +5,7 @@ import { fbm, smoothstep, clamp } from "../noise.js";
 import { loadTexture } from "./materials.js";
 import { LOOK } from "../look.js";
 import { forestDensity } from "./nature.js";
+import { CROPS, FIELD_SIZE, MEADOW } from "./farmland.js";
 import { ROAD_HALF_WIDTH, SEA_LEVEL, VOLCANOES, VOLCANO } from "./layout.js";
 
 const STEP = 6; // metres between terrain vertices
@@ -75,19 +76,22 @@ const GREEN_ALBEDO = `
     // dark hedge along each border.
     float farm = vTerrainMask.w * (1.0 - smoothstep(0.05, 0.12, slope)) * (1.0 - smoothstep(28.0, 38.0, h));
     if (farm > 0.01) {
-      vec3 cell = fieldCell(wp / 150.0 + (vec2(macro, vTerrainMask.z) - 0.5) * 0.3);
+      vec3 cell = fieldCell(wp / ${FIELD_SIZE.toFixed(1)} + (vec2(macro, vTerrainMask.z) - 0.5) * 0.3);
       vec2 pick = fieldHash(cell.xy + 17.0);
       vec3 tone = vec3(0.075, 0.115, 0.03); // fresh green
-      if (pick.y > 0.22) tone = vec3(0.3, 0.215, 0.07); // wheat
-      if (pick.y > 0.5) {
+      if (pick.y > ${CROPS.corn}) tone = vec3(0.3, 0.215, 0.07); // wheat
+      if (pick.y > ${CROPS.wheat}) tone = vec3(0.36, 0.3, 0.02); // rapeseed in flower
+      if (pick.y > ${CROPS.rape}) {
         // Ploughed earth, in furrows that fade out before they'd shimmer.
         float ph = dot(wp, vec2(cos(pick.x * 6.283), sin(pick.x * 6.283))) / 1.2;
         float furrow = (0.5 + 0.5 * sin(ph * 6.283)) * (1.0 - smoothstep(0.2, 0.4, px / 1.2));
         tone = vec3(0.12, 0.08, 0.045) * (1.0 - 0.3 * furrow);
       }
-      if (pick.y > 0.75) tone = vec3(0.27, 0.24, 0.12); // pale hay
-      float crop = step(0.12, fieldHash(cell.xy + 3.0).x); // a few stay meadow
-      surfaceAlbedo = mix(surfaceAlbedo, tone * grain, farm * crop * 0.85);
+      if (pick.y > ${CROPS.plough}) tone = vec3(0.27, 0.24, 0.12); // pale hay
+      float crop = step(${MEADOW}, fieldHash(cell.xy + 3.0).x); // some stay meadow
+      // (The bright look's tint, below, is for grass: ripe crops keep their own colour.)
+      if (pick.y > ${CROPS.corn}) tone /= vec3(${LOOK.grassTint.map((v) => v.toFixed(3)).join(", ")});
+      surfaceAlbedo = mix(surfaceAlbedo, tone * grain, farm * crop * 0.9);
       float aa = px / 75.0;
       float hedge = (1.0 - smoothstep(0.022 - aa, 0.022 + aa, cell.z)) * clamp(0.022 / aa, 0.35, 1.0);
       surfaceAlbedo = mix(surfaceAlbedo, vec3(0.022, 0.036, 0.012) * grain, farm * hedge);
@@ -293,6 +297,9 @@ function buildIsland(scene, world, island, material) {
     }
     return away * (1 - smoothstep(0.54, 0.64, forest)) * smoothstep(-0.45, -0.1, fbm(island.noiseD, x / 900 + 11.1, z / 900 - 4.2, 2));
   };
+  // (Kept for whatever stands in the fields: farmland.js.)
+  const n = segs + 1;
+  const kept = def.fields ? (island.mask = { step: STEP, n, macro: new Uint8Array(n * n), forest: new Uint8Array(n * n), farm: new Uint8Array(n * n) }) : null;
   for (let cz = 0; cz < chunks; cz++) {
     for (let cx = 0; cx < chunks; cx++) {
       const i0 = cx * CHUNK;
@@ -323,6 +330,10 @@ function buildIsland(scene, world, island, material) {
             byte(forest),
             byte(desert ? island.dune(x, z) : farmland(x, z, forest)),
           );
+          if (kept) {
+            const k = (j0 + j) * n + i0 + i;
+            [kept.macro[k], kept.forest[k], kept.farm[k]] = mask.slice(-3);
+          }
         }
       }
       if (!above) continue; // all under the sea

@@ -659,6 +659,18 @@ export class GameAudio {
     for (const [at, len] of [[0, 0.22], [0.32, 0.5]]) for (const f of [740, 932]) this._note("triangle", f, f * 0.98, 0.12, len, at);
   }
 
+  // A cow, and a sheep, across a field (farmLife.js).
+  moo(volume) {
+    if (!this.ctx) return;
+    this._note("sawtooth", 118, 92, 0.1 * volume, 1.5);
+    this._note("triangle", 236, 176, 0.14 * volume, 1.4, 0.04);
+  }
+
+  baa(volume) {
+    if (!this.ctx) return;
+    for (let k = 0; k < 6; k++) this._note("sawtooth", 430 - k * 14, 380 - k * 14, 0.07 * volume, 0.11, k * 0.1);
+  }
+
   woof() {
     if (!this.ctx) return;
     for (const at of [0, 0.28, 0.75]) {
