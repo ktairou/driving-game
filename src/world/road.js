@@ -4,7 +4,7 @@ import { GeometryBuilder, normalize, cross } from "../geom.js";
 import { surfaceMaterial, plainMaterial, rgb, cleanTarmac, cloneMaterial } from "./materials.js";
 import { LOOK } from "../look.js";
 import { TOWNS, ISLANDS, ROAD_HALF_WIDTH, ROAD_LANE, ROAD_LANES, ROAD_SAMPLE_STEP, MOTORWAY } from "./layout.js";
-import { MOTORWAY_HW, halfWidthAt, laneOffset, widthShare } from "./motorway.js";
+import { MEDIAN, MOTORWAY_HW, halfWidthAt, laneOffset, widthShare } from "./motorway.js";
 import { slipBeside } from "./slips.js";
 import { SEA_FLOOR } from "./islands.js";
 import { buildRiverBridge, wallMaterial } from "./riverBridges.js";
@@ -129,6 +129,9 @@ export function buildRoad(scene, world, colliders) {
   const merged = new Map();
   // Every double yellow line in Britain's towns, drawn together.
   const ukYellow = new GeometryBuilder();
+  // The grass down the middle of the dual carriageways, and its kerbs.
+  const turf = new GeometryBuilder();
+  const kerbs = new GeometryBuilder();
   const mergedFor = (road) => {
     if (!road.country) return null;
     if (!merged.has(road.island)) merged.set(road.island, { surf: new GeometryBuilder(), sh: new GeometryBuilder(), lines: new GeometryBuilder(), centre: new GeometryBuilder(), rail: new GeometryBuilder() });
@@ -233,17 +236,25 @@ export function buildRoad(scene, world, colliders) {
       }
       const dash = i % 5 < 2; // 4 m dash, 6 m gap
       // Between the lanes going the same way.
-      if (!road.hw && dash) for (const side of [-1, 1]) for (let k = 1; k < ROAD_LANES; k++) strip(lines, side * k * ROAD_LANE, 0.14, i, i + 1);
+      if (!road.hw && dash) for (const side of [-1, 1]) for (let k = 1; k < ROAD_LANES; k++) if (k > 1 || !road.dual?.[i]) strip(lines, side * k * ROAD_LANE, 0.14, i, i + 1);
       if (isUSA && !rb) {
         // Double yellow centre line. (Round a roundabout, all one way: white dashes.)
         strip(centre, -0.14, 0.11, i, i + 1);
         strip(centre, 0.14, 0.11, i, i + 1);
+      } else if (road.dual?.[i + 1] || road.dual?.[i]) {
+        // (A line along each side of the grass, opening out with it.)
+        const off = (k) => 0.15 + (MEDIAN + 0.3) * road.dual[k];
+        for (const side of [-1, 1]) {
+          const [a, b] = [side * off(i), side * off(i + 1)];
+          lines.addQuad(at(F[i], a - 0.07), at(F[i + 1], b - 0.07), at(F[i + 1], b + 0.07), at(F[i], a + 0.07), F[i].n, [0, 0], [0, 1], [1, 1], [1, 0]);
+        }
       } else if (!road.hw) {
         // (Two solid lines down the middle of a road with lanes to spare: nobody needs the other side.)
         strip(lines, -0.15, 0.12, i, i + 1);
         strip(lines, 0.15, 0.12, i, i + 1);
       } else if (dash) strip(lines, 0, 0.14, i, i + 1);
     }
+    if (road.dual) grassStrip(road, F, turf, kerbs);
     if (lines.vertexCount && !shared) keep(lines.toMesh(`lines_${road.id}`, scene), white);
     if (centre.vertexCount && !shared) keep(centre.toMesh(`centre_${road.id}`, scene), yellow);
 
@@ -359,6 +370,10 @@ export function buildRoad(scene, world, colliders) {
     if (tower) nearCasters.push(...buildTowerBridge(scene, world, road, F, keep, colliders, { concrete }));
   }
   drawJoins(scene, world, { asphaltTop, gravel, white, yellow }, keep);
+  if (turf.vertexCount) {
+    keep(turf.toMesh("medianGrass", scene), surfaceMaterial(scene, "medianGrass", "grass", { tile: 1, tint: rgb(0.8, 1.2, 0.6) }));
+    keep(kerbs.toMesh("medianKerbs", scene), concrete);
+  }
   if (ukYellow.vertexCount) keep(ukYellow.toMesh("ukYellowLines", scene), yellowUK);
   for (const [island, b] of merged) {
     keep(b.surf.toMesh(`countryRoads_${island}`, scene), asphaltTop);
@@ -369,6 +384,28 @@ export function buildRoad(scene, world, colliders) {
   }
 
   return { meshes, casters, nearCasters };
+}
+
+// The grass between a dual carriageway's two sides: a low bank inside kerbs,
+// coming to a point at each end. (Not solid: you can cross it.)
+function grassStrip(road, F, turf, kerbs) {
+  const KERB = 0.1;
+  const TOP = 0.18;
+  const half = (i) => MEDIAN * road.dual[i];
+  for (let i = 0; i + 1 < road.count; i++) {
+    const [a, b] = [half(i), half(i + 1)];
+    if (Math.max(a, b) < 0.05) continue;
+    const [f, g] = [F[i], F[i + 1]];
+    const [u0, u1] = [i * ROAD_SAMPLE_STEP * 0.25, (i + 1) * ROAD_SAMPLE_STEP * 0.25];
+    for (const side of [-1, 1]) {
+      const [ka, kb] = [Math.max(0, a - 0.25), Math.max(0, b - 0.25)]; // the kerb's inner edge
+      const out = [f.right[0] * side, 0, f.right[2] * side];
+      kerbs.addQuad(at(f, side * a, -0.05), at(g, side * b, -0.05), at(g, side * b, KERB), at(f, side * a, KERB), out, [u0, 0], [u1, 0], [u1, 0.1], [u0, 0.1]);
+      kerbs.addQuad(at(f, side * a, KERB), at(g, side * b, KERB), at(g, side * kb, KERB), at(f, side * ka, KERB), f.n, [u0, 0], [u1, 0], [u1, 0.1], [u0, 0.1]);
+      const p = [at(f, side * ka, KERB - 0.01), at(g, side * kb, KERB - 0.01), at(g, 0, KERB + (TOP - KERB) * road.dual[i + 1]), at(f, 0, KERB + (TOP - KERB) * road.dual[i])];
+      turf.addQuad(...p, f.n, ...p.map((q) => [q[0] / 6, q[2] / 6]));
+    }
+  }
 }
 
 // A slip road's paint: a solid line along its outer edge, which runs into

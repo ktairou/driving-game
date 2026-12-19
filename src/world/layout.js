@@ -203,6 +203,9 @@ export const COUNTRY_ROADS = [
   { id: "britainSouthEast", island: "britain", points: [[282.9, -779.85], [317.87, -781.33], [370, -754], [420, -728], [469, -697], [516, -666], [561, -638], [609, -609], [657, -577], [699, -541], [735, -499], [760, -450], [773, -397], [775, -342], [770, -291], [758, -237], [744, -186], [743.26, -130.61], [709.75, -120.52]] },
   { id: "britainWest", island: "britain", points: [[-368.89, 264.6], [-401.36, 277.69], [-447, 315], [-494, 345], [-543, 366], [-589, 374], [-642, 369], [-695, 352], [-745, 326], [-789, 294], [-822, 255], [-838, 209], [-839, 164], [-825, 112], [-803, 60], [-776.77, 9.68], [-759.6, -20.82]] },
   { id: "britainNorthHills", island: "britain", points: [[-245.6, 426.34], [-267.26, 453.83], [-310, 486], [-341, 523], [-353, 563], [-343, 603], [-317, 636], [-274, 666], [-223, 688], [-167, 703], [-110, 710], [-52, 711], [5, 706], [61, 693], [116, 674], [164, 652], [212, 624], [252, 590], [281, 552], [310.96, 516.23], [298.96, 483.35]] },
+  // A dual carriageway (`dual`: two lanes each way, grass down the middle)
+  // round the north-west coast and over the river to the northern hills.
+  { id: "britainNorthWest", island: "britain", dual: true, points: [[-839.05, 200], [-868, 204], [-902, 235], [-915, 290], [-905, 350], [-874, 405], [-826, 446], [-765, 470], [-700, 480], [-640, 492], [-585, 514], [-530, 541], [-470, 562], [-410, 571], [-352.5, 565]] },
   // France: a long road round the north and east coasts, a lane from it to
   // Belleville, and a road through the south-west fields.
   { id: "franceNorthCoast", island: "france", points: [[2240.65, 87.46], [2234.6, 121.93], [2253, 177], [2264, 231], [2267, 283], [2263, 329], [2252, 376], [2243, 422], [2248, 467], [2269, 509], [2305, 547], [2346, 579], [2396, 609], [2449, 636], [2503, 659], [2559, 676], [2616, 687], [2675, 693], [2729, 695], [2789, 696], [2848, 694], [2906, 689], [2962, 679], [3018, 661], [3067, 641], [3120, 614], [3172, 585], [3221, 552], [3267, 516], [3309, 474], [3346, 429], [3375, 385], [3398, 333], [3410, 280], [3411, 226], [3401, 171], [3386, 117], [3373, 69], [3361, 19], [3350, -27], [3350.69, -71.48], [3318.31, -84.75]] },
@@ -343,6 +346,24 @@ export const STREET_RACES = [
   { id: "track-egypt-3", name: "Desert Circuit · 3 laps", island: "egypt", x: 151.27, z: -2368.53, heading: 1.5609, start: [121.27, -2368.55], via: [[241.58, -2245.07], [44.86, -2196.22], [121.27, -2368.55], [241.58, -2245.07], [44.86, -2196.22], [121.27, -2368.55], [241.58, -2245.07], [44.86, -2196.22]], finish: [159.27, -2368.43], runout: [319.32, -2331.67], length: 2990 },
 ];
 
+// Britain's main roads are A roads: their numbers, on the signs, the map and
+// the sat nav (`ref` on a road).
+export const ROAD_NUMBERS = {
+  britain: "A1",
+  britainNorth: "A2",
+  britainMiddle: "A3",
+  britainEast: "A4",
+  britainSouth: "A5",
+  toFrance: "A20",
+  toEgypt: "A23",
+  toUSA: "A40",
+  britainHills: "A30",
+  britainSouthEast: "A27",
+  britainWest: "A49",
+  britainNorthHills: "A68",
+  britainNorthWest: "A14",
+};
+
 // Roundabouts (world/roundabouts.js): where roads meet out in the country,
 // at these points (each where one or two roads end on another), a ring
 // round a grass island. Two in each country, on gentle ground, well clear of
@@ -410,7 +431,7 @@ export const VOLCANOES = [
 export const RIVERS = [
   { id: "britainRiver", island: "britain", hw: 24,
     points: [[-600, 1010], [-560, 900], [-500, 760], [-440, 600], [-390, 470], [-325, 365], [-200, 375], [-60, 360], [90, 330], [200, 265], [290, 160], [380, 100], [470, 62], [560, 25], [650, 55], [740, 90], [850, 110], [1010, 115]],
-    bridges: { britain: [{ kind: "stone" }, { kind: "cable" }], britainNorth: [{ kind: "chain", paint: [0.1, 0.32, 0.2] }], britainEast: [{ kind: "arch", paint: [0.62, 0.1, 0.07] }] } },
+    bridges: { britain: [{ kind: "stone" }, { kind: "cable" }], britainNorth: [{ kind: "chain", paint: [0.1, 0.32, 0.2] }], britainEast: [{ kind: "arch", paint: [0.62, 0.1, 0.07] }], britainNorthWest: [{ kind: "cable" }] } },
   { id: "franceRiver", island: "france", hw: 24,
     points: [[1890, 330], [2060, 335], [2150, 335], [2230, 340], [2330, 375], [2420, 440], [2500, 525], [2560, 610], [2600, 690], [2620, 790], [2640, 900]],
     bridges: { franceNorthCoast: [{ kind: "arch", paint: [0.8, 0.84, 0.86] }, { kind: "stone" }] } },

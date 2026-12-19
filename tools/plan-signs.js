@@ -23,6 +23,11 @@ for (const s of L.DRAG_STRIPS) places.push(["Drag strip", s.x, s.z, "sight", s.i
 const country = Object.fromEntries(L.ISLANDS.map((i) => [i.id, i.name]));
 for (const isl of L.ISLANDS) places.push([country[isl.id], isl.towns[0].cx, isl.towns[0].cz, "country", isl.id]);
 
+// (The signs already up keep their own places clear: not from this.)
+const areas = g.world.clearAreas ?? [];
+const own = (c) => g.roadSigns.signs.some((s) => Math.hypot(c.x - (s.x + s.fx * c.r * 0.7), c.z - (s.z + s.fz * c.r * 0.7)) < 0.01);
+g.world.clearAreas = areas.filter((c) => !own(c));
+
 const town = (x, z, m = 25) => R.inTown(x, z, m);
 const meets = [];
 const rbAt = (x, z) => N.roundabouts.find((r) => Math.hypot(r.x - x, r.z - z) < 60);
@@ -75,13 +80,17 @@ for (const m of meets) {
       let len = 0;
       let passed = -1;
       let exit = null;
+      let ref = null;
       const reach = m.ring ? 62 : 34;
       for (let i = 0; i < pts.length; i++) {
         if (i) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
         const d = Math.hypot(pts[i].x - m.x, pts[i].z - m.z);
         if (passed < 0 && len > 190) break; // (it turns back, or goes another way)
         if (d < (m.ring ? 48 : 16)) passed = i;
-        else if (passed >= 0 && !exit && d > reach) exit = [pts[i].x - m.x, pts[i].z - m.z];
+        else if (passed >= 0 && !exit && d > reach) {
+          exit = [pts[i].x - m.x, pts[i].z - m.z];
+          ref = here === "britain" ? (pts[i].road?.ref ?? null) : null;
+        }
       }
       for (let i = 1, total = 0; i < pts.length; i++) len = total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
       if (!exit) continue;
@@ -90,7 +99,7 @@ for (const m of meets) {
       if (Math.abs(turn) >= 4) continue;
       const key = Math.abs(turn) <= 0 ? 0 : turn;
       if (!exits.has(key)) exits.set(key, []);
-      exits.get(key).push({ name, kind, len });
+      exits.get(key).push({ name, kind, len, ref });
     }
     if (exits.size < 2) continue;
     const rows = [];
@@ -98,9 +107,15 @@ for (const m of meets) {
       list.sort((a, b) => a.len - b.len);
       const near = (kind, most) => list.find((p) => p.kind === kind && p.len < most);
       const pick = [near("town", 1e9), near("airport", 1200), near("sight", 900) ?? near("sight", 1600), near("country", 1e9)].filter(Boolean);
-      for (const p of pick.slice(0, exits.size > 2 ? 2 : 3)) rows.push([turn, p.name, p.kind]);
+      for (const p of pick.slice(0, exits.size > 2 ? 2 : 3)) rows.push([turn, p.name, p.kind, ...(p.ref ? [p.ref] : [])]);
     }
     rows.sort((a, b) => Math.abs(a[0]) - Math.abs(b[0]) || a[0] - b[0]);
+    // (A road's number once for each way: on its first line.)
+    const said = new Set();
+    for (const r of rows) {
+      if (said.has(r[0])) r.length = 3;
+      said.add(r[0]);
+    }
     out.push(JSON.stringify([road.id, k, dir, m.ring ? 1 : 0, ...rows.slice(0, 5)]));
   }
 }
@@ -123,4 +138,5 @@ for (const m of N.merges) {
   const rows = [list.find((p) => p.kind === "town"), list.find((p) => p.kind === "airport" && p.len < 900) ?? list.find((p) => p.kind === "sight")].filter(Boolean);
   out.push(JSON.stringify(["exit", m.road.id, ...rows.map((p) => [p.name, p.kind])]));
 }
+g.world.clearAreas = areas;
 return { out, imgs: [] };

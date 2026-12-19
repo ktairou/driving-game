@@ -1,10 +1,10 @@
 import { clamp, lerp, smoothstep } from "../noise.js";
-import { RACE_TRACKS, ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, ROAD_HALF_WIDTH, BRIDGE_DECK, NARROW, TOWNS, BACK, BACK_STREETS, RIVER_DECK, AIRPORTS, VOLCANOES } from "./layout.js";
+import { RACE_TRACKS, ISLANDS, CONNECTORS, EXTRA_ROADS, COUNTRY_ROADS, DRAG_STRIPS, DRAG_STRIP, MOTORWAYS, ROAD_SAMPLE_STEP, ROAD_HALF_WIDTH, BRIDGE_DECK, NARROW, TOWNS, BACK, BACK_STREETS, RIVER_DECK, AIRPORTS, VOLCANOES, ROAD_NUMBERS } from "./layout.js";
 
 // A drag strip's road ends this many metres before the strip's far end (its
 // tyre wall), so a car following it or put back on it stops clear of it.
 const DRAG_END_CLEAR = 8;
-import { motorwayWidths, MOTORWAY_HW } from "./motorway.js";
+import { dualShares, motorwayWidths, MOTORWAY_HW } from "./motorway.js";
 import { buildJoins } from "./junctions.js";
 import { planRoundabouts, RING_R, RING_HW } from "./roundabouts.js";
 import { planSlips } from "./slips.js";
@@ -408,7 +408,7 @@ export class RoadNetwork {
         // Its middle, for anything that wants to know where it is.
         [tower.x, tower.z] = points[Math.round((i0 + i1) / 2)];
       }
-      const road = this._add({ id: c.id, island: c.island ?? null, closed: false, points, heights: h, bridge, rivers, drive: c.drive, style: c.bridge ?? null, from: c.from, to: c.to, towerSpan, country: !!c.country, ...(c.back || c.airport || c.volcano ? { back: c.back ?? null, airport: c.airport ?? null, volcano: c.volcano ?? null, hw: BACK.hw, lanes: BACK.lanes, laneW: BACK.laneW } : {}) });
+      const road = this._add({ id: c.id, island: c.island ?? null, closed: false, points, heights: h, bridge, rivers, drive: c.drive, style: c.bridge ?? null, from: c.from, to: c.to, towerSpan, country: !!c.country, ...(c.dual ? { dual: dualShares(n, ROAD_SAMPLE_STEP) } : {}), ...(c.back || c.airport || c.volcano ? { back: c.back ?? null, airport: c.airport ?? null, volcano: c.volcano ?? null, hw: BACK.hw, lanes: BACK.lanes, laneW: BACK.laneW } : {}) });
       if (startJ) this.junctions.push({ road, end: 0, other: startJ.road, at: startJ.at });
       if (endJ) this.junctions.push({ road, end: n - 1, other: endJ.road, at: endJ.at });
     }
@@ -681,6 +681,7 @@ export class RoadNetwork {
     r.tangents = tangentsOf(r.points, r.closed);
     r.length = r.count * ROAD_SAMPLE_STEP;
     r.index = this.roads.length;
+    r.ref = ROAD_NUMBERS[r.id] ?? null;
     this.roads.push(r);
     return r;
   }

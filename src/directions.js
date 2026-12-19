@@ -76,8 +76,9 @@ const NTH = ["", "first", "second", "third", "fourth", "fifth"];
 
 // In words, for speaking: "turn left", "take the second exit".
 export function inWords(d) {
-  if (d.type === "turn") return `turn ${d.side}`;
-  if (d.type === "roundabout") return `at the roundabout, take the ${NTH[d.exit] ?? `${d.exit}th`} exit`;
+  const onto = d.road?.ref ? ` onto the ${d.road.ref}` : "";
+  if (d.type === "turn") return `turn ${d.side}${onto}`;
+  if (d.type === "roundabout") return `at the roundabout, take the ${NTH[d.exit] ?? `${d.exit}th`} exit${onto && `,${onto}`}`;
   if (d.type === "slip") return `turn ${d.side} onto the slip road`;
   if (d.type === "join") return "join the motorway";
   if (d.type === "exit") return "leave the motorway";

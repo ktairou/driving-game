@@ -111,8 +111,9 @@ const NTH = ["", "1st", "2nd", "3rd", "4th", "5th"];
 
 // What to do, in a few words for the screen.
 export function shortWords({ next, going, name }) {
-  if (next.type === "turn") return next.side === "left" ? "Turn left" : "Turn right";
-  if (next.type === "roundabout") return going ? "Leave here" : `Take the ${NTH[next.exit] ?? `${next.exit}th`} exit`;
+  const ref = next.road?.ref;
+  if (next.type === "turn") return `Turn ${next.side}${ref ? ` onto the ${ref}` : ""}`;
+  if (next.type === "roundabout") return going ? "Leave here" : `Take the ${NTH[next.exit] ?? `${next.exit}th`} exit${ref ? ` · ${ref}` : ""}`;
   if (next.type === "slip") return "To the motorway";
   if (next.type === "join") return "Join the motorway";
   if (next.type === "exit") return "Take the exit";

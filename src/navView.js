@@ -1,6 +1,6 @@
 import { clamp, lerp } from "./noise.js";
 import { halfWidthAt } from "./world/motorway.js";
-import { PLACES } from "./map.js";
+import { PLACES, drawRoadNumber } from "./map.js";
 
 // The sat nav's map seen from behind and above your car, as a real one shows
 // it: the land, the roads at their true widths, the towns' buildings as
@@ -23,6 +23,8 @@ const DAY = {
   line: "#c3cad3",
   motorway: "#ffc24d",
   motorwayEdge: "#c77a1a",
+  aRoad: "#86d3a0",
+  aRoadEdge: "#3a8f5a",
   route: "#2f7dff",
   routeEdge: "#1a4fb0",
   wall: ["#cfd4da", "#b9c0c9"],
@@ -39,6 +41,8 @@ const NIGHT = {
   line: "#7c8998",
   motorway: "#b8832e",
   motorwayEdge: "#5f4014",
+  aRoad: "#3f8a5f",
+  aRoadEdge: "#15402a",
   route: "#3f90ff",
   routeEdge: "#123a80",
   wall: ["#2c3a4c", "#243142"],
@@ -65,7 +69,7 @@ export class NavView {
         if (ids.length < 2) continue;
         const p = ids.map((i) => [r.points[i][0], r.points[i][1], r.tangents[i][0], r.tangents[i][1], halfWidthAt(r, i)]);
         const [mx, mz] = p[p.length >> 1];
-        this.pieces.push({ p, x: mx, z: mz, r: Math.max(...p.map((q) => Math.hypot(q[0] - mx, q[1] - mz))) + 20, big: !!(r.motorway || r.slip || r.hws), ring: !!r.ring });
+        this.pieces.push({ p, x: mx, z: mz, r: Math.max(...p.map((q) => Math.hypot(q[0] - mx, q[1] - mz))) + 20, big: !!(r.motorway || r.slip || r.hws), ring: !!r.ring, ref: r.ref });
       }
     }
   }
@@ -143,8 +147,8 @@ export class NavView {
     };
     near.sort((p, q) => p.big - q.big);
     for (const big of [false, true]) {
-      for (const p of near) if (p.big === big) ribbon(p.p, 3, big ? T.motorwayEdge : T.edge);
-      for (const p of near) if (p.big === big) ribbon(p.p, 0, big ? T.motorway : T.road);
+      for (const p of near) if (p.big === big) ribbon(p.p, 3, big ? T.motorwayEdge : p.ref ? T.aRoadEdge : T.edge);
+      for (const p of near) if (p.big === big) ribbon(p.p, 0, big ? T.motorway : p.ref ? T.aRoad : T.road);
     }
     // Dashes down the middle of the ones right by you.
     for (const p of near) {
@@ -160,6 +164,7 @@ export class NavView {
     c.fillStyle = haze;
     c.fillRect(x, horizon - 1, w, h * 0.16 + 1);
     if (destination) this._pin(c, project, destination, h);
+    if (names) this._numbers(c, project, near, at, sh, ch, h);
     if (names) this._names(c, T, project, at, sh, ch, h);
     this._car(c, project, at, sh, ch, accent);
     c.restore();
@@ -304,6 +309,27 @@ export class NavView {
     c.arc(q[0], q[1] - s * 1.75, s * 0.4, 0, Math.PI * 2);
     c.fillStyle = "#ffffff";
     c.fill();
+  }
+
+  // The numbers of the A roads ahead of you, each once.
+  _numbers(c, project, near, at, sh, ch, h) {
+    const list = [];
+    for (const p of near) {
+      if (!p.ref) continue;
+      for (const [x, z] of p.p) {
+        const a = (x - at.x) * sh + (z - at.z) * ch;
+        if (a > 45 && a < 260) list.push([Math.abs(a - 90), p.ref, x, z]);
+      }
+    }
+    list.sort((p, q) => p[0] - q[0]);
+    const said = new Set();
+    for (const [, ref, x, z] of list) {
+      if (said.has(ref) || said.size > 2) continue;
+      const q = project(x, z);
+      if (!q) continue;
+      said.add(ref);
+      drawRoadNumber(c, ref, q[0], q[1], Math.max(9, h * 0.08));
+    }
   }
 
   // The towns and sights ahead of you, the nearest few.

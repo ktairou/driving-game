@@ -7,7 +7,9 @@ import { smoothstep } from "../noise.js";
 // A road is an ordinary one (layout.js ROAD_LANES each way), or has its own
 // half width and lanes (`hw`, `lanes`, `laneW` on it: the race track, a
 // roundabout's ring, a slip road), or is a motorway (`hws`: half widths all
-// along it, narrowing to an ordinary road's at the ends that join one).
+// along it, narrowing to an ordinary road's at the ends that join one). A dual
+// carriageway (`dual`) is as wide as an ordinary road, but grass takes the
+// place of the lane nearest the middle on each side.
 
 // Half a motorway's full width: central reserve, lanes, hard shoulder.
 export const MOTORWAY_HW = MOTORWAY.median + MOTORWAY.lanes * MOTORWAY.lane + MOTORWAY.shoulder;
@@ -32,8 +34,13 @@ export function widthShare(road, i) {
   return (road.hws[k] - ROAD_HALF_WIDTH) / (MOTORWAY_HW - ROAD_HALF_WIDTH);
 }
 
+// Along a dual carriageway (one per sample): how far its grass has opened out,
+// 0 at its ends to 1, and half the grass's full width.
+export const MEDIAN = 3.7;
+export const dualShares = (count, step) => Array.from({ length: count }, (_, i) => smoothstep(26, 80, Math.min(i, count - 1 - i) * step));
+
 // How many lanes each way.
-export const lanesOf = (road) => (road.hws ? MOTORWAY.lanes : (road.lanes ?? ROAD_LANES));
+export const lanesOf = (road) => (road.hws ? MOTORWAY.lanes : road.dual ? ROAD_LANES - 1 : (road.lanes ?? ROAD_LANES));
 
 // The lane self-driving (and anything put on the road) keeps to: the middle
 // one; on a road of two, the one by the edge.
@@ -48,7 +55,7 @@ export function laneOffset(road, i, k = midLane(road)) {
   // (Round a roundabout, both lanes go the same way: one outside its middle line, one inside.)
   if (road.ring) return k ? -road.laneW : road.laneW;
   if (!road.hws) {
-    const n = road.lanes ?? ROAD_LANES;
+    const n = road.lanes ?? ROAD_LANES; // (a dual carriageway's two are an ordinary road's outer two)
     return (n - Math.min(k, n - 1) - 0.5) * (road.laneW ?? ROAD_LANE);
   }
   const full = MOTORWAY.median + (MOTORWAY.lanes - k - 0.5) * MOTORWAY.lane;

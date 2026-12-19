@@ -11,6 +11,7 @@ import { signPictures } from "./signPictures.js";
 // cones.js, the motorways' gantries in road.js):
 //   - direction boards before the junctions out of town, with an arrow for
 //     each way and the places down it (signPlan.js), sights on brown;
+//   - the numbers of Britain's A roads, on those and on small boards along them;
 //   - boards where you leave a motorway, and where you join one;
 //   - warnings: a red triangle, or a yellow diamond in the USA, before sharp
 //     bends, roundabouts, steep hills, and where animals cross or rocks fall;
@@ -25,6 +26,7 @@ const PAD = 0.2;
 const ARROW = 0.78;
 const FOOT = 1.15; // the boards' bottom edge, above the road
 const FACE = 0.03; // the pictures' layer, out from the board
+const YELLOW = "#ffd21e"; // road numbers
 const WARN_Y = 2.35; // the middle of a warning, above the road
 const SHARP = 0.0125; // a bend this tight (1 / its radius) has a warning...
 const ARROWED = 0.0165; // ...and this tight, arrows round it
@@ -196,6 +198,23 @@ export function planRoadSigns(world) {
       }
     }
   }
+  // Which A road you're on: past each junction, and every so often after.
+  for (const road of net.roads) {
+    if (!road.ref) continue;
+    for (const dir of [1, -1]) {
+      let since = 330;
+      for (let q = 30; q < road.count - 30; q++) {
+        const i = dir > 0 ? q : road.count - 1 - q;
+        since += STEP;
+        const [x, z] = road.points[i];
+        if (since < 420 || islandOf(road, i) !== "britain" || inTown(x, z, 10) || net.isNearMeeting(x, z, 50)) continue;
+        const p = beside(world, road, i, dir, halfWidthAt(road, i) + 1.9);
+        if (!free(p, 40)) continue;
+        put({ kind: "number", ref: road.ref, isl: "britain" }, p, 5);
+        since = 0;
+      }
+    }
+  }
   return signs;
 }
 
@@ -208,6 +227,7 @@ export class RoadSigns {
     for (const s of signs) {
       for (const line of s.lines ?? []) want(s.kind === "exit" ? line[0] : line[1]);
       if (s.to) want(s.to);
+      for (const ref of [s.ref, ...(s.lines ?? []).map((l) => l[3])]) if (ref) want(ref, YELLOW);
     }
     want("EXIT");
     this.pictures = signPictures(scene, [...words.values()]);
@@ -353,18 +373,29 @@ export class RoadSigns {
       return;
     }
 
+    if (s.kind === "number") {
+      const box = pictures.word(s.ref, YELLOW);
+      const w = box.aspect * LINE + 0.34;
+      panel(-w / 2, w / 2, 1.5, 2.3, 0.1, "white", true);
+      panel(-w / 2 + 0.05, w / 2 - 0.05, 1.55, 2.25, 0.07, "green");
+      picture(box, 0, 1.9, box.aspect * LINE, LINE);
+      post(0, 2.1);
+      return;
+    }
+
     // The boards with words. Their lines, in blocks: one for each way.
     const rows = [];
     if (s.kind === "directions") {
       for (const turn of [0, -1, -2, -3, 1, 2, 3]) {
-        const lines = s.lines.filter((l) => l[0] === turn).map(([, name, kind]) => ({ name, kind }));
+        const lines = s.lines.filter((l) => l[0] === turn).map(([, name, kind, ref]) => ({ name, kind, ref }));
         if (lines.length) rows.push({ turn, lines });
       }
     } else if (s.kind === "exit") rows.push({ turn: 0, exit: true, lines: s.lines.map(([name, kind]) => ({ name, kind })) });
     else rows.push({ turn: 0, sign: "motorway", lines: s.to ? [{ name: s.to }] : [] });
     const colour = s.kind === "directions" ? BOARD[s.isl] : s.usa ? "usGreen" : "blue";
 
-    const size = (l) => white(l.name).aspect * LINE + (l.kind === "a" ? LINE : 0);
+    const number = (l) => (l.ref ? pictures.word(l.ref, YELLOW) : null);
+    const size = (l) => white(l.name).aspect * LINE + (l.kind === "a" ? LINE : 0) + (l.ref ? number(l).aspect * LINE + 0.12 : 0);
     const wide = Math.max(1.1, ...rows.flatMap((r) => r.lines.map(size)));
     const side = s.kind === "motorway" ? 1.15 : ARROW;
     const w = wide + side + PAD * 3;
@@ -394,6 +425,10 @@ export class RoadSigns {
         const lw = box.aspect * LINE;
         if (l.kind === "s") panel(from - 0.05, from + lw + 0.05, ly - LINE * 0.44, ly + LINE * 0.44, 0.07, "brown");
         picture(box, from + lw / 2, ly, lw, LINE);
+        if (l.ref) {
+          const nw = number(l).aspect * LINE;
+          picture(number(l), from + size(l) - nw / 2, ly, nw, LINE);
+        }
         if (l.kind === "a") picture(pictures.picture("plane"), from + lw + LINE * 0.5, ly, LINE * 0.8, LINE * 0.8, { turn: r.turn || 0 });
       });
       y -= heights[i];

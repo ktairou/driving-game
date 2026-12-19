@@ -204,6 +204,18 @@ export function renderMapImage(world, parks = [], withLand = true) {
   const ordinary = world.network.roads.filter((r) => !r.slip);
   for (const r of ordinary) drawRoad(r, 7, "#3b3f45");
   for (const r of ordinary) drawRoad(r, 3.5, r.closed ? "#f4f1e8" : "#ffe08a");
+  // Britain's A roads: green, their numbers written on by each map.
+  const numbered = ordinary.filter((r) => r.ref);
+  for (const r of numbered) drawRoad(r, 8, "#12482b");
+  for (const r of numbered) drawRoad(r, 4.5, "#3fb06c");
+  NUMBERS.length = 0;
+  for (const r of numbered) {
+    const times = Math.max(1, Math.round(r.length / 1300));
+    for (let k = 0; k < times; k++) {
+      const [x, z] = r.points[Math.floor(((k + 0.5) / times) * r.count)];
+      NUMBERS.push({ x, z, ref: r.ref });
+    }
+  }
   // Motorways: wide and blue (and their slip roads, narrower).
   for (const r of world.network.roads) if (r.slip) drawRoad(r, 6, "#16326e");
   for (const r of world.network.roads) if (r.slip) drawRoad(r, 3, "#4f8ef7");
@@ -214,6 +226,37 @@ export function renderMapImage(world, parks = [], withLand = true) {
   // (The country names aren't in the picture: each map writes them on
   // itself, the right way up however it's turned. See drawCountryNames.)
   return canvas;
+}
+
+// The A roads' numbers, where they go on the maps: worked out by renderMapImage.
+const NUMBERS = [];
+
+// One number on its green board, `s` high, its middle at (x, y).
+export function drawRoadNumber(c, ref, x, y, s) {
+  c.font = `700 ${s * 0.82}px -apple-system, Segoe UI, sans-serif`;
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  const w = c.measureText(ref).width + s * 0.5;
+  c.fillStyle = "#ffffff";
+  c.fillRect(x - w / 2 - s * 0.08, y - s * 0.58, w + s * 0.16, s * 1.16);
+  c.fillStyle = "#00683a";
+  c.fillRect(x - w / 2, y - s / 2, w, s);
+  c.fillStyle = "#ffd21e";
+  c.fillText(ref, x, y + s * 0.05);
+}
+
+// All of them, on a map drawn in map pixels, turned by `turn` as the country
+// names are.
+function drawRoadNumbers(c, turn = 0, s = 9) {
+  for (const { x, z, ref } of NUMBERS) {
+    const [px, py] = toPx(x, z);
+    c.save();
+    c.translate(px, py);
+    if (turn) c.rotate(-turn);
+    drawRoadNumber(c, ref, 0, 0, s);
+    c.restore();
+  }
+  c.textBaseline = "alphabetic";
 }
 
 // The country names, on a map drawn in map pixels (the context already set up
@@ -324,6 +367,7 @@ export class MiniMap {
     c.drawImage(this.image, 0, 0);
     drawCountryNames(c, -heading);
     drawRoute(c, route, progress);
+    drawRoadNumbers(c, -heading);
     for (const s of FUEL) drawFuelBadge(c, ...toPx(s.x, s.z), 4.5);
     for (const s of SHOPS) drawShopBadge(c, ...toPx(s.x, s.z), 5);
     for (const s of RACES) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
@@ -371,6 +415,7 @@ export function drawNavMap(c, map, { cx, cy, zoom, northUp = false, route = "#2f
   c.drawImage(map.image, 0, 0);
   drawCountryNames(c, northUp ? 0 : -st.heading);
   drawRoute(c, st.route, st.progress, route, 5);
+  drawRoadNumbers(c, northUp ? 0 : -st.heading);
   for (const s of FUEL) drawFuelBadge(c, ...toPx(s.x, s.z), 4.5);
   for (const s of SHOPS) drawShopBadge(c, ...toPx(s.x, s.z), 5);
   for (const s of RACES) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
@@ -462,6 +507,7 @@ export class BigMap {
     c.drawImage(this.image, 0, 0);
     drawCountryNames(c);
     drawRoute(c, this.route, 0);
+    drawRoadNumbers(c, 0, Math.min(16, 13 / this.zoom));
     c.restore();
     const screen = (x, z) => {
       const [px, py] = toPx(x, z);
