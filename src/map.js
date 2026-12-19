@@ -43,6 +43,28 @@ export function setBigShops(list) {
   SHOPS = list;
 }
 
+// The zoos (zoos.js): a paw each.
+let ZOOS = [];
+export function setZoos(list) {
+  ZOOS = list;
+}
+
+function drawZooBadge(c, x, y, r) {
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  c.fillStyle = "#2c7a45";
+  c.fill();
+  c.lineWidth = r * 0.22;
+  c.strokeStyle = "#ffffff";
+  c.stroke();
+  c.fillStyle = "#ffffff";
+  for (const [a, b, q] of [[0, 0.25, 0.34], [-0.48, -0.08, 0.16], [-0.18, -0.4, 0.17], [0.18, -0.4, 0.17], [0.48, -0.08, 0.16]]) {
+    c.beginPath();
+    c.arc(x + a * r, y + b * r, q * r, 0, Math.PI * 2);
+    c.fill();
+  }
+}
+
 function drawShopBadge(c, x, y, r) {
   c.beginPath();
   c.arc(x, y, r, 0, Math.PI * 2);
@@ -387,6 +409,7 @@ export class MiniMap {
     drawRoadNumbers(c, -heading);
     for (const s of FUEL) drawFuelBadge(c, ...toPx(s.x, s.z), 4.5);
     for (const s of SHOPS) drawShopBadge(c, ...toPx(s.x, s.z), 5);
+    for (const s of ZOOS) drawZooBadge(c, ...toPx(s.x, s.z), 5);
     for (const s of RACES) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
     for (const s of STREET) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
     for (const t of TRAPS) drawTrapBadge(c, ...toPx(t.mapX, t.mapZ), t.town ? 3 : 4);
@@ -435,6 +458,7 @@ export function drawNavMap(c, map, { cx, cy, zoom, northUp = false, route = "#2f
   drawRoadNumbers(c, northUp ? 0 : -st.heading);
   for (const s of FUEL) drawFuelBadge(c, ...toPx(s.x, s.z), 4.5);
   for (const s of SHOPS) drawShopBadge(c, ...toPx(s.x, s.z), 5);
+  for (const s of ZOOS) drawZooBadge(c, ...toPx(s.x, s.z), 5);
   for (const s of RACES) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
   for (const s of STREET) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
   if (st.destination) {
@@ -552,6 +576,15 @@ export class BigMap {
     for (const s of SHOPS) {
       const [sx, sy] = screen(s.x, s.z);
       drawShopBadge(c, sx, sy, 10);
+      c.lineWidth = 4;
+      c.strokeStyle = "rgba(0,0,0,0.55)";
+      c.strokeText(s.name, sx, sy - 15);
+      c.fillStyle = "#fff";
+      c.fillText(s.name, sx, sy - 15);
+    }
+    for (const s of ZOOS) {
+      const [sx, sy] = screen(s.x, s.z);
+      drawZooBadge(c, sx, sy, 10);
       c.lineWidth = 4;
       c.strokeStyle = "rgba(0,0,0,0.55)";
       c.strokeText(s.name, sx, sy - 15);

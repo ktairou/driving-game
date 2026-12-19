@@ -42,7 +42,7 @@ const KINDS = [
   ["plants", /^(groundCover|leavesWildLow|leavesWildTall|leavesHedge|leavesHedgeInside|leavesStraw)$/],
   ["grass", /^(parkLawn|homeLawn|townVerge|medianGrass|ringGrass|trackGrass)$/],
   ["track", /^forestTrack$/],
-  ["top", /^(roofTiles|roof|hedge|homeHedge|homeBush|homeDark|homeTrim|archWood|canopyWhite|trackRoof|dragRoof|boulder)$/],
+  ["top", /^(roofTiles|roof|hedge|homeHedge|homeBush|homeDark|homeTrim|archWood|canopyWhite|trackRoof|dragRoof|boulder|zooPaint)$/],
 ];
 
 const HASH = `

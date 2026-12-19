@@ -38,6 +38,8 @@ import { Plates } from "./plates.js";
 import { ChristmasElf, elfPortrait } from "./world/elf.js";
 import { buildShops } from "./world/shops.js";
 import { buildBigShops, planBigShops } from "./world/bigShops.js";
+import { buildZoos, planZoos } from "./world/zoos.js";
+import { ZooLife } from "./world/zooLife.js";
 import { buildGroundCover } from "./world/groundCover.js";
 import { updateWind } from "./world/wind.js";
 import { buildParks } from "./world/parks.js";
@@ -70,7 +72,7 @@ import { Traffic, TRAFFIC_MIX } from "./traffic.js";
 import { TrafficRotation } from "./trafficRotation.js";
 import { People } from "./people.js";
 import { Navigator, AutoDriver } from "./navigation.js";
-import { renderMapImage, MiniMap, BigMap, PLACES, setBigShops, setFuelStations } from "./map.js";
+import { renderMapImage, MiniMap, BigMap, PLACES, setBigShops, setFuelStations, setZoos } from "./map.js";
 import { GARAGE, GOLD, REAL, applyPaint, figures } from "./garage.js";
 import { DayNight, TIME_PRESETS } from "./daynight.js";
 import { NightLights } from "./nightlights.js";
@@ -206,6 +208,8 @@ async function start() {
   const runningTracks = planRunningTracks(world);
   // ...and the big shops out on Britain's roads.
   const bigShops = planBigShops(world);
+  // ...and a zoo in each country.
+  const zoos = planZoos(world);
   setProgress(0.22, "Laying the land and sea…");
   await nextFrame();
   buildTerrain(scene, world);
@@ -221,6 +225,7 @@ async function start() {
   const stationParts = buildStations(scene, world, colliders, stations);
   const carParkParts = buildCarParks(scene, world, colliders, carParks);
   const bigShopParts = buildBigShops(scene, world, colliders, bigShops, carParkParts.mats);
+  const zooParts = buildZoos(scene, world, colliders, zoos, carParkParts.mats);
   const trackParts = buildRunningTracks(scene, world, colliders, runningTracks);
   const planes = new Planes(scene);
   const airportParts = buildAirports(scene, world, colliders, planes);
@@ -231,6 +236,7 @@ async function start() {
     ...world.forests.flatMap((t) => [t.line[0], t.line[t.line.length - 1]].map((p) => ({ name: t.name, kind: "tree", x: p.x, z: p.z }))),
     ...carParks.map((p) => ({ name: "Car park", kind: "parking", x: p.ox, z: p.oz })),
     ...bigShops.map((s) => ({ name: s.name, kind: "trolley", x: s.ox, z: s.oz })),
+    ...zoos.map((z) => ({ name: z.name, kind: "paw", x: z.ox, z: z.oz })),
     ...runningTracks.map((t) => ({ name: "Running track", kind: "track", x: t.ox, z: t.oz })),
     ...stations.map((s) => ({ name: "Fuel", kind: "pump", x: s.x, z: s.z })),
   ]));
@@ -244,7 +250,7 @@ async function start() {
   const landmarkModels = new LandmarkModels(scene, world, colliders);
   const londonEye = new LondonEye(scene, world, colliders);
   const parks = buildParks(scene, world, colliders, town.parks, preset, town.lampGlow);
-  town.lampSpots.push(...stationParts.lampSpots, ...carParkParts.lampSpots, ...bigShopParts.lampSpots, ...airportParts.lampSpots, ...trackParts.lampSpots, ...parks.lampSpots, ...dragParts.lampSpots);
+  town.lampSpots.push(...stationParts.lampSpots, ...carParkParts.lampSpots, ...bigShopParts.lampSpots, ...zooParts.lampSpots, ...airportParts.lampSpots, ...trackParts.lampSpots, ...parks.lampSpots, ...dragParts.lampSpots);
   const flags = buildFlags(scene, world, colliders, { roofs: town.roofs, parks: town.parks, stations, strips, roadSigns: roadSigns.signs });
   airportParts.walkSpots.forEach((sp, i) => town.pavementSpots.splice(Math.min(town.pavementSpots.length, i * 5 + 2), 0, sp));
   // (Mixed in near the front, so some people stroll in the parks even when there are few people.)
@@ -255,10 +261,12 @@ async function start() {
   const parkXmas = planParkXmas(world, colliders, town.parks, parks.trees);
   const farm = planFields(world);
   const forestParts = buildForests(scene, world, colliders, world.forests);
-  const nature = buildNature(scene, world, colliders, preset, [...parks.trees, ...town.yardTrees, ...farm.trees]);
+  const nature = buildNature(scene, world, colliders, preset, [...parks.trees, ...town.yardTrees, ...zooParts.trees, ...farm.trees]);
   const fields = buildFields(scene, world, colliders, preset, farm);
   // (They moo and baa when you're near.)
   const farmLife = new FarmLife(scene, world, fields, { moo: (v) => audio.moo(v), baa: (v) => audio.baa(v) });
+  // (Its animals come once you're near one.)
+  const zooLife = new ZooLife(scene, world, zoos, { caster: (m) => csm.addShadowCaster(m, false), call: (kind, v) => audio.zoo(kind, v) });
   const cover = buildGroundCover(scene, world, colliders, preset, nature.trunk);
   const wild = buildUndergrowth(scene, world, colliders, preset, nature.trees, cover.bushes);
   const xmas = buildXmas(scene, world, colliders, parkXmas);
@@ -334,7 +342,7 @@ async function start() {
   // Cars in the car parks' bays: about half full (fewer on a slower setting).
   {
     const share = 0.55 * Math.min(1, Math.max(0.5, preset.parked / 38));
-    for (const p of [...carParks, ...bigShops]) for (const b of p.bays) if (b.pick < share) traffic.addParked(b.x, b.z, b.yaw, traffic._colour(), traffic._pickType(true).id).kerb = true;
+    for (const p of [...carParks, ...bigShops, ...zoos]) for (const b of p.bays) if (b.pick < share) traffic.addParked(b.x, b.z, b.yaw, traffic._colour(), traffic._pickType(true).id).kerb = true;
   }
   traffic.lights = lights;
   // Brake lights and a soft shadow under every vehicle (yours is the extra one).
@@ -359,7 +367,7 @@ async function start() {
 
   sky.light.excludedMeshes.push(...homeParts.inside.meshes, ...shops.meshes);
   const csm = createShadows(scene, sky.light, chase.camera, preset);
-  for (const m of [...car.shadowMeshes, ...town.casters, ...nature.casters, ...forestParts.casters, ...fields.casters, ...farmLife.casters, ...cover.casters, ...road.casters, ...landmarks.casters, ...londonEye.casters, ...traffic.types.map((t) => t.mesh), ...lights.casters, ...stationParts.casters, ...carParkParts.casters, ...bigShopParts.casters, ...trackParts.casters, ...planes.casters, ...homeParts.casters, ...parks.casters, ...flags.casters, ...dragParts.casters, ...trapParts.casters, ...gateParts.casters]) csm.addShadowCaster(m, false);
+  for (const m of [...car.shadowMeshes, ...town.casters, ...nature.casters, ...forestParts.casters, ...fields.casters, ...farmLife.casters, ...zooParts.casters, ...cover.casters, ...road.casters, ...landmarks.casters, ...londonEye.casters, ...traffic.types.map((t) => t.mesh), ...lights.casters, ...stationParts.casters, ...carParkParts.casters, ...bigShopParts.casters, ...trackParts.casters, ...planes.casters, ...homeParts.casters, ...parks.casters, ...flags.casters, ...dragParts.casters, ...trapParts.casters, ...gateParts.casters]) csm.addShadowCaster(m, false);
   // Only what's near you is put through the shadow pass. Left to itself it
   // works through every caster on the whole map, for every cascade, every
   // frame: about a third of the frame's time on an iPad's setting. The near
@@ -1326,6 +1334,8 @@ async function start() {
   // The big shops: a list of their own (they're in Britain), and badges on the maps.
   setBigShops(bigShops);
   for (const s of bigShops) PLACES.push({ name: s.name, country: s.island.name, x: s.ox, z: s.oz, shop: s });
+  setZoos(zoos);
+  for (const z of zoos) PLACES.push({ name: z.name, country: z.island.name, x: z.ox, z: z.oz, zoo: z });
   // Running tracks: listed with the towns too.
   for (const t of runningTracks) PLACES.push({ name: t.name, country: t.island.name, x: t.ox, z: t.oz, track: t });
   // The forest tracks: to the way in at one end.
@@ -1353,10 +1363,11 @@ async function start() {
     ["town", "Towns"],
     ["fuel", "Fuel"],
     ["shop", "Shops"],
+    ["zoo", "Zoos"],
     ["race", "Races"],
     ["airport", "Airports"],
   ];
-  const kindOf = (p) => (p.strip || p.street || p.trap ? "race" : p.station ? "fuel" : p.shop ? "shop" : p.airport ? "airport" : p.landmark || p.volcano || p.forest ? "landmark" : "town");
+  const kindOf = (p) => (p.strip || p.street || p.trap ? "race" : p.station ? "fuel" : p.shop ? "shop" : p.zoo ? "zoo" : p.airport ? "airport" : p.landmark || p.volcano || p.forest ? "landmark" : "town");
   let placeCountry = COUNTRIES[0];
   let placeKind = "landmark";
   const button = (parent, html, onClick, on = false) => {
@@ -2022,6 +2033,7 @@ async function start() {
     flags.update(dt);
     updateWind(dt);
     farmLife.update(dt, me, vehicle);
+    zooLife.update(dt, me);
     fields.update(chase.camera.position, vehicle, { halfWidth: car.geometry.halfWidth, length: vehicle.length });
     if (mode === "drive" && lights.ranRed(vehicle.x, vehicle.z, vehicle.vx, vehicle.vz)) {
       if (lessons.active) lessons.ranRed();
@@ -2409,7 +2421,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, wild, input, step, placeOn, traffic, people, weather, seasons, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { zoos, zooLife, engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, wild, input, step, placeOn, traffic, people, weather, seasons, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

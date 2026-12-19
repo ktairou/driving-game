@@ -22,7 +22,7 @@ const LANE = 5; // metres between a tractor's passes
 // --- Building them --------------------------------------------------------------
 
 // Shapes with a colour at each corner, so that each animal is one material.
-class Painted extends GeometryBuilder {
+export class Painted extends GeometryBuilder {
   constructor() {
     super();
     this.extra = { name: "color", stride: 4, data: [] };

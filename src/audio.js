@@ -671,6 +671,26 @@ export class GameAudio {
     for (let k = 0; k < 6; k++) this._note("sawtooth", 430 - k * 14, 380 - k * 14, 0.07 * volume, 0.11, k * 0.1);
   }
 
+  // The zoo's animals (zooLife.js).
+  zoo(kind, volume) {
+    if (!this.ctx) return;
+    const v = volume * 0.16;
+    if (kind === "lion" || kind === "tiger" || kind === "bear") {
+      this._note("sawtooth", 130, 58, v, 1.3);
+      this._note("square", 71, 44, v * 0.5, 1.5, 0.05);
+      this._burst("lowpass", 420, v * 1.6, 1.1, this.white, 0.05);
+    } else if (kind === "elephant") {
+      this._note("sawtooth", 420, 760, v * 0.7, 0.35);
+      this._note("sawtooth", 760, 520, v * 0.7, 0.8, 0.33);
+    } else if (kind === "hippo" || kind === "rhino") {
+      for (let k = 0; k < 4; k++) this._note("sawtooth", 95, 66, v, 0.2, k * 0.27);
+    } else if (kind === "penguin" || kind === "flamingo") {
+      for (let k = 0; k < 5; k++) this._note("sawtooth", 520 + (k % 2) * 90, 430, v * 0.4, 0.13, k * 0.17);
+    } else if (kind === "zebra" || kind === "camel") {
+      for (let k = 0; k < 4; k++) this._note("sawtooth", k % 2 ? 360 : 620, k % 2 ? 300 : 480, v * 0.4, 0.2, k * 0.2);
+    }
+  }
+
   woof() {
     if (!this.ctx) return;
     for (const at of [0, 0.28, 0.75]) {
