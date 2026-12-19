@@ -259,14 +259,19 @@ export function buildNature(scene, world, colliders, quality, extraTrees = []) {
     }
     chosen.push(...spots.slice(0, left));
   }
-  for (const t of extraTrees) chosen.push({ ...t, r: rand(), firAbove: Infinity });
+  for (const t of extraTrees) chosen.push({ ...t, r: rand(), firAbove: Infinity, planted: true });
   const broad = [];
   const firs = [];
   for (const s of chosen) {
     const isFir = s.y > s.firAbove || (s.y > s.firAbove * 0.5 && s.r < 0.45);
-    const scl = (isFir ? 0.8 : 0.75) + rand() * 0.55;
+    // (Those in parks, gardens and hedges are kept smaller than the wild ones.
+    // A few in the thick of the woods, well back from the road, are giants.)
+    const giant = s.wood && s.r > 0.9 && world.getRoadDistance(s.x, s.z) > ROAD_HALF_WIDTH + 18;
+    const grown = s.planted ? 1.1 : giant ? 1.75 : 1.28;
+    const scl = ((isFir ? 0.8 : 0.75) + rand() * 0.55) * grown;
+    const tall = s.planted ? 1.08 : 1.2; // (stretched upwards, over its own size)
     const tint = 0.82 + rand() * 0.3;
-    const item = { x: s.x, z: s.z, y: s.y, s: scl, yaw: rand() * Math.PI * 2, color: [tint * (0.92 + rand() * 0.12), tint, tint * (0.85 + rand() * 0.1), 1] };
+    const item = { x: s.x, z: s.z, y: s.y, s: scl, tall, yaw: rand() * Math.PI * 2, color: [tint * (0.92 + rand() * 0.12), tint, tint * (0.85 + rand() * 0.1), 1] };
     (isFir ? firs : broad).push(item);
     colliders.addCircle(s.x, s.z, 0.35 * scl);
   }
@@ -308,7 +313,7 @@ export function buildNature(scene, world, colliders, quality, extraTrees = []) {
   firTrunk.material = bark;
 
   const treeMatrix = (it) =>
-    Matrix.Compose(new Vector3(it.s, it.s, it.s), Quaternion.RotationYawPitchRoll(it.yaw, 0, 0), new Vector3(it.x, it.y - 0.1, it.z));
+    Matrix.Compose(new Vector3(it.s, it.s * it.tall, it.s), Quaternion.RotationYawPitchRoll(it.yaw, 0, 0), new Vector3(it.x, it.y - 0.1, it.z));
 
   const meshes = [
     ...instanceBySector(broadCanopy, broad, treeMatrix, true),

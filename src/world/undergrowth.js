@@ -213,6 +213,8 @@ export function buildUndergrowth(scene, world, colliders, quality, trees, roadsi
         const half = 2.4 * it.s;
         if (!open(x + ux * half, z + uz * half, 5) || !open(x - ux * half, z - uz * half, 5)) continue;
         if (items.log.some((o) => Math.hypot(o.x - x, o.z - z) < 14) || trees.some((o) => Math.hypot(o.x - x, o.z - z) < 1.2)) continue;
+        // (Not over a bump or a dip, where its ends would hang in the air.)
+        if (Math.abs((world.getHeight(x + ux * half, z + uz * half) + world.getHeight(x - ux * half, z - uz * half)) / 2 - y) > 0.18) continue;
         it.tilt = Math.atan2(world.getHeight(x + ux * half, z + uz * half) - world.getHeight(x - ux * half, z - uz * half), 2 * half);
         colliders.addSegment(x - ux * half, z - uz * half, x + ux * half, z + uz * half);
       } else if (kind.startsWith("bush")) it.tall = 0.95 + rand() * 0.35;
