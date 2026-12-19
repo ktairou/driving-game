@@ -47,7 +47,7 @@ export function directions(route) {
     const side = sideOf(turn);
     if (b.slip && b.slip.motorway !== a) out.push({ at: k, type: "slip", turn, side: side || (turn > 0 ? "right" : "left"), road: b });
     else if (a.slip && a.slip.motorway === b) out.push({ at: k, type: "join", turn: 0, side: b.drive === "left" ? "right" : "left", road: b });
-    else if (b.slip) out.push({ at: k, type: "exit", turn: 0, side: b.drive === "left" ? "left" : "right", road: b });
+    else if (b.slip) out.push({ at: k, type: "exit", turn: 0, side: b.drive === "left" ? "left" : "right", road: b, number: b.slip.number });
     else if (side) out.push({ at: k, type: "turn", turn, side, road: b });
   }
   out.push({ at: n - 1, type: "arrive", turn: 0, side: "", road: pts[n - 1].road });
@@ -81,6 +81,6 @@ export function inWords(d) {
   if (d.type === "roundabout") return `at the roundabout, take the ${NTH[d.exit] ?? `${d.exit}th`} exit${onto && `,${onto}`}`;
   if (d.type === "slip") return `turn ${d.side} onto the slip road`;
   if (d.type === "join") return "join the motorway";
-  if (d.type === "exit") return "leave the motorway";
+  if (d.type === "exit") return d.number ? `leave the motorway at junction ${d.number}` : "leave the motorway";
   return "you'll arrive";
 }

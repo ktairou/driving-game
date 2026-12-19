@@ -499,6 +499,13 @@ export const SLIPS = [
   { motorway: "motorwayEgypt", i: 226, side: -1, e: 1, road: "egyptPyramids", k: 440 },
   { motorway: "motorwayUSA", i: 474, side: 1, e: 1, road: "usaSouth", k: 104 },
   { motorway: "motorwayUSA", i: 266, side: 1, e: -1, road: "usaMidtown", k: 50 },
+  { motorway: "motorwayUSA", i: 192, side: -1, e: 1, road: "usaEast", k: 252, a: 0.3, b: 0.5 },
+  { motorway: "motorwayUSA", i: 422, side: -1, e: -1, road: "usaPass", k: 181, a: 0.3, b: 0.5 },
+  { motorway: "motorwayFrance", i: 300, side: 1, e: -1, road: "franceAvenue", k: 693, a: 0.42, b: 0.35 },
+  { motorway: "motorwayFrance", i: 236, side: -1, e: -1, road: "france", k: 987, a: 0.42, b: 0.35 },
+  { motorway: "motorwayFrance", i: 388, side: -1, e: 1, road: "france", k: 1107, a: 0.42, b: 0.35 },
+  { motorway: "motorwayEgypt", i: 268, side: 1, e: -1, road: "egyptSouthEast", k: 258, a: 0.42, b: 0.35 },
+  { motorway: "motorwayBritain", i: 264, side: 1, e: -1, road: "toEgypt", k: 105, a: 0.6, b: 0.5 },
 ];
 
 // Where the car starts: west end of Britain's main street, facing east,
@@ -512,12 +519,12 @@ export const SPAWN = { x: -430, z: LANE_OFFSET, heading: Math.PI / 2 };
 // where the cones start and stop, in metres from the motorway's start
 // (`from` is the one traffic reaches first), signs: [road works, lane
 // closed], also in metres from its start }. Kept clear of bridges' ends,
-// flyovers and the gantry signs.
+// flyovers, slip roads and the gantry signs.
 export const ROADWORKS = [
   { motorway: "motorwayWest", dir: 1, lane: 0, from: 1100, to: 1450, signs: [700, 900] },
   { motorway: "motorwayEast", dir: -1, lane: 4, from: 2500, to: 2200, signs: [2900, 2700] },
-  { motorway: "motorwayUSA", dir: -1, lane: 0, from: 600, to: 400, signs: [900, 780] },
-  { motorway: "motorwayFrance", dir: -1, lane: 4, from: 600, to: 380, signs: [900, 800] },
+  { motorway: "motorwayUSA", dir: -1, lane: 4, from: 600, to: 400, signs: [1000, 880] },
+  { motorway: "motorwayFrance", dir: -1, lane: 4, from: 540, to: 350, signs: [760, 640] },
 ];
 // Road works out in the country: the lane by the verge dug up, at sample `at`
 // of `road`, for traffic going up its samples. On straight, level stretches
@@ -529,8 +536,8 @@ export const COUNTRY_WORKS = [
   { road: "franceNorthCoast", at: 777 },
   { road: "franceSouthWest", at: 321 },
   { road: "egyptWest", at: 135 },
-  { road: "usaPass", at: 201 },
-  { road: "usaEast", at: 291 },
+  { road: "usaPass", at: 288 },
+  { road: "usaCoast", at: 246 },
 ];
 
 // --- Make the countries bigger ------------------------------------------------------

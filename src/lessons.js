@@ -500,7 +500,7 @@ export class Lessons {
         if (d.type === "arrive") {
           if (coach) this.say("Nearly there. Stop in the yellow box ahead.");
         } else if (d.type === "join") this.say(coach ? `Speed up! Aim for ${this._speed(100)}, signal ${need}, and move over.` : "Join the motorway.", true);
-        else if (d.type === "exit") this.say(`Take the next exit.${coach ? ` Signal ${need}.` : ""}`, true);
+        else if (d.type === "exit") this.say(`${d.number ? `Leave at junction ${d.number}` : "Take the next exit"}.${coach ? ` Signal ${need}.` : ""}`, true);
         else this.say(m > 60 ? `In ${farWords(m, this.settings.units)}, ${words}.` : `${words[0].toUpperCase()}${words.slice(1)}.`, true);
       }
       if (need && m < 130 && signal === need) d.signalled = true;

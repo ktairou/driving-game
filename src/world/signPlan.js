@@ -166,4 +166,8 @@ export const EXITS = [
   ["slip-motorwayBritain-466-l-off", ["Ashby", "t"], ["Taj Mahal", "s"]],
   ["slip-motorwayEgypt-226-l-off", ["Al Wadi", "t"], ["Pyramids", "s"]],
   ["slip-motorwayUSA-266-r-off", ["Downtown", "t"], ["Empire State Building", "s"]],
+  ["slip-motorwayUSA-192-l-off", ["Downtown", "t"], ["Empire State Building", "s"]],
+  ["slip-motorwayFrance-300-r-off", ["Paris", "t"], ["Notre-Dame", "s"]],
+  ["slip-motorwayFrance-388-l-off", ["Paris", "t"], ["Drag strip", "s"]],
+  ["slip-motorwayEgypt-268-r-off", ["Al Nahr", "t"], ["Pyramids", "s"]],
 ];

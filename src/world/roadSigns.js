@@ -33,6 +33,9 @@ const WARN_Y = 2.35; // the middle of a warning, above the road
 const SHARP = 0.0125; // a bend this tight (1 / its radius) has a warning...
 const ARROWED = 0.0165; // ...and this tight, arrows round it
 
+// What a way off a motorway is called on its boards.
+const exitWord = (isl, number) => (isl === "britain" ? `Junction ${number}` : `EXIT ${number}`);
+
 // --- Where they go ----------------------------------------------------
 
 // A place beside sample k of a road for the traffic going `dir`, `off` metres
@@ -105,7 +108,7 @@ export function planRoadSigns(world, places = []) {
       const k = m.at - (m.dir * back) / STEP;
       const p = beside(world, m.motorway, k, m.dir, halfWidthAt(m.motorway, k) + 3.2, 9, 14);
       if (!free(p, 14)) continue;
-      put({ kind: "exit", isl, lines: names }, p, 12);
+      put({ kind: "exit", isl, lines: names, exit: exitWord(isl, m.number) }, p, 12);
       break;
     }
   }
@@ -236,9 +239,9 @@ export class RoadSigns {
       }
       for (const line of s.lines ?? []) want(s.kind === "exit" ? line[0] : line[1]);
       if (s.to) want(s.to);
+      if (s.exit) want(s.exit);
       for (const ref of [s.ref, ...(s.lines ?? []).map((l) => l[3])]) if (ref) want(ref, YELLOW);
     }
-    want("EXIT");
     this.pictures = signPictures(scene, [...words.values()]);
     const { texture } = this.pictures;
     const face = plainMaterial(scene, "roadSignBoards", rgb(0.8, 0.8, 0.8), { metallic: 0, roughness: 0.42 });
@@ -429,7 +432,7 @@ export class RoadSigns {
       if (r.sign) picture(pictures.picture("motorway"), ac, mid, side, side);
       else picture(pictures.picture("arrow"), ac, mid, ARROW, ARROW, { turn: r.exit ? exitTurn : r.turn });
       const from = onRight ? a0 + PAD : a0 + PAD * 2 + side;
-      const lines = r.exit ? [{ name: "EXIT" }, ...r.lines] : r.lines;
+      const lines = r.exit ? [{ name: s.exit }, ...r.lines] : r.lines;
       lines.forEach((l, k) => {
         const ly = mid + (lines.length / 2 - k - 0.5) * LINE;
         const box = white(l.name);

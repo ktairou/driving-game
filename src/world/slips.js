@@ -18,6 +18,7 @@ import { MOTORWAY_HW, widthShare } from "./motorway.js";
 //     gore (the sample from which it overlaps the motorway's edge),
 //     toward (which side of it the motorway is, going up its samples: +1 right),
 //     at (the motorway's sample beside its last one),
+//     number (its junction's, counted along the motorway from its start),
 //     w, beside (each sample's distance out from the motorway's middle, and
 //     the motorway's sample beside it) }
 
@@ -51,15 +52,26 @@ export function planSlips(net, world, buildCurve) {
     }
     const road = net._add(p.road);
     net.junctions.push({ road, end: 0, other: p.R, at: def.k, oneWay: road.slip.on ? "in" : "out" });
-    net.merges.push({ road, motorway: p.M, at: road.slip.at, dir: road.slip.dir, on: road.slip.on, side: road.slip.side });
+    net.merges.push({ road, motorway: p.M, at: road.slip.at, dir: road.slip.dir, on: road.slip.on, side: road.slip.side, other: p.R, i: def.i });
+  }
+  // The junctions' numbers: those near each other to the same road share one.
+  for (const M of new Set(net.merges.map((m) => m.motorway))) {
+    let number = 0;
+    let last = null;
+    for (const m of net.merges.filter((q) => q.motorway === M).sort((a, b) => a.i - b.i)) {
+      if (!last || m.other !== last.other || m.i - last.i > 130) number++;
+      m.number = m.road.slip.number = number;
+      last = m;
+    }
   }
 }
 
 // A slip road's line and heights. def: { motorway (id), i (the motorway's
 // sample where it comes alongside), side (+1 the right of its samples), e
 // (+1: it goes on up the samples from there), road (id), k (that road's
-// sample it starts from) }.
-function layOut(net, def, buildCurve) {
+// sample it starts from), a and b (how far its curve swings out at each
+// end, as shares of the way across: 0.42 and 0.5 unless it says) }.
+export function layOut(net, def, buildCurve) {
   const M = net.roads.find((r) => r.id === def.motorway);
   const R = net.roads.find((r) => r.id === def.road);
   if (!M || !R) return null;
@@ -86,8 +98,8 @@ function layOut(net, def, buildCurve) {
   const on1 = beside(4, W_BESIDE);
   const al = Math.hypot(on1[0] - G[0], on1[1] - G[1]) || 1;
   const D = [(on1[0] - G[0]) / al, (on1[1] - G[1]) / al];
-  const l0 = gap * 0.42;
-  const l1 = gap * 0.5;
+  const l0 = gap * (def.a ?? 0.42);
+  const l1 = gap * (def.b ?? 0.5);
   const ctrl = [];
   for (let j = 0; j <= 10; j++) {
     const t = j / 10;
@@ -163,7 +175,7 @@ export function slipBeside(net, motorway, i, side, from = -6) {
 // --- Choosing them (a planning tool: the game uses layout.js SLIPS) -----------
 
 // Round things the slip roads keep clear of: [x, z, r].
-function keepOffs(net) {
+export function keepOffs(net) {
   return [
     ...ISLANDS.flatMap((isl) => isl.landmarks.map((lm) => [lm.x, lm.z, (lm.base ?? 30) / 2 + 14])),
     ...[...FUEL_STATIONS, HOME].map((f) => {
@@ -183,14 +195,15 @@ export function checkSlips(net, world, buildCurve) {
 }
 
 // Every slip road that would fit, best first, each clear of those before it.
-export function searchSlips(net, world, buildCurve, { most = 6, apart = 190, loose = 1 } = {}) {
+export function searchSlips(net, world, buildCurve, { most = 6, apart = 190, loose = 1, fine = 1, shapes = [[0.42, 0.5]], clear = () => true } = {}) {
   const keepOff = keepOffs(net);
   const found = [];
   const why = {};
   const no = (k) => ((why[k] = (why[k] ?? 0) + 1), null);
+  const near = (p) => net.junctions.some((j) => Math.hypot(j.road.points[j.end][0] - p[0], j.road.points[j.end][1] - p[1]) < (j.road.slip ? 55 : 75));
   const ordinary = net.roads.filter((r) => !r.motorway && !r.style?.match(/drag|slip|ring/));
   for (const M of net.roads.filter((r) => r.motorway)) {
-    for (let i = 10; i < M.count - 10; i += 8) {
+    for (let i = 10; i < M.count - 10; i += 8 / fine) {
       for (const side of [1, -1]) {
         const [tx, tz] = M.tangents[i];
         const G = [M.points[i][0] + side * tz * W_BESIDE, M.points[i][1] - side * tx * W_BESIDE];
@@ -204,16 +217,19 @@ export function searchSlips(net, world, buildCurve, { most = 6, apart = 190, loo
           }
           if (!ok) continue;
           for (const R of ordinary) {
-            for (let k = 32; k < R.count - 32; k += 6) {
+            for (let k = 32; k < R.count - 32; k += 6 / fine) {
               const dx = R.points[k][0] - G[0];
               const dz = R.points[k][1] - G[1];
               if (Math.abs(dx) > 300 || Math.abs(dz) > 300) continue;
               const back = -(dx * tx + dz * tz) * e; // how far behind
               const out = (dx * tz - dz * tx) * side; // how far out
               if (back < 40 || out < 26 || back > 320 || out > 240 || out > back * 2.4) continue;
-              const def = { motorway: M.id, i, side, e, road: R.id, k };
-              const score = fits(net, world, def, buildCurve, keepOff, no, false, loose);
-              if (score !== null) found.push({ def, score });
+              if (R.bridge[k] || R.gone?.[k] || near(R.points[k]) || TOWNS.some((t) => Math.abs(R.points[k][0] - t.cx) < t.hx + 25 && Math.abs(R.points[k][1] - t.cz) < t.hz + 25)) continue;
+              for (const [a, b] of shapes) {
+                const def = { motorway: M.id, i, side, e, road: R.id, k, a, b };
+                const score = fits(net, world, def, buildCurve, keepOff, no, false, loose, clear);
+                if (score !== null) found.push({ def, score });
+              }
             }
           }
         }
@@ -239,7 +255,7 @@ export function searchSlips(net, world, buildCurve, { most = 6, apart = 190, loo
 }
 
 // (`built`: it's there already; not compared with itself.)
-function fits(net, world, def, buildCurve, keepOff, no, built = false, loose = 1.15) {
+export function fits(net, world, def, buildCurve, keepOff, no, built = false, loose = 1.15, clear = () => true) {
   const p = layOut(net, def, buildCurve);
   if (!p) return no("gore");
   const { points, heights } = p.road;
@@ -259,17 +275,22 @@ function fits(net, world, def, buildCurve, keepOff, no, built = false, loose = 1
   if (steep > STEEPEST * loose) return no("steep");
   // (Only overlapping the motorway once, at its end.)
   for (let i = 0; i < g; i++) if (w[i] < MOTORWAY_HW + SLIP_HW) return no("edge");
+  // (Nor where the motorway is on a bridge: the bridge's wall would be across it.)
+  for (let i = Math.max(0, g - 4); i < n; i++) if (p.M.bridge[p.road.slip.beside[i]]) return no("deck");
   let cut = 0;
   for (let i = 3; i < g; i += 3) {
     const [x, z] = points[i];
     const base = world.baseHeight(x, z);
     if (base < 3) return no("sea");
-    cut = Math.max(cut, Math.abs(base - heights[i]));
+    if (i > 9 && !clear(x, z)) return no("clear");
+    // (How far through a hill, or up off the ground: the hill as it was, or as
+    // the roads round it have already cut it.)
+    cut = Math.max(cut, Math.min(Math.abs(base - heights[i]), built || !world.getHeight ? Infinity : Math.abs(world.getHeight(x, z) - heights[i]) * 1.2));
     if (TOWNS.some((t) => Math.abs(x - t.cx) < t.hx + 25 && Math.abs(z - t.cz) < t.hz + 25)) return no("town");
     if (keepOff.some(([kx, kz, r]) => Math.abs(kx - x) < r && Math.abs(kz - z) < r && Math.hypot(kx - x, kz - z) < r)) return no("near");
   }
   if (cut > 12 * loose * loose) return no("cut");
-  if (net.junctions.some((j) => !(built && j.road.slip) && Math.hypot(j.road.points[j.end][0] - points[0][0], j.road.points[j.end][1] - points[0][1]) < 75)) return no("junction");
+  if (net.junctions.some((j) => !(built && j.road.slip) && Math.hypot(j.road.points[j.end][0] - points[0][0], j.road.points[j.end][1] - points[0][1]) < (j.road.slip ? 55 : 75))) return no("junction");
   for (let q = -14; q <= 14; q++) if (p.R.bridge[clamp(def.k + q, 0, p.R.count - 1)]) return no("bridge");
   for (const r of net.roads) {
     if (r === p.M || (built && r.slip)) continue;

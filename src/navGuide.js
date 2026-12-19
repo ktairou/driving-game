@@ -116,7 +116,7 @@ export function shortWords({ next, going, name }) {
   if (next.type === "roundabout") return going ? "Leave here" : `Take the ${NTH[next.exit] ?? `${next.exit}th`} exit${ref ? ` · ${ref}` : ""}`;
   if (next.type === "slip") return "To the motorway";
   if (next.type === "join") return "Join the motorway";
-  if (next.type === "exit") return "Take the exit";
+  if (next.type === "exit") return next.number ? `Exit at junction ${next.number}` : "Take the exit";
   return name || "Arrive";
 }
 
