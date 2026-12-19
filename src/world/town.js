@@ -108,6 +108,12 @@ export async function buildTown(scene, world, colliders) {
     tankWood: { mat: painted, tint: [0.34, 0.24, 0.16] },
     dome: { mat: painted, tint: [0.9, 0.88, 0.84] },
     wood: { mat: painted, tint: [0.36, 0.24, 0.14] },
+    // Modern houses (modernHouses.js).
+    timber: { mat: painted, tint: [0.27, 0.15, 0.07] },
+    dark: { mat: painted, tint: [0.05, 0.055, 0.06] },
+    frosted: { mat: painted, tint: [0.5, 0.68, 0.72] },
+    solar: { mat: painted, tint: [0.012, 0.03, 0.085] },
+    solarRim: { mat: painted, tint: [0.5, 0.53, 0.56] },
     redLight,
     details: detailMat("streetDetail", false),
     railing: detailMat("railings", true),
@@ -333,7 +339,7 @@ export async function buildTown(scene, world, colliders) {
           const span = st.floors[1] - st.floors[0];
           const mid = 1 - Math.min(1, Math.abs((x + xe) / 2 - (sx0 + sx1) / 2) / ((sx1 - sx0) / 2));
           const floors = Math.max(t.style === "paris" ? 4 : t.style === "city" ? 3 : st.floors[0], Math.round(st.floors[0] * 0.7 + span * (t.style === "city" ? 0.05 + mid * mid * rb() * 0.6 : rb() * 0.35 + mid * 0.3)));
-          const L = { style: t.style, x0: x, x1: xe, zN, zF, s: side, y: ground, floors, low: lowest(x, xe, zA, zB), rand: mulberry32(isl.seed * 4409 + ti * 677 + k * 151 + lot++ * 43) };
+          const L = { style: t.style, back: true, x0: x, x1: xe, zN, zF, s: side, y: ground, floors, low: lowest(x, xe, zA, zB), rand: mulberry32(isl.seed * 4409 + ti * 677 + k * 151 + lot++ * 43) };
           const top = buildFront(ctx, L);
           roofs.push({ x: top.x, z: top.z, y: top.y, floors, island: isl.id, box: [x, xe, zA, zB] });
           colliders.addBox((x + xe) / 2, (zA + zB) / 2, (xe - x) / 2, (zB - zA) / 2);

@@ -1,4 +1,5 @@
 import { BAY, FLOOR, ATLAS_BAYS, DETAIL } from "./facades.js";
+import { modernBack, modernFlats, modernTerrace } from "./modernHouses.js";
 
 // The shapes of the town buildings. Each one stays inside its lot (the
 // footprint and collision box town.js gave it); only what is drawn changes.
@@ -14,14 +15,14 @@ const TILE = 2; // metres per repeat of roof tiles and plain wall
 
 // ---- Low-level pieces ------------------------------------------------------------------
 
-const norm = (v) => {
+export const norm = (v) => {
   const l = Math.hypot(v[0], v[1], v[2]) || 1;
   return [v[0] / l, v[1] / l, v[2] / l];
 };
 
 // A face from four corners (in order round the edge) with texture in metres:
 // u along the bottom edge, v up the face.
-function face(g, p0, p1, p2, p3, n, tile = TILE) {
+export function face(g, p0, p1, p2, p3, n, tile = TILE) {
   const w = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
   const h = Math.hypot(p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]);
   const u0 = (p0[0] + p0[2]) / tile;
@@ -29,7 +30,7 @@ function face(g, p0, p1, p2, p3, n, tile = TILE) {
   g.addQuad(p0, p1, p2, p3, n, [u0, v0], [u0 + w / tile, v0], [u0 + w / tile, v0 + h / tile], [u0, v0 + h / tile]);
 }
 
-function tri(g, a, b, c, n, tile = TILE) {
+export function tri(g, a, b, c, n, tile = TILE) {
   const i = g.addVertex(a, n, [(a[0] + a[2]) / tile, a[1] / tile]);
   const j = g.addVertex(b, n, [(b[0] + b[2]) / tile, b[1] / tile]);
   const k = g.addVertex(c, n, [(c[0] + c[2]) / tile, c[1] / tile]);
@@ -47,7 +48,7 @@ export function box(g, x0, x1, y0, y1, z0, z1, { top = true, bottom = false, til
 }
 
 // Box from a centre and half sizes.
-const boxAt = (g, x, z, hx, hz, y0, y1, opt) => box(g, x - hx, x + hx, y0, y1, z - hz, z + hz, opt);
+export const boxAt = (g, x, z, hx, hz, y0, y1, opt) => box(g, x - hx, x + hx, y0, y1, z - hz, z + hz, opt);
 
 export function flat(g, x0, x1, z0, z1, y, tile = TILE) {
   const [a, b] = [Math.min(x0, x1), Math.max(x0, x1)];
@@ -134,7 +135,7 @@ const rowV = (row, h) => row.v0 + EPS + (h * (row.v1 - row.v0 - 2 * EPS)) / row.
 
 // A strip of facade: s0..s1 metres along the wall and y0..y1 up it, showing
 // heights h0..h1 (metres from the row's floor) of one atlas row. u(s) = uOff + s * k.
-function strip(g, w, s0, s1, y0, y1, row, h0, h1, uOff) {
+export function strip(g, w, s0, s1, y0, y1, row, h0, h1, uOff) {
   const a = along(w, s0);
   const b = along(w, s1);
   const va = rowV(row, h0);
@@ -148,7 +149,7 @@ const randomBay = (rand) => Math.floor(rand() * ATLAS_BAYS) / ATLAS_BAYS;
 // per upper storey, each starting at a random bay so the lit windows at night
 // don't repeat. `gOff`: texture u at the wall's left end for the ground floor.
 // Returns the ground-floor units (shops, doors, lobbies) and where they are.
-function streetFront(g, set, w, y, floors, rand, { gOff, fixedU = false, upperWall = w } = {}) {
+export function streetFront(g, set, w, y, floors, rand, { gOff, fixedU = false, upperWall = w } = {}) {
   const { g: gRow, u: uRow } = set.rows;
   const gH = gRow.m;
   const go = gOff ?? Math.floor(rand() * 3) / 3;
@@ -180,7 +181,7 @@ function unitsAlong(set, w, uOff, y, gH) {
 
 // Plain side or back wall: two storeys per strip from the side row.
 // `heights` is each storey's height, bottom first.
-function sideWall(g, set, w, y, heights, rand) {
+export function sideWall(g, set, w, y, heights, rand) {
   const row = set.rows.s;
   const off = randomBay(rand);
   let i = 0;
@@ -202,7 +203,7 @@ function parapetStrip(g, set, w, y, h) {
   strip(g, w, 0, w.len, y, y + h, set.rows.s, FLOOR * 2 - h, FLOOR * 2, 0);
 }
 
-const storeyHeights = (gH, floors) => [gH, ...Array(Math.max(0, floors - 1)).fill(FLOOR)];
+export const storeyHeights = (gH, floors) => [gH, ...Array(Math.max(0, floors - 1)).fill(FLOOR)];
 
 // The three walls of a lot that aren't the street front.
 function sidesAndBack(g, set, L, zFront, y, heights, rand, { back = true } = {}) {
@@ -605,7 +606,7 @@ function cityBrick(ctx, L) {
 // A parapet round a flat roof: the walls carry on up as plain wall. (The roof
 // is laid just under its top: from the street the roof can't be seen, and
 // from the hills a sunk roof would cost twice the triangles for no gain.)
-function parapet(ctx, pick, L, zFront, top, h, { roofMat = ctx.mats.flatRoof } = {}) {
+export function parapet(ctx, pick, L, zFront, top, h, { roofMat = ctx.mats.flatRoof } = {}) {
   const { x0, x1, zF, s } = L;
   const set = pick.set;
   const g = ctx.g(pick);
@@ -683,10 +684,14 @@ function backDoor(ctx, L) {
 }
 
 const FRONT = {
-  british: (ctx, L) => (L.floors <= 3 ? britishTerrace(ctx, L) : britishBlock(ctx, L)),
+  british: (ctx, L) => {
+    const modern = L.rand() < 0.78;
+    if (L.floors <= 3) return modern ? modernTerrace(ctx, L, { shops: true }) : britishTerrace(ctx, L);
+    return modern ? modernFlats(ctx, L, { shops: true }) : britishBlock(ctx, L);
+  },
   paris: parisBlock,
-  city: (ctx, L) => (L.floors >= 12 ? cityTower(ctx, L) : L.floors <= 8 && L.rand() < 0.5 ? cityBrick(ctx, L) : cityOffice(ctx, L)),
-  desert: desertHouse,
+  city: (ctx, L) => (L.floors >= 12 ? cityTower(ctx, L) : L.back && L.rand() < 0.4 ? modernFlats(ctx, L) : L.floors <= 8 && L.rand() < 0.5 ? cityBrick(ctx, L) : cityOffice(ctx, L)),
+  desert: (ctx, L) => (L.rand() < 0.35 ? modernTerrace(ctx, L) : desertHouse(ctx, L)),
 };
 
 // Where the ground falls away under part of a lot (the end of a town, where a
@@ -715,12 +720,19 @@ export function buildFront(ctx, L) {
 
 // ---- Second row ------------------------------------------------------------------------------
 
+// (How many of them are modern ones, modernHouses.js.)
+const MODERN_BACK = { british: 0.75, paris: 0.35, city: 0.3, desert: 0.3 };
+
 // Smaller buildings behind the main street, so towns have depth from the
 // hills: houses and garages, low Paris blocks, brick warehouses, desert houses.
 // Every storey is a plain 3.4 m one; the side facing the main street gets the
 // upper-floor windows, the rest plain wall.
 export function buildBack(ctx, L) {
   const { x0, x1, zN, zF, s, y, floors, rand, style } = L;
+  if (!L.garage && rand() < MODERN_BACK[style]) {
+    footing(ctx, L);
+    return modernBack(ctx, L);
+  }
   const pick = ctx.pick(style, rand, null, style === "city" ? 1 : undefined);
   const set = pick.set;
   const g = ctx.g(pick);

@@ -443,7 +443,47 @@ function paintShutter(p, f, rand, u, gH, spec) {
   paintGraffiti(a, rand, f.x(0.5), f.y(top - 0.45), 6.0 * PX, (top - 0.7) * ry, 2);
 }
 
-const UNIT_PAINTERS = { shop: paintShop, door: paintDoor, lobby: paintLobby, archShop: paintArchShop, archDoor: paintArchDoor, shutter: paintShutter };
+// Upright timber boards over part of a wall (metres within one row's frame).
+function paintTimber(p, f, rand, m0, h0, m1, h1, wood = [30, 42, 47]) {
+  f.box(m0, h0, m1, h1, `hsl(${wood[0]}, ${wood[1]}%, ${wood[2]}%)`, ORM.wall);
+  for (let m = m0; m < m1 - 0.01; m += 0.16) {
+    const e = Math.min(m1, m + 0.16);
+    f.box(m, h0, e, h1, `hsl(${wood[0] + rand() * 4 - 2}, ${wood[1]}%, ${wood[2] - 5 + rand() * 11}%)`);
+    f.box(m, h0, m + 0.025, h1, "rgba(30,16,6,0.55)");
+  }
+}
+
+// A modern home's front: a timber entrance with a tall dark door and a slim
+// window beside it, and a wide glass wall.
+function paintModernDoor(p, f, rand, u, gH, spec) {
+  const ry = f.y(0) - f.y(1);
+  f.box(0, 0, 7, 0.25, "rgba(0,0,0,0.3)");
+  paintTimber(p, f, rand, 0.3, 0.1, 3.3, gH - 0.35, spec.wood);
+  f.box(0.86, 0.05, 2.14, 2.62, "#15171a", ORM.metal);
+  f.box(0.94, 0.08, 2.06, 2.54, u.colour, ORM.paint);
+  for (let h = 0.5; h < 2.4; h += 0.42) f.box(0.98, h, 2.02, h + 0.025, "rgba(0,0,0,0.3)");
+  f.box(1.86, 0.75, 1.92, 1.95, "#c9ccd0", ORM.metal); // a long steel handle
+  f.box(2.3, 0.1, 2.72, 2.62, "#15171a", ORM.metal);
+  f.box(2.36, 0.16, 2.66, 2.56, glassGradient(p.a, f.y(2.56), 2.4 * ry, "#9db8ca", "#2b3a46"), ORM.glass, rand() < 0.7 ? "#ffe2b0" : undefined);
+  signText(p.a, String(3 + Math.floor(rand() * 60)), f.x(0.58), f.y(1.75), 0.5 * PX, 0.5 * ry, "#1b1d20", SANS);
+  const win = { ...spec.win, bars: "wide" };
+  paintWindow(p, rand, f.x(3.75), f.y(2.95), 2.95 * PX, 2.8 * ry, win, ry / PX, 0.7);
+}
+
+// A garage with a ribbed door, and a slim window over a hedge box.
+function paintGarage(p, f, rand, u, gH, spec) {
+  const ry = f.y(0) - f.y(1);
+  f.box(0, 0, 7, 0.25, "rgba(0,0,0,0.3)");
+  f.box(0.45, 0, 4.0, 2.72, "#1b1d20", ORM.metal);
+  f.box(0.55, 0, 3.9, 2.62, u.colour, ORM.paint);
+  for (let h = 0.3; h < 2.6; h += 0.3) f.box(0.55, h, 3.9, h + 0.03, "rgba(0,0,0,0.35)");
+  paintTimber(p, f, rand, 4.4, 0.1, 6.75, gH - 0.35, spec.wood);
+  paintWindow(p, rand, f.x(4.8), f.y(2.75), 1.55 * PX, 1.55 * ry, { ...spec.win, bars: "casement" }, ry / PX, 0.5);
+  f.box(4.6, 0.1, 6.55, 0.5, "#3a3d41", ORM.stone);
+  for (let k = 0; k < 14; k++) f.box(4.62 + k * 0.135, 0.45, 4.8 + k * 0.135, 0.7 + rand() * 0.22, `hsl(${95 + rand() * 25}, 42%, ${26 + rand() * 12}%)`, ORM.wall);
+}
+
+const UNIT_PAINTERS = { shop: paintShop, door: paintDoor, lobby: paintLobby, archShop: paintArchShop, archDoor: paintArchDoor, shutter: paintShutter, modernDoor: paintModernDoor, garage: paintGarage };
 
 // Tiles a wall photo over a row, the right size for the wall (one tile is about 2.3 m).
 function tileRow(c, img, row) {
@@ -512,6 +552,12 @@ function paintAtlas(scene, spec, images) {
     if (spec.rustic) for (let h = 0.55; h < FLOOR; h += 0.55) f.box(0, h, ATLAS_M, h + 0.025, "rgba(0,0,0,0.12)");
     const win = spec.win;
     for (let b = 0; b < ATLAS_BAYS; b++) {
+      if (spec.timber?.includes(b)) {
+        // (A bay of timber, with a slim window.)
+        paintTimber(p, f, rand, b * BAY + 0.12, 0.1, (b + 1) * BAY - 0.12, FLOOR - 0.12, spec.wood);
+        paintWindow(p, rand, f.x((b + 0.5) * BAY - 0.55), f.y(0.4 + 2.5), 1.1 * PX, 2.5 * r.py, { ...win, bars: "none" }, r.py / PX);
+        continue;
+      }
       const w = BAY * win.w;
       const h = FLOOR * win.h;
       const y0 = FLOOR * (win.y ?? 0.24);
@@ -528,6 +574,7 @@ function paintAtlas(scene, spec, images) {
     for (let k = 0; k < 2; k++) {
       const base = k * FLOOR;
       f.box(0, base, ATLAS_M, base + 0.05, "rgba(0,0,0,0.12)");
+      if (spec.timber) paintTimber(p, f, rand, 1.5 * BAY + 2, base + 0.08, 1.5 * BAY + 4.6, base + FLOOR - 0.05, spec.wood);
       for (const b of spec.sideBays ?? [1, 4]) {
         const w = BAY * Math.min(win.w, 0.42);
         const h = FLOOR * Math.min(win.h, 0.5);
@@ -560,7 +607,7 @@ function paintAtlas(scene, spec, images) {
     whole.box(0, gH - 0.2, ATLAS_M, gH, spec.string ?? "rgba(0,0,0,0.15)", ORM.stone);
     spec.units.forEach((u, k) => {
       const f = frame(p, r, k * 2 * BAY);
-      UNIT_PAINTERS[u.type](p, f, rand, u, gH, spec);
+      UNIT_PAINTERS[u.look ?? u.type](p, f, rand, u, gH, spec);
     });
   }
 
@@ -688,6 +735,7 @@ function facadeMaterial(scene, name, { albedo, orm, glow }, wrapV) {
 const BRIT = { style: "british", font: SERIF };
 const PARIS = { style: "paris", font: SERIF, wall: "stone", rustic: true };
 const sash = (frame, extra = {}) => ({ w: 0.5, h: 0.6, frame, bars: "sash", ...extra });
+const wideGlass = (extra = {}) => ({ w: 0.84, h: 0.74, y: 0.12, frame: "#25282c", bars: "casement", sill: false, glassTop: "#a6c1d2", glassBottom: "#2c3c48", blinds: ["#f2efe8", "#d8d4cb", "#b9c4cc"], ...extra });
 const french = (extra = {}) => ({ w: 0.44, h: 0.72, y: 0.1, frame: "#ece6da", bars: "french", rail: "#262626", lintel: "keystone", ...extra });
 
 // tints: colour variants of each facade (extra materials, same pictures).
@@ -696,7 +744,11 @@ export const FACADES = {
     { ...BRIT, name: "facade_redbrick", seed: 2, wall: "brick", tint: "#f2ddd2", win: sash("#efece6", { top: "segment", lintel: "brick" }), units: [{ type: "shop", text: "Corner Cafe", colour: "#1f4a36" }, { type: "shop", text: "Hartley Books", colour: "#1d2b4a", ink: "#f4efe2" }, { type: "door", colour: "#8a1d1d" }], tints: [null, [0.9, 0.86, 0.84]] },
     { ...BRIT, name: "facade_yellowbrick", seed: 3, wall: "brick", grey: 0.75, tint: "#efe0bc", win: sash("#f1eee8", { lintel: "flat" }), units: [{ type: "shop", text: "Crown Bakery", colour: "#5b1f2b" }, { type: "door", colour: "#24406e" }, { type: "shop", text: "Barber", colour: "#141414", ink: "#e9e4d8" }], tints: [null] },
     { ...BRIT, name: "facade_stucco", seed: 1, wall: "plaster", tint: "#fff8ea", string: "#f6efe0", win: sash("#f4f1ea", { h: 0.64, lintel: "cornice", stone: "#f3ecdc" }), units: [{ type: "shop", text: "Bloom Florist", colour: "#1e5a5a" }, { type: "door", colour: "#161616" }, { type: "shop", text: "The Tea Room", colour: "#c8b27a", ink: "#2a2418" }], tints: [null, [0.96, 0.92, 0.85]] },
-    { ...BRIT, name: "facade_pastel", seed: 4, wall: "plaster", tint: "#f7f3ea", win: sash("#f6f4ef"), units: [{ type: "shop", text: "Chemist", colour: "#2c5e3a", ink: "#f4efe2" }, { type: "shop", text: "Newsagent", colour: "#6a2c4a" }, { type: "door", colour: "#2a4f6e" }], tints: [[1, 0.86, 0.84], [0.84, 0.9, 1], [0.86, 1, 0.9], [1, 0.95, 0.8]] },
+  ],
+  // (Modern houses and flats, in every country: modernHouses.js.)
+  modern: [
+    { ...BRIT, font: SANS, name: "facade_modern", seed: 31, wall: "plaster", grey: 0.85, tint: "#ffffff", lift: 0.72, pipe: "#33373b", timber: [2, 5], wood: [28, 36, 40], sideBays: [1, 4], win: wideGlass(), units: [{ type: "shop", text: "Chemist", colour: "#23563a", ink: "#ffffff" }, { type: "door", look: "modernDoor", colour: "#2d3a44" }, { type: "shutter", look: "garage", colour: "#5a6066" }], tints: [null, [1, 0.96, 0.9], [0.86, 0.89, 0.92], [0.97, 0.9, 0.8]] },
+    { ...BRIT, font: SANS, name: "facade_modernbrick", seed: 33, wall: "brick", grey: 0.8, tint: "#d9d4cc", lift: 0.3, pipe: "#26292c", string: "#f4f3ef", timber: [1], wood: [24, 34, 33], sideBays: [1, 4], win: wideGlass({ w: 0.78, h: 0.7 }), units: [{ type: "shop", text: "Fish & Chips", colour: "#1d5fa8", ink: "#ffffff" }, { type: "shop", text: "Newsagent", colour: "#8e2f3f", ink: "#ffffff" }, { type: "door", look: "modernDoor", colour: "#7a2b24" }], tints: [null, [0.78, 0.8, 0.84], [1, 0.9, 0.8]] },
   ],
   paris: [
     { ...PARIS, name: "facade_paris1", seed: 5, tint: "#f6ead2", string: "#f2e6cc", win: french(), units: [{ type: "shop", text: "Cafe Margot", colour: "#5a1e1e" }, { type: "door", colour: "#1f3d2e" }, { type: "shop", text: "Dupont Bakery", colour: "#1d2b45" }], tints: [null] },
@@ -716,9 +768,7 @@ export const FACADES = {
 // More kinds of building for the bright look (look.js): concrete flats over
 // shops, brightly painted render, and blockwork with graffiti in the city.
 if (BRIGHT) {
-  const flats = { w: 0.72, h: 0.5, y: 0.3, frame: "#f4f4f2", bars: "casement", stone: "#cfcfcb", glassTop: "#8fa6b8", glassBottom: "#2a3640", blinds: ["#e8e2d4", "#c9d7e6", "#f0d9a8"] };
   FACADES.british.push(
-    { ...BRIT, font: SANS, name: "facade_concrete", seed: 21, wall: "plaster", grey: 0.9, tint: "#efede8", lift: 0.24, panels: true, graffiti: true, plinth: "#55575a", win: flats, units: [{ type: "shop", text: "Fish & Chips", colour: "#1d5fa8", ink: "#ffffff" }, { type: "shutter" }, { type: "door", colour: "#3a6ea5" }], tints: [null, [1, 0.95, 0.86]] },
     { ...BRIT, name: "facade_render", seed: 22, wall: "plaster", tint: "#ffffff", lift: 0.22, win: sash("#ffffff", { lintel: "flat", stone: "#ffffff" }), units: [{ type: "shop", text: "Ice Cream", colour: "#e8457a", ink: "#ffffff" }, { type: "door", colour: "#1f3b66" }, { type: "shop", text: "Toy Shop", colour: "#f2a516", ink: "#2a1a08" }], tints: [[1, 0.86, 0.5], [0.66, 0.84, 1], [1, 0.68, 0.6], [0.72, 0.94, 0.68]] },
   );
   FACADES.paris.push(
