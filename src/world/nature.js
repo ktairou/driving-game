@@ -4,9 +4,15 @@ import { mulberry32, createNoise2D, fbm, smoothstep } from "../noise.js";
 import { loadTexture, surfaceMaterial, rgb } from "./materials.js";
 import { inTown } from "./road.js";
 import { WindSway } from "./wind.js";
+import { farmable, fieldAt } from "./farmland.js";
 import { BRIGHT } from "../look.js";
 import { ROAD_HALF_WIDTH, ISLANDS } from "./layout.js";
 
+const WOODED = 0.66; // the share of a green country's trees that stand in its woods
+const WOOD_R = 52; // a wood's size, metres from its middle...
+const WOOD_TREES = 62; // ...how many trees it has, at most...
+const WOOD_GAP = 230; // ...and how far it is from the next
+const TREE_GAP = 6.6; // between the trees in one
 const SECTOR = 900; // trees are grouped in 900 m squares so off-screen groups are skipped
 
 // How thick the woods are (0..1; trees start at about 0.42). The ground shader
@@ -169,6 +175,43 @@ function instanceBySector(template, items, makeMatrix, withColor) {
   return meshes;
 }
 
+// A green country's woods: about `want` trees standing close together in
+// patches beside its roads, where the forest is thickest (`spots`), clear of
+// the fields. (undergrowth.js fills in under them.) Its own random numbers.
+function plantWoods(world, island, spots, want, treeSpot) {
+  const rand = mulberry32(6400);
+  const fits = (s) => {
+    const d = world.getRoadDistance(s.x, s.z);
+    return d > 34 && d < 72;
+  };
+  const middles = spots.filter(fits).map((s) => [s.density + rand() * 0.12, s]).sort((a, b) => b[0] - a[0]).map(([, s]) => s);
+  const out = [];
+  const used = [];
+  for (const m of middles) {
+    if (out.length >= want) break;
+    if (used.some((u) => Math.hypot(u.x - m.x, u.z - m.z) < WOOD_GAP)) continue;
+    const wood = [];
+    for (let u = -WOOD_R; u <= WOOD_R; u += TREE_GAP) {
+      for (let v = -WOOD_R; v <= WOOD_R; v += TREE_GAP) {
+        const [x, z] = [m.x + u + (rand() - 0.5) * 4.6, m.z + v + (rand() - 0.5) * 4.6];
+        if (rand() < smoothstep(0.55, 1, Math.hypot(x - m.x, z - m.z) / WOOD_R) || rand() < 0.15) continue;
+        const f = fieldAt(island, x, z);
+        if (f && farmable(world, x, z, f) > 0.3) continue;
+        const y = treeSpot(x, z);
+        if (y !== null) wood.push({ x, z, y, r: rand(), firAbove: island.def.trees.firAbove, wood: true });
+      }
+    }
+    if (wood.length < WOOD_TREES * 0.5) continue; // (not enough room here)
+    for (let i = wood.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [wood[i], wood[j]] = [wood[j], wood[i]];
+    }
+    used.push(m);
+    out.push(...wood.slice(0, Math.min(WOOD_TREES, want - out.length)));
+  }
+  return out;
+}
+
 // extraTrees: [{ x, z, y }] planted on top of the countryside ones (the parks' trees).
 export function buildNature(scene, world, colliders, quality, extraTrees = []) {
   const rand = mulberry32(4242);
@@ -176,6 +219,15 @@ export function buildNature(scene, world, colliders, quality, extraTrees = []) {
   // --- Pick spots, island by island ---------------------------------------------
   const totalShare = ISLANDS.reduce((s, i) => s + i.trees.share, 0);
   const awayFromLandmarks = (x, z) => ISLANDS.every((isl) => isl.landmarks.every((lm) => Math.hypot(x - lm.x, z - lm.z) > (lm.base ?? 30) / 2 + 20));
+  // The ground's height where a tree can stand, else null.
+  const treeSpot = (x, z) => {
+    // Keep trunks and branches well clear of every road.
+    if (world.getRoadDistance(x, z) < ROAD_HALF_WIDTH + 10) return null;
+    if (inTown(x, z, 12) || !awayFromLandmarks(x, z) || !world.isClear(x, z)) return null;
+    const y = world.getHeight(x, z);
+    if (y < 4 || world.getNormal(x, z, 2)[1] < 0.84) return null; // beach, water or rock
+    return y;
+  };
   const chosen = [];
   for (const island of world.islands) {
     const def = island.def;
@@ -188,14 +240,9 @@ export function buildNature(scene, world, colliders, quality, extraTrees = []) {
         const pz = z + (rand() - 0.5) * spacing * 0.9;
         const density = forestDensity(px, pz);
         if (rand() > smoothstep(0.42, 0.7, density)) continue;
-        // Keep trunks and branches well clear of every road.
-        if (world.getRoadDistance(px, pz) < ROAD_HALF_WIDTH + 10) continue;
-        if (inTown(px, pz, 12) || !awayFromLandmarks(px, pz) || !world.isClear(px, pz)) continue;
-        const y = world.getHeight(px, pz);
-        if (y < 4) continue; // beach or water
-        const n = world.getNormal(px, pz, 2);
-        if (n[1] < 0.84) continue;
-        spots.push({ x: px, z: pz, y, r: rand(), firAbove: def.trees.firAbove });
+        const y = treeSpot(px, pz);
+        if (y === null) continue;
+        spots.push({ x: px, z: pz, y, r: rand(), firAbove: def.trees.firAbove, density });
       }
     }
     // Shuffle then keep this island's share of the quality level's tree count.
@@ -203,7 +250,14 @@ export function buildNature(scene, world, colliders, quality, extraTrees = []) {
       const j = Math.floor(rand() * (i + 1));
       [spots[i], spots[j]] = [spots[j], spots[i]];
     }
-    chosen.push(...spots.slice(0, Math.round((quality.trees * def.trees.share) / totalShare)));
+    const want = Math.round((quality.trees * def.trees.share) / totalShare);
+    let left = want;
+    if (def.climate !== "desert") {
+      const woods = plantWoods(world, island, spots, Math.round(want * WOODED), treeSpot);
+      chosen.push(...woods);
+      left -= woods.length;
+    }
+    chosen.push(...spots.slice(0, left));
   }
   for (const t of extraTrees) chosen.push({ ...t, r: rand(), firAbove: Infinity });
   const broad = [];
@@ -301,5 +355,5 @@ export function buildNature(scene, world, colliders, quality, extraTrees = []) {
   rockTemplates.forEach((t, i) => meshes.push(...instanceBySector(t, rockItems[i], rockMatrix, false)));
 
   // (The broadleaf trunk is lent to the desert palms in groundCover.js.)
-  return { meshes, casters: meshes, counts: { broad: broad.length, firs: firs.length, rocks: placed }, trunk: broadTrunk };
+  return { meshes, casters: meshes, counts: { broad: broad.length, firs: firs.length, rocks: placed }, trunk: broadTrunk, trees: chosen };
 }

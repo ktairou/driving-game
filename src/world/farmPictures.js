@@ -1,6 +1,7 @@
 import { MaterialPluginBase, PBRMaterial, RawTexture, Texture } from "@babylonjs/core";
 import { rgb } from "./materials.js";
 import { weatherFx } from "./terrain.js";
+import { WILD, drawWild } from "./wildPictures.js";
 import { WindSway } from "./wind.js";
 
 // What the things in the fields (fields.js) are painted with: one picture of
@@ -212,24 +213,33 @@ function baleEnd(c, rand, cell) {
   });
 }
 
-export function farmPicture(scene, rand) {
+export const farmPicture = (scene, rand) =>
+  plantPicture(scene, "farmPlants", CELLS, (c) => {
+    wheat(c, rand, CELLS.wheat);
+    rape(c, rand, CELLS.rape);
+    corn(c, rand, CELLS.corn);
+    leafy(c, rand, CELLS.hedge);
+    fromAbove(c, rand, CELLS.wheatTop, 900, (r) => `hsl(${38 + r() * 10}, 56%, ${40 + r() * 22}%)`, 11);
+    fromAbove(c, rand, CELLS.rapeTop, 800, (r) => `hsl(${49 + r() * 9}, 92%, ${42 + r() * 14}%)`, 9);
+    meadow(c, rand, CELLS.meadow);
+    straw(c, rand, CELLS.straw);
+    baleEnd(c, rand, CELLS.baleEnd);
+  });
+
+// What grows in the woods (undergrowth.js).
+export const wildPicture = (scene, rand) => plantPicture(scene, "wildPlants", WILD, (c) => drawWild(c, rand));
+
+// A picture of plants, `cells` drawn on it by `draw`.
+function plantPicture(scene, name, cells, draw) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = SIZE;
   const c = canvas.getContext("2d", { willReadFrequently: true });
   c.lineCap = "round";
-  wheat(c, rand, CELLS.wheat);
-  rape(c, rand, CELLS.rape);
-  corn(c, rand, CELLS.corn);
-  leafy(c, rand, CELLS.hedge);
-  fromAbove(c, rand, CELLS.wheatTop, 900, (r) => `hsl(${38 + r() * 10}, 56%, ${40 + r() * 22}%)`, 11);
-  fromAbove(c, rand, CELLS.rapeTop, 800, (r) => `hsl(${49 + r() * 9}, 92%, ${42 + r() * 14}%)`, 9);
-  meadow(c, rand, CELLS.meadow);
-  straw(c, rand, CELLS.straw);
-  baleEnd(c, rand, CELLS.baleEnd);
+  draw(c);
   const img = c.getImageData(0, 0, SIZE, SIZE);
   const px = img.data;
   // See-through pixels take their picture's average colour (as in groundCover.js).
-  for (const [x0, y0, x1, y1] of Object.values(CELLS)) {
+  for (const [x0, y0, x1, y1] of Object.values(cells)) {
     const sum = [0, 0, 0, 0];
     for (let pass = 0; pass < 2; pass++) {
       for (let y = y0; y < y1; y++) {
@@ -245,7 +255,7 @@ export function farmPicture(scene, rand) {
   }
   canvas.width = canvas.height = 1;
   const t = RawTexture.CreateRGBATexture(new Uint8Array(px.buffer), SIZE, SIZE, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
-  t.name = "farmPlants";
+  t.name = name;
   t.hasAlpha = true;
   t.wrapU = t.wrapV = Texture.CLAMP_ADDRESSMODE;
   t.anisotropicFilteringLevel = 4;
@@ -263,8 +273,12 @@ export const view = { eye: [0, 0, 0], car: [0, -1000, 0], dir: [0, 1], half: [1,
 // clear way to see it. Thin stalks don't fade away with distance, as their
 // picture's smaller copies would have them (KeepCoverage in groundCover.js).
 class Standing extends MaterialPluginBase {
-  constructor(material) {
+  // `reach`: how far off they're drawn, if not as far as the crops. `snow`:
+  // how much of it lies on them (0 to 1).
+  constructor(material, reach = null, snow = 1) {
     super(material, "Standing", 220, { STANDING: false });
+    this.reach = reach;
+    this.snow = snow;
     this._enable(true);
   }
 
@@ -283,8 +297,8 @@ class Standing extends MaterialPluginBase {
   }
 
   bindForSubMesh(ubo) {
-    ubo.updateFloat4("standEye", view.eye[0], view.eye[1], view.eye[2], view.reach);
-    ubo.updateFloat4("standCar", view.car[0], view.car[1], view.car[2], weatherFx.y);
+    ubo.updateFloat4("standEye", view.eye[0], view.eye[1], view.eye[2], this.reach ?? view.reach);
+    ubo.updateFloat4("standCar", view.car[0], view.car[1], view.car[2], weatherFx.y * this.snow);
     ubo.updateFloat4("standDir", view.dir[0], view.dir[1], view.half[0], view.half[1]);
   }
 
@@ -337,6 +351,13 @@ export function cropMaterial(scene, picture) {
   const m = leafMaterial(scene, "leavesCrops", picture);
   new WindSway(m, { reach: 1.4, bend: 0.22 });
   new Standing(m);
+  return m;
+}
+
+export function standingMaterial(scene, name, picture, { reach, sway }) {
+  const m = leafMaterial(scene, name, picture);
+  new WindSway(m, sway);
+  new Standing(m, reach, 0.4);
   return m;
 }
 

@@ -20,6 +20,7 @@ import { buildTown } from "./world/town.js";
 import { buildLandmarks } from "./world/landmarks.js";
 import { planWonders, buildWonders } from "./world/wonders.js";
 import { buildNature } from "./world/nature.js";
+import { buildUndergrowth } from "./world/undergrowth.js";
 import { buildFields, planFields } from "./world/fields.js";
 import { FarmLife } from "./world/farmLife.js";
 import { buildXmas, planParkXmas } from "./world/xmas.js";
@@ -249,6 +250,7 @@ async function start() {
   // (They moo and baa when you're near.)
   const farmLife = new FarmLife(scene, world, fields, { moo: (v) => audio.moo(v), baa: (v) => audio.baa(v) });
   const cover = buildGroundCover(scene, world, colliders, preset, nature.trunk);
+  const wild = buildUndergrowth(scene, world, colliders, preset, nature.trees, cover.bushes);
   const xmas = buildXmas(scene, world, colliders, parkXmas);
   const candyCanes = buildCandyCanes(scene, world, colliders);
 
@@ -1703,6 +1705,7 @@ async function start() {
       level = LEVELS[i - 1];
       preset = { ...PRESETS[level], trees: preset.trees, rocks: preset.rocks };
       cover.setEnabled(level !== "low");
+      wild.setEnabled(level !== "low");
       fields.setEnabled(level !== "low");
       // (Off before the effects are rebuilt, which would put it first in line.)
       if (edgeBlur && !preset.edgeBlur) {
@@ -2372,7 +2375,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, input, step, placeOn, traffic, people, weather, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, wild, input, step, placeOn, traffic, people, weather, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

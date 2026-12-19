@@ -20,7 +20,6 @@ const ATLAS = 512;
 const CELLS = {
   grass: [0, 0, 256, 192],
   flowers: [256, 0, 512, 192],
-  bush: [0, 192, 256, 384],
   shrub: [256, 192, 512, 384],
   frond: [0, 384, 512, 512],
 };
@@ -72,30 +71,6 @@ function flowers(c, rand, [x0, y0, x1, y1]) {
     c.fillStyle = "#e0b322";
     c.beginPath();
     c.arc(x, y, r * 0.55, 0, Math.PI * 2);
-    c.fill();
-  }
-}
-
-// A bush of a few overlapping lumps of leaves, so its outline isn't a ball.
-function bush(c, rand, [x0, y0, x1, y1]) {
-  const w = x1 - x0;
-  const h = y1 - y0;
-  const lumps = [];
-  for (let k = 0; k < 6; k++) {
-    const r = h * (0.18 + rand() * 0.14);
-    lumps.push([x0 + w * (0.22 + rand() * 0.56), y1 - r - rand() * h * 0.45, r * (1.1 + rand() * 0.3), r]);
-  }
-  for (let i = 0; i < 1100; i++) {
-    const [lx, ly, rx, ry] = lumps[Math.floor(rand() * lumps.length)];
-    const a = rand() * Math.PI * 2;
-    const r = Math.sqrt(rand());
-    const x = lx + Math.cos(a) * r * rx;
-    const y = Math.min(ly + Math.sin(a) * r * ry, y1 - 4);
-    // Lighter on top, where the sun gets in.
-    const light = 1 - (y - y0) / h;
-    c.fillStyle = `hsl(${62 + rand() * 26}, ${24 + rand() * 18}%, ${10 + light * 13 + rand() * 7}%)`;
-    c.beginPath();
-    c.ellipse(x, y, 5 + rand() * 5, 3 + rand() * 2.5, rand() * Math.PI, 0, Math.PI * 2);
     c.fill();
   }
 }
@@ -162,7 +137,6 @@ function coverAtlas(scene, rand) {
   const c = canvas.getContext("2d");
   blades(c, rand, CELLS.grass, 110, grassColour);
   flowers(c, rand, CELLS.flowers);
-  bush(c, rand, CELLS.bush);
   shrub(c, rand, CELLS.shrub);
   frond(c, rand, CELLS.frond);
   const img = c.getImageData(0, 0, ATLAS, ATLAS);
@@ -289,20 +263,6 @@ function grassPatch(rand) {
     const a = rand() * Math.PI;
     const r = 0.5 + rand() * 0.9;
     tuft(g, CELLS.flowers, rand, Math.cos(a) * r, Math.sin(a) * r, 0.75, 0.45 + rand() * 0.15);
-  }
-  return g;
-}
-
-function bushShape(rand) {
-  const g = new GeometryBuilder();
-  for (let k = 0; k < 3; k++) card(g, CELLS.bush, 0, 0, (k * Math.PI) / 3 + rand() * 0.3, 1.7, 1.25, (rand() - 0.5) * 0.15);
-  for (let k = 0; k < 2; k++) {
-    const a = rand() * Math.PI * 2;
-    card(g, CELLS.bush, Math.cos(a) * 0.6, Math.sin(a) * 0.6, a, 1.15, 0.85);
-  }
-  for (let k = 0; k < 4; k++) {
-    const a = rand() * Math.PI * 2;
-    tuft(g, CELLS.grass, rand, Math.cos(a) * (0.9 + rand() * 0.6), Math.sin(a) * (0.9 + rand() * 0.6), 0.8, 0.45);
   }
   return g;
 }
@@ -490,9 +450,9 @@ export function buildGroundCover(scene, world, colliders, quality, trunk) {
         made++;
       }
     }
-    const shapes = { grass: grassPatch(rand), bush: bushShape(rand), shrub: shrubPatch(rand) };
+    const shapes = { grass: grassPatch(rand), shrub: shrubPatch(rand) };
     for (const [kind, items] of Object.entries(kinds)) {
-      if (!items.length) continue;
+      if (!items.length || !shapes[kind]) continue;
       const template = shapes[kind].toMesh(`cover_${kind}`, scene);
       template.material = plantMat;
       instanceSectors(template, items, meshes);
@@ -542,6 +502,7 @@ export function buildGroundCover(scene, world, colliders, quality, trunk) {
   return {
     meshes,
     casters,
+    bushes: kinds.bush, // (undergrowth.js makes these, with those in the woods)
     counts: { clumps: cover.reduce((n, m) => n + m.thinInstanceCount, 0), sectors: cover.length, palms: palms.length },
     // Off when the game drops to the Low setting while running.
     setEnabled(on) {
