@@ -2,8 +2,9 @@ import { el } from "./raceUi.js";
 import { clamp } from "./noise.js";
 import { ROAD_HALF_WIDTH, ROAD_SAMPLE_STEP as STEP } from "./world/layout.js";
 import { laneOffset } from "./world/motorway.js";
+import { speedLimitAt } from "./world/trafficLights.js";
 import { directions, inWords } from "./directions.js";
-import { ALLOWED, FAULTS, LESSONS } from "./lessonList.js";
+import { ALLOWED, FAULTS, GROUPS, LESSONS } from "./lessonList.js";
 import { FACE, faultList, licence, stars } from "./lessonCards.js";
 import { farWords, hush, speak } from "./voice.js";
 import { StopBox, roofSign } from "./lessonProps.js";
@@ -31,8 +32,8 @@ export class Lessons {
   //   to clear), car() -> the car's model, ready() -> could a lesson start now,
   //   kinds: { load(id), release(ids) } (more kinds of vehicle),
   //   sky({ hour, weather }) -> puts it back }
-  constructor({ scene, world, navigator, vehicle, traffic, lights, indicators, input, fuel, carParks, roadworks, beacons, settings, save, hooks }) {
-    Object.assign(this, { scene, world, navigator, vehicle, traffic, lights, indicators, input, fuel, roadworks, beacons, settings, save, hooks });
+  constructor({ scene, world, navigator, vehicle, traffic, lights, indicators, input, fuel, carParks, bigShops, stations, home, roadworks, beacons, settings, save, hooks }) {
+    Object.assign(this, { scene, world, navigator, vehicle, traffic, lights, indicators, input, fuel, bigShops, stations, home, roadworks, beacons, settings, save, hooks });
     this.park = carParks.find((p) => p.name === "Kingsford") ?? carParks[0];
     this.lesson = null;
     this.step = null;
@@ -96,15 +97,16 @@ export class Lessons {
       return;
     }
     const got = this.settings.lessons;
-    const row = (l, i) => {
+    const row = (l) => {
+      const i = LESSONS.indexOf(l);
       const g = got[l.id];
       const done = l.test ? `<span class="lesson-pass">${g?.passed ? "Passed" : ""}</span>` : stars(g?.stars ?? 0);
-      return `<button data-id="${l.id}" class="${l.test ? "test" : ""}"><span class="lesson-n">${l.test ? "L" : i + 1}</span><span class="lesson-name">${l.name}<small>${l.what}</small></span>${done}</button>`;
+      return `<button data-id="${l.id}" class="${l.test && !l.mock ? "test" : ""}"><span class="lesson-n">${l.test && !l.mock ? "L" : i + 1}</span><span class="lesson-name">${l.name}<small>${l.what}</small></span>${done}</button>`;
     };
     this.menu.firstElementChild.innerHTML = `
-      <div class="lesson-head"><span class="lesson-face">${FACE}</span><div><h2>Driving school</h2><p class="note">${TEACHER} will teach you. Pick a lesson.</p></div></div>
+      <div class="lesson-head"><span class="lesson-face">${FACE}</span><div><h2>Driving school</h2><p class="note">${TEACHER} will teach you. There are ${LESSONS.length} lessons. Pick one.</p></div></div>
       ${got.test?.passed ? licence(got.test) : ""}
-      <div class="lesson-list">${LESSONS.map(row).join("")}</div>
+      ${GROUPS.map(([name, list]) => `<h3 class="lesson-group">${name}<small>${list.filter((l) => got[l.id]?.stars || got[l.id]?.passed).length} of ${list.length} done</small></h3><div class="lesson-list">${list.map(row).join("")}</div>`).join("")}
       <button class="close">Back to driving</button>`;
     this.menu.hidden = false;
   }
@@ -150,9 +152,11 @@ export class Lessons {
     this.hooks.onStart();
     if (!this.fuel.auto && this.fuel.level < 0.5) this.fuel.level = 0.5; // (the school's treat)
     this.token = {}; // (this go at it)
+    if (lesson.sky) this.tidy.push(this.hooks.sky(lesson.sky));
     const steps = lesson.more ? moreSteps(this, lesson) : lesson.park ? this._parkingSteps() : lesson.via ? this._routeSteps(lesson) : this._firstSteps(lesson);
     if (!steps) {
       this.hooks.toast("Couldn't set up this lesson");
+      for (const undo of this.tidy.splice(0)) undo();
       return;
     }
     this.lesson = lesson;
@@ -214,8 +218,8 @@ export class Lessons {
     if (l.test) {
       const passed = n <= ALLOWED && !this.faults.some((f) => FAULTS[f].serious);
       if (passed && (!got.passed || n <= got.faults)) Object.assign(got, { passed: true, faults: n, on: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) });
-      words = passed ? "Well done. Here is your driving licence." : "Have a look at what went wrong, then try again.";
-      head = passed ? `<h2>You passed!</h2>${licence(got)}` : `<h2>Not this time</h2><p class="note">You can have ${ALLOWED} small faults, and no serious ones.</p>`;
+      words = passed ? (l.mock ? "Well done! You're nearly ready for the real test." : "Well done. Here is your driving licence.") : "Have a look at what went wrong, then try again.";
+      head = passed ? `<h2>You passed!</h2>${l.mock ? "" : licence(got)}` : `<h2>Not this time</h2><p class="note">You can have ${ALLOWED} small faults, and no serious ones.</p>`;
     } else {
       const s = n === 0 ? 3 : n <= 2 ? 2 : 1;
       got.stars = Math.max(got.stars ?? 0, s);
@@ -227,7 +231,7 @@ export class Lessons {
     this.result.firstElementChild.innerHTML = `${head}
       <p class="lesson-verdict">${words}</p>
       ${faultList(this.faults)}
-      <div class="race-buttons three"><button class="secondary">Leave</button><button class="secondary" data-id="${l.id}">Try again</button>${next ? `<button class="primary" data-id="${next.id}">${next.test ? "Take the test" : "Next lesson"}</button>` : ""}</div>`;
+      <div class="race-buttons three"><button class="secondary">Leave</button><button class="secondary" data-id="${l.id}">Try again</button>${next ? `<button class="primary" data-id="${next.id}">${next.test && !next.mock ? "Take the test" : "Next lesson"}</button>` : ""}</div>`;
     this.end();
     this._speak(`${l.test ? (got.passed && n <= ALLOWED ? "You passed! " : "") : ""}${words}`);
     this.result.hidden = false;
@@ -267,11 +271,12 @@ export class Lessons {
   // The rules that always count.
   _watch(dt) {
     const v = this.vehicle;
-    if (v.impact > this.lastImpact + 0.12) this.fault(v.impact > 0.45 ? "crash" : "bump");
+    if (v.impact > this.lastImpact + 0.12 && v.landings === this.landings) this.fault(v.impact > 0.45 ? "crash" : "bump");
     this.lastImpact = v.impact;
+    this.landings = v.landings;
     if (this.step.free) return;
     const { road, index, dist } = this.world.network.nearest(v.x, v.z, v.y);
-    const edge = this.world.getRoadDistance(v.x, v.z) - ROAD_HALF_WIDTH; // (past the nearest road's edge, whichever it is)
+    const edge = Math.min(dist, this.world.getRoadDistance(v.x, v.z)) - ROAD_HALF_WIDTH; // (past the nearest road's edge, whichever it is; a bridge is off every island)
     const [px, pz] = road.points[index];
     const [tx, tz] = road.tangents[index];
     const along = Math.sin(v.heading) * tx + Math.cos(v.heading) * tz;
@@ -287,6 +292,9 @@ export class Lessons {
     };
     during("side", moving && !meeting && !road.style && Math.abs(along) > 0.7 && (this._keepsLeft(v.x, v.z) ? out > 1.3 : out < -1.3), 1.2);
     during("road", moving && !meeting && edge > 1.2, 0.8);
+    const l = this.lesson;
+    const most = l.top ?? (l.limits ? speedLimitAt(v.x, v.z) : Infinity);
+    during("speeding", v.speed * 3.6 > most * 1.12 + 2, 2.5);
     during("ring", moving && !!road.ring && Math.abs(along) > 0.7 && along * road.oneWay < 0 && dist < 7, 1);
   }
 
@@ -403,7 +411,7 @@ export class Lessons {
     const a = this._lanePoint(3);
     this.hooks.place(a.x, a.z, a.yaw);
     const steps = [{ say: lesson.intro, start: () => this._takeRoute(), update: (dt) => this._drive(dt) }];
-    if (lesson.test) {
+    if (lesson.via[lesson.via.length - 1] === "park") {
       steps.push({
         free: true,
         say: "Now turn into the car park, and park in the yellow bay.",
@@ -424,13 +432,13 @@ export class Lessons {
     this.offFor = 0;
     this.red = false;
     this.hooks.guide(this.route, this.lesson.name);
-    if (!this.lesson.test) this.mark.show({ ...this._lanePoint(this.route.points.length - 4), length: 9, width: 3.2 });
+    if (!this.lesson.test && !this.lesson.alone) this.mark.show({ ...this._lanePoint(this.route.points.length - 4), length: 9, width: 3.2 });
   }
 
   _drive(dt) {
     const v = this.vehicle;
     const pts = this.route.points;
-    const coach = !this.lesson.test;
+    const coach = !this.lesson.test && !this.lesson.alone;
     // Where you are along it.
     let bestD = Infinity;
     const from = this.progress;
@@ -541,10 +549,10 @@ export class Lessons {
 
   // The bay nearest the i-th in the car park's first row with empty ones
   // either side.
-  _freeBay(i) {
-    const bays = this.park.bays;
+  _freeBay(i, park = this.park) {
+    const bays = park.bays;
     const free = (k) => bays[k] && !this.traffic.cars.some((c) => Math.hypot(c.x - bays[k].x, c.z - bays[k].z) < 2.2);
-    for (let d = 0; d < 9; d++) for (const k of [i + d, i - d]) if (k > 0 && k < 10 && free(k) && free(k - 1) && free(k + 1)) return bays[k];
+    for (let d = 0; d < 9; d++) for (const k of [i + d, i - d]) if (k > 0 && k < Math.min(10, bays.length - 1) && free(k) && free(k - 1) && free(k + 1)) return bays[k];
     return bays[i];
   }
 

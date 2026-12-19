@@ -1,24 +1,99 @@
-// The driving school's lessons (lessons.js), all in Britain, in and round
-// Kingsford. `via`: the places the route goes through, as [road id, sample],
+// The driving school's lessons (lessons.js), most of them in Britain, in and
+// round Kingsford. `via`: the places the route goes through, as [road id, sample],
 // "park" (Kingsford's car park, on the road in front of it) or [x, z].
-// `more`: one on a single stretch of road (lessonMore.js).
-export const LESSONS = [
+// `more`: one on a single stretch of road (lessonMore.js, lessonExtra.js).
+// `group`: a heading in the list, not a lesson.
+// Along a route (`via`): `lane`: keep to the middle of your lane; `limits`:
+// keep to the speed limits; `top`: no faster than this (km/h); `sky`: its time
+// of day and weather; `alone`: she doesn't help; `mock`: a test without a licence.
+const ALL = [
+  { group: "First steps" },
   { id: "start", name: "Moving off and stopping", what: "Look, signal, go, and an emergency stop", at: ["britain", 1620, 1] },
+  { id: "smooth", name: "Stopping smoothly", what: "Three gentle stops, no jerks", more: true },
+  { id: "steady", name: "Keeping a steady speed", what: "Hold one speed, then another", more: true },
+  { id: "checks", name: "Looking behind", what: "Check behind you, quickly and often", more: true },
   { id: "lane", name: "Steering and bends", what: "Stay in your lane on a twisty hill road", via: [["britainNorthHills", 60], ["britainNorthHills", 440]], lane: true, intro: "This lesson is about steering. In Britain we drive on the left. Keep the white dot in the middle of the bar, and slow down before the bends." },
-  { id: "junctions", name: "Turning at junctions", what: "Signals, traffic lights and five turns in town", via: [["britain", 1945], [-480, -75], [-330, -148], [-260, 0]], intro: "Today we turn left and right in town. Before every turn: signal, slow down, then steer. Stop if the light is red." },
-  { id: "roundabouts", name: "Roundabouts", what: "Pick the right exit, twice", via: [["britain", 1480], ["britainHills", 200], ["britainSouthEast", 90]], intro: "Let's do roundabouts. Slow down, signal, and go round to the left. I'll tell you which exit to take." },
-  { id: "motorway", name: "Joining a motorway", what: "Speed up, merge in, and leave again", via: [["britainSouthEast", 300], ["britainHills", 120]], intro: "Time for the motorway. We speed up on the slip road, so we're as fast as the other cars when we join them." },
-  { id: "parking", name: "Parking", what: "Forwards into a bay, then backwards", park: true },
-  { id: "parallel", name: "Parking between two cars", what: "Backwards into a space by the kerb", more: true },
-  { id: "hill", name: "Hill starts", what: "Set off up a hill without rolling back", more: true },
-  { id: "night", name: "Driving at night", what: "See what's coming in the dark", more: true },
-  { id: "rain", name: "Rain and fog", what: "Stop on a wet road, and keep a safe gap", more: true },
+  { id: "pullover", name: "Pulling over", what: "Stop by the kerb, then move off again", more: true },
+  { id: "backwards", name: "Driving backwards", what: "Go straight back, very slowly", more: true },
+  { group: "Car control" },
+  { id: "slalom", name: "Weaving through cones", what: "Left of one, right of the next", more: true },
+  { id: "gaps", name: "Squeezing through gaps", what: "Aim between the cones", more: true },
+  { id: "conestop", name: "Stopping at a line", what: "Stop close to the cones, but don't touch them", more: true },
+  { id: "bigstop", name: "Stopping from high speed", what: "How far does a fast car take to stop?", more: true },
+  { id: "react", name: "Quick reactions", what: "Three surprise stops", more: true },
+  { id: "turnround", name: "Turning round in the road", what: "Forwards, backwards, forwards", more: true },
+  { id: "forest", name: "Driving on a forest track", what: "Slowly, between the trees", more: true },
+  { group: "On the road" },
+  { id: "townlane", name: "Keeping your lane in town", what: "A straight road, but lots going on", via: [["britain", 1640], ["britain", 1960]], lane: true, intro: "Let's drive through Kingsford. Stay in the middle of our lane, and keep the white dot in the green." },
+  { id: "limits", name: "Speed limits", what: "Slow down when the signs tell you", via: [["britainNorthHills", 40], ["britainNorth", 200], [-420, 0]], limits: true, intro: "Watch the round signs with a red edge. They tell us the fastest we may go. Slow down before we get into town." },
+  { id: "follow", name: "Following a car", what: "Keep a safe gap as it speeds up and slows down", more: true },
+  { id: "brakecar", name: "When the car in front stops", what: "Be ready for it", more: true },
+  { id: "queue", name: "Joining a queue", what: "See it early, and stop gently behind it", more: true },
+  { id: "broken", name: "Getting past a parked truck", what: "Look, signal, and go round", more: true },
   { id: "overtake", name: "Overtaking", what: "Get safely past a slow truck", more: true },
-  { id: "works", name: "Road works", what: "Move over when your lane is closed", more: true },
+  { id: "downhill", name: "Going down a hill", what: "Don't let the hill speed you up", more: true },
+  { id: "hill", name: "Hill starts", what: "Set off up a hill without rolling back", more: true },
+  { id: "narrow", name: "Narrow streets", what: "Four turns on the back streets of Kingsford", via: [[-560, -75], [-330, -148], [-250, 75]], limits: true, intro: "These streets are narrow. Go slowly, and keep to the left." },
+  { id: "bridge", name: "Over the big bridge", what: "Steady driving on Tower Bridge", via: [["toFrance", 20], ["toFrance", 400]], lane: true, intro: "We're going over Tower Bridge! It's windy up there, so hold the wheel steady and stay in our lane." },
+  { group: "Junctions" },
+  { id: "junctions", name: "Turning at junctions", what: "Signals, traffic lights and five turns in town", via: [["britain", 1945], [-480, -75], [-330, -148], [-260, 0]], intro: "Today we turn left and right in town. Before every turn: signal, slow down, then steer. Stop if the light is red." },
+  { id: "lights", name: "Traffic lights", what: "Red, amber, green", via: [[-620, 0], [-200, 0]], intro: "There are lots of traffic lights here. Red means stop before the white line. Green means go, if it's clear." },
+  { id: "left", name: "Turning left", what: "The easy ones", via: [[500, -297], [430, -222], [250, -297]], intro: "Today we turn left. Signal left, slow right down, then turn. Keep close to the kerb." },
+  { id: "right", name: "Turning right", what: "Wait for a gap, then go", via: [[-560, 0], [-420, -75], [-330, -148]], intro: "Turning right is harder, because we cross the other side. Signal right, slow down, and wait if a car is coming." },
+  { id: "tjunction", name: "When the road ends", what: "Give way, look both ways, then turn", via: [["britainMiddle", 60], ["britainEast", 200], ["britain", 900]], intro: "Sometimes our road ends at another one. Slow down at the Give Way sign, look both ways, and go when it's clear." },
+  { id: "roundabouts", name: "Roundabouts", what: "Pick the right exit, twice", via: [["britain", 1480], ["britainHills", 200], ["britainSouthEast", 90]], intro: "Let's do roundabouts. Slow down, signal, and go round to the left. I'll tell you which exit to take." },
+  { id: "ringon", name: "Straight over a roundabout", what: "In, round, and out the other side", via: [["toEgypt", 30], ["toEgypt", 300]], intro: "At this roundabout we go straight on. Slow down, go round to the left, then signal left to come off." },
+  { id: "ringtwo", name: "Two roundabouts in a row", what: "One after the other", via: [["britain", 1450], ["britainHills", 300], ["toEgypt", 250]], intro: "There are two roundabouts on this road. Listen for which way to go at each one." },
+  { id: "alone", name: "Finding your own way", what: "Follow the sat nav. I'll be quiet", via: [["britainNorth", 300], ["britainMiddle", 100], ["britain", 900]], alone: true, intro: "This time, follow the line on the sat nav by yourself. I'll tell you the turns, but I won't help." },
+  { group: "Parking" },
+  { id: "parking", name: "Parking", what: "Forwards into a bay, then backwards", park: true },
+  { id: "bayback", name: "Backing into a bay", what: "Two bays, both in reverse", more: true },
+  { id: "shopbay", name: "Parking at the supermarket", what: "Find the yellow bay between the cars", more: true },
+  { id: "fuelstop", name: "Stopping at a fuel pump", what: "Pull in, and stop by the pump", more: true },
+  { id: "homepark", name: "Parking at home", what: "Turn in, and stop on your own drive", more: true },
+  { id: "parallel", name: "Parking between two cars", what: "Backwards into a space by the kerb", more: true },
+  { id: "tight", name: "A tighter space", what: "Between two cars, with less room", more: true },
+  { group: "Bad weather and the dark" },
+  { id: "night", name: "Driving at night", what: "See what's coming in the dark", more: true },
+  { id: "nighttown", name: "Town at night", what: "Lights, people and dark corners", via: [["britain", 1640], [-400, -75], [-300, 0]], sky: { hour: 22, weather: "sunny" }, limits: true, intro: "It's dark, and people are harder to see. Go slowly, and watch the pavements." },
+  { id: "dusk", name: "When the sun goes down", what: "Driving at sunset", via: [["britainSouthEast", 420], ["britain", 1150]], sky: { hour: 19.2, weather: "sunny" }, intro: "The sun is low, so it can get in our eyes. Go a little slower, and leave more room." },
+  { id: "rain", name: "Rain and fog", what: "Stop on a wet road, and keep a safe gap", more: true },
+  { id: "wethill", name: "A hill in the rain", what: "Wet, steep, and no rolling back", more: true },
+  { id: "storm", name: "Driving in a storm", what: "Heavy rain, and not much to see", via: [["britainEast", 40], ["britainMiddle", 60]], sky: { hour: 14, weather: "storm" }, intro: "What a storm! Slow down, leave big gaps, and turn the wheel gently." },
+  { id: "fog", name: "Driving in fog", what: "Go slowly. You can't see far", via: [["britainWest", 300], ["britainNorthWest", 250]], sky: { hour: 9, weather: "fog" }, top: 70, intro: "We can't see far in this fog. Only go as fast as we can see to stop." },
+  { id: "snow", name: "Driving on snow", what: "Gently does it", more: true },
+  { group: "Motorways" },
+  { id: "motorway", name: "Joining a motorway", what: "Speed up, merge in, and leave again", via: [["britainSouthEast", 300], ["britainHills", 120]], intro: "Time for the motorway. We speed up on the slip road, so we're as fast as the other cars when we join them." },
   { id: "lanes", name: "Changing lanes", what: "Look, signal, move, on the motorway", more: true },
+  { id: "mwgap", name: "Keeping your distance", what: "A bigger gap, because we're faster", more: true },
+  { id: "mwpass", name: "Overtaking on the motorway", what: "Out, past, and back in", more: true },
+  { id: "mwleave", name: "Leaving the motorway", what: "Find the exit, and slow down on the slip road", via: [["motorwayBritain", 440], ["britainHills", 120]], intro: "We're on the motorway already. Our exit is coming up, so stay in the left lane and signal left." },
+  { id: "mwstop", name: "Breaking down", what: "Get safely onto the hard shoulder", more: true },
+  { id: "mwrain", name: "The motorway in the rain", what: "Wet, fast and full of spray", via: [["britainSouthEast", 300], ["britainHills", 120]], sky: { hour: 13, weather: "rain" }, top: 110, intro: "The motorway is wet today. Leave twice the gap, and don't go too fast." },
+  { group: "Surprises" },
+  { id: "works", name: "Road works", what: "Move over when your lane is closed", more: true },
   { id: "ambulance", name: "Letting an ambulance past", what: "Hear the siren? Get out of its way", more: true },
+  { id: "fireengine", name: "Letting a fire engine past", what: "It's big and it's in a hurry", more: true },
+  { id: "police", name: "When the police stop you", what: "Pull over safely, and say hello", more: true },
+  { group: "Other countries" },
+  { id: "changeside", name: "Changing sides", what: "Off the bridge into France. Now keep right!", via: [["toFrance", 420], ["franceWest", 100]], intro: "We're nearly in France. Over there, everyone drives on the right. Follow the line on the road." },
+  { id: "paris", name: "Driving in Paris", what: "Keep right in a busy town", via: [[2400, 84], [2600, 159], [2850, 84]], limits: true, intro: "Bonjour! This is Paris. Here we drive on the right, so the left turn is the hard one." },
+  { id: "francering", name: "A French roundabout", what: "Round to the right this time", via: [["france", 1000], ["franceAvenue", 800]], intro: "French roundabouts go the other way round. Go in to the right, and signal right to come off." },
+  { id: "egypt", name: "A desert road in Egypt", what: "From the town to the pyramids", via: [[-240, -2114], ["egyptPyramids", 200]], intro: "Welcome to Egypt. Sand can blow on the road here, so steer gently. We drive on the right." },
+  { id: "downtown", name: "Downtown in the USA", what: "Big streets and tall buildings", via: [[-2960, 462], [-2700, 542], [-2500, 462]], limits: true, intro: "This is Downtown. Keep right, watch the traffic lights, and look out for people crossing." },
+  { id: "coast", name: "The coast road in the USA", what: "A long drive by the sea", via: [["usaCoast", 40], ["usaCoast", 500]], lane: true, intro: "Let's enjoy the view! Keep in the middle of our lane on these long bends." },
+  { group: "Tests" },
+  { id: "mock1", name: "Practice test: town", what: "Like the real one, but it doesn't count", via: [["britain", 1600], [-480, -75], [-330, -148]], test: true, mock: true, intro: "This is a practice test in town. I'll tell you where to go, but I won't help." },
+  { id: "mock2", name: "Practice test: country and motorway", what: "Bends, a motorway and a roundabout", via: [["britainSouthEast", 300], ["britainHills", 130], ["toEgypt", 30]], test: true, mock: true, intro: "This is a practice test on faster roads. I'll tell you where to go, but I won't help." },
   { id: "test", name: "Driving test", what: "Everything together. Pass it to get your licence", test: true, via: [["britainSouthEast", 300], ["britainHills", 130], [-300, 0], "park"], intro: "Hello. This is your driving test. I'll tell you where to go, but I won't help. Drive safely, and good luck." },
 ];
+export const LESSONS = ALL.filter((l) => l.id);
+// The list, in its groups: [[heading, lessons]].
+export const GROUPS = ALL.reduce((list, l) => {
+  if (l.group) list.push([l.group, []]);
+  else list[list.length - 1][1].push(l);
+  return list;
+}, []);
 
 // What can go wrong: the name on the score card, and what the teacher says.
 // `serious`: fails the driving test on its own.
@@ -43,5 +118,10 @@ export const FAULTS = {
   late: { name: "Moved over too late", say: "Our lane has run out! Move over sooner next time." },
   works: { name: "Too fast through road works", say: "Slow down. People could be working here." },
   block: { name: "Got in the ambulance's way", say: "It can't get past! Move over to the left." },
+  hard: { name: "Braked too hard", say: "That was a bit jerky. Brake sooner, and more gently." },
+  speeding: { name: "Went over the speed limit", say: "We're going too fast. Slow down." },
+  weave: { name: "Went the wrong side of a cone", say: "That was the wrong side! Left of one, right of the next." },
+  steady: { name: "Didn't hold the speed", say: "Try to keep our speed the same. Small presses on the pedal." },
+  track: { name: "Left the track", say: "Careful, we're off the track. Back to the middle." },
 };
 export const ALLOWED = 5; // small faults you can have in the test and still pass

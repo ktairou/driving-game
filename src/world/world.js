@@ -9,6 +9,7 @@ const DECK_CELL = 24;
 // surface under you is the highest one no more than this above where you
 // are: so you drive up onto a bridge, but never jump up onto one overhead.
 const STEP_UP = 1.5;
+const SEAM = [[0.5, 0], [0, 0.5], [0.36, 0.36], [0.36, -0.36]];
 const deckKey = (gx, gz) => (gx + 1000) * 4000 + (gz + 1000);
 
 // The whole world: the islands, the sea between them, the roads and bridges.
@@ -130,6 +131,18 @@ export class World {
     return top;
   }
 
+  // The road's height in a slit between two pieces of it (asphalt close by on
+  // both sides: where a road meets a junction), so wheels don't drop in. Else null.
+  _seam(x, z, y) {
+    for (const [dx, dz] of SEAM) {
+      const a = this.surface.road(x + dx, z + dz, y, STEP_UP);
+      if (!a?.core) continue;
+      const b = this.surface.road(x - dx, z - dz, y, STEP_UP);
+      if (b?.core) return (a.h + b.h) / 2;
+    }
+    return null;
+  }
+
   // The drawn surface under (x, z), for things that rest on it: your car's
   // wheels, you on foot, parked cars (surface.js). Roads as drawn, the
   // terrain mesh as drawn, pads (drives, forecourts, strips), pavements.
@@ -137,7 +150,9 @@ export class World {
   surfaceHeight(x, z, y) {
     const r = this.surface.road(x, z, y, STEP_UP);
     let top;
+    const seam = r?.core ? null : this._seam(x, z, y);
     if (r?.core) top = r.h;
+    else if (seam !== null) top = seam;
     else {
       const i = this.islandAt(x, z);
       const g = i ? this.surface.terrain(i, x, z) : SEA_FLOOR;

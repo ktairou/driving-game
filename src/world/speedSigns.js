@@ -50,7 +50,7 @@ export function planSpeedSigns(world, others = []) {
     const keepLeft = def.drive === "left";
     const n = road.count;
     const zones = road.points.map(([x, z]) => zone(x, z));
-    const near = road.points.map(([x, z]) => net.isNearMeeting(x, z, 27));
+    const near = road.points.map(([x, z]) => net.isNearMeeting(x, z, road.back ? 42 : 30)); // (a corner is easily cut)
     for (const dir of [1, -1]) {
       // (A loop starts where it starts; an open road at the end it's driven from.)
       const order = [];

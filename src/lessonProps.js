@@ -1,5 +1,6 @@
-import { Color3, DynamicTexture, MeshBuilder, StandardMaterial, Texture, Vector3, VertexBuffer } from "@babylonjs/core";
+import { Color3, DynamicTexture, Matrix, MeshBuilder, Quaternion, StandardMaterial, Texture, Vector3, VertexBuffer } from "@babylonjs/core";
 import { GeometryBuilder } from "./geom.js";
+import { coneMesh } from "./world/cones.js";
 
 // What the driving school puts in the world: the yellow box to stop in, with
 // a marker bobbing over it, and the sign on your roof.
@@ -152,4 +153,56 @@ export function roofSign(scene, car, groundY) {
   sign.parent = body;
   sign.position.set(0, top[0], top[1]);
   return sign;
+}
+
+// Traffic cones put out for a lesson (`spots`: [{ x, z, yaw }]): drive into
+// one and it's knocked over. `gone`: put away.
+export class LessonCones {
+  constructor(scene, world, spots) {
+    this.mesh = coneMesh(scene, "lessonCones");
+    this.mesh.material = scene.materials.find((m) => m.name === "coneMat");
+    this.mesh.isPickable = false;
+    this.mesh.alwaysSelectAsActiveMesh = true;
+    this.list = spots.map((p) => ({ x: p.x, z: p.z, y: world.surfaceHeight(p.x, p.z), yaw: p.yaw, tilt: 0, vx: 0, vz: 0, hit: false, gone: false }));
+    this.matrices = new Float32Array(spots.length * 16);
+    this.mesh.thinInstanceSetBuffer("matrix", this.matrices, 16, false);
+    this._draw();
+  }
+
+  _draw() {
+    this.list.forEach((c, i) => {
+      const s = c.gone ? 0 : 1.15;
+      Matrix.Compose(new Vector3(s, s, s), Quaternion.RotationYawPitchRoll(c.yaw, c.tilt, 0), new Vector3(c.x, c.y + (c.hit ? 0.16 : 0), c.z)).copyToArray(this.matrices, i * 16);
+    });
+    this.mesh.thinInstanceBufferUpdated("matrix");
+  }
+
+  // Moves them on; gives back how many were knocked over just now.
+  update(dt, v) {
+    let hits = 0;
+    const s = Math.sin(v.heading);
+    const c = Math.cos(v.heading);
+    for (const k of this.list) {
+      if (k.gone) continue;
+      if (k.hit) {
+        k.tilt += (1.5 - k.tilt) * Math.min(1, dt * 9);
+        k.x += k.vx * dt;
+        k.z += k.vz * dt;
+        k.vx -= k.vx * Math.min(1, dt * 2.5);
+        k.vz -= k.vz * Math.min(1, dt * 2.5);
+        continue;
+      }
+      const rx = k.x - v.x;
+      const rz = k.z - v.z;
+      if (Math.abs(rx * s + rz * c) > v.length / 2 + 0.12 || Math.abs(rx * c - rz * s) > 1.05) continue;
+      Object.assign(k, { hit: true, yaw: v.heading, vx: v.vx * 1.2, vz: v.vz * 1.2 });
+      hits++;
+    }
+    this._draw();
+    return hits;
+  }
+
+  dispose() {
+    this.mesh.dispose();
+  }
 }

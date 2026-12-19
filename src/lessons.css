@@ -119,6 +119,20 @@
   margin: 0;
 }
 
+.lesson-group {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 20px 4px 8px;
+  font-size: 18px;
+}
+
+.lesson-group small {
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.65;
+}
+
 .lesson-list {
   display: grid;
   gap: 8px;

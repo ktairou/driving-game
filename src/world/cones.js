@@ -22,7 +22,7 @@ const SLIDE = 9; // m/s² a knocked cone slows by
 const RESET = 350; // metres away before a stretch's cones stand back up
 const FONT = "Segoe UI, Helvetica, Arial, sans-serif";
 
-function coneMesh(scene) {
+export function coneMesh(scene, name = "cones") {
   const g = new GeometryBuilder();
   const colours = [];
   const paint = (c) => colours.push(...c, ...c, ...c, ...c);
@@ -57,7 +57,7 @@ function coneMesh(scene) {
   ring(0.36, 0.5, WHITE);
   ring(0.5, CONE_H, ORANGE);
   g.extra = { name: "color", stride: 4, data: new Float32Array(colours) };
-  return g.toMesh("cones", scene);
+  return g.toMesh(name, scene);
 }
 
 // One picture for every sign: the road works triangle (top left), the arrow

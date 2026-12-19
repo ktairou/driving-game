@@ -405,6 +405,7 @@ export class Vehicle {
         this.grounded = true;
         this.bodyPitchVel += hit * 0.04;
         this.impact = Math.max(this.impact, clamp(hit / 12, 0, 1));
+        this.landings = (this.landings ?? 0) + 1; // (a hop, not a crash: lessons.js)
       }
     }
 

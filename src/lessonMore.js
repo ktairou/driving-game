@@ -1,6 +1,7 @@
 import { clamp } from "./noise.js";
 import { ROAD_HALF_WIDTH } from "./world/layout.js";
 import { RoadActor, Stretch } from "./roadActor.js";
+import { EXTRA } from "./lessonExtra.js";
 
 // The driving school's lessons that happen on one stretch of road, with
 // something going on there: a slow truck, road works, an ambulance, the dark,
@@ -10,17 +11,19 @@ import { RoadActor, Stretch } from "./roadActor.js";
 // Each takes the school and gives back its steps. Anything it puts in the
 // world is undone by what it adds to school.tidy (run when the lesson ends).
 
-const FRESH = 9; // seconds a look behind, or a signal, counts for
+export const FRESH = 9; // seconds a look behind, or a signal, counts for
 const GO = { hint: "Press GAS to go.", still: true };
 
 export function moreSteps(school, lesson) {
-  return MAKE[lesson.id](new Scene(school));
+  const S = new Scene(school);
+  return MAKE[lesson.id]?.(S) ?? EXTRA[lesson.id](S, MAKE);
 }
 
 // What the lessons share.
 class Scene {
   constructor(school) {
     this.school = school;
+    school.stage = this;
     this.v = school.vehicle;
     this.looked = -99;
     this.signals = { left: -99, right: -99 };
@@ -159,11 +162,11 @@ class Scene {
 
 const MAKE = {
   // Backwards into a space between two parked cars, by the kerb.
-  parallel(S) {
+  parallel(S, GAP = 9) {
     const { school, v } = S;
     const { traffic, world } = school;
     const FRONT = -462; // along Kingsford's main street, where parking is allowed
-    const GAP = 9; // metres between the two cars
+    // (GAP: metres between the two cars.)
     const { road, index } = world.network.nearest(FRONT, 0);
     const z = road.points[index][1];
     const kerb = z + ROAD_HALF_WIDTH - 1.05;
@@ -454,10 +457,11 @@ const MAKE = {
   },
 
   // Getting out of an ambulance's way.
-  ambulance(S) {
+  // (Or a fire engine's: `kind`, and what she calls it.)
+  ambulance(S, kind = "ambulance", name = "an ambulance") {
     const { school, v } = S;
     S.begin("britainNorth", 424, 1);
-    S.load("ambulance");
+    S.load(kind);
     let amb = null;
     let steady = 0;
     let held = 0;
@@ -496,7 +500,7 @@ const MAKE = {
         update: () => S.fresh(S.looked) || way() > -35,
       }),
       watch({
-        say: "It's an ambulance! Signal left, move to the left lane, and slow right down.",
+        say: `It's ${name}! Signal left, move to the left lane, and slow right down.`,
         hint: "Signal left, steer left, then brake.",
         update: (dt) => {
           if (way() > 12) return true;
