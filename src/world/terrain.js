@@ -14,6 +14,8 @@ const GRASS_TILE = 6; // metres per ground texture repeat
 
 // Shared by every weather-aware material: x = how wet, y = how snowy (0..1).
 export const weatherFx = new Vector2(0, 0);
+// The season (seasons.js sets it): x = spring, y = autumn, z = winter (0..1).
+export const seasonFx = new Vector4(0, 0, 0, 0);
 
 // Shader helpers for the farmland patchwork.
 const FIELD_GLSL = `
@@ -59,6 +61,27 @@ const ROCK_GLSL = `
                + toLinearSpace(texture2D(rockSampler, vPositionW.xy * 0.07).rgb) * tw.z) * 1.08;
 `;
 
+// Leaves lying on the ground (GLSL): `litter` is the share of it they cover,
+// `px` how many metres a pixel is. Two layers of them, so they overlap.
+export const LEAVES_GLSL = `
+  vec3 leavesLying(vec3 under, vec2 wp, float litter, float px) {
+    vec3 tone = under;
+    for (int k = 0; k < 2; k++) {
+      vec2 at = wp * 6.5 + float(k) * vec2(7.37, 3.71);
+      vec3 q = fract(vec3(floor(at).xyx) * vec3(0.1031, 0.1030, 0.0973));
+      q += dot(q, q.yzx + 33.33);
+      vec2 pick = fract((q.xx + q.yz) * q.zy);
+      vec2 off = fract(at) - 0.5 - (pick - 0.5) * 0.3;
+      float turn = pick.y * 6.283;
+      off = vec2(off.x * cos(turn) - off.y * sin(turn), off.x * sin(turn) + off.y * cos(turn)) * 2.4;
+      // (Pointed at both ends, with a paler line down the middle.)
+      float on = step(pick.x, litter) * step(abs(off.y), 0.5 * (1.0 - off.x * off.x));
+      vec3 leaf = mix(mix(vec3(0.62, 0.38, 0.04), vec3(0.6, 0.17, 0.02), pick.y), vec3(0.28, 0.1, 0.035), step(0.7, fract(pick.y * 7.0)));
+      tone = mix(tone, leaf * (0.85 + 0.3 * step(abs(off.y), 0.06)), on);
+    }
+    return mix(mix(under, vec3(0.4, 0.18, 0.04), litter * 0.5), tone, 1.0 - smoothstep(0.025, 0.1, px));
+  }`;
+
 // Countryside (Britain, France, the USA). vTerrainMask: x = road verge,
 // y = macro (slow colour drift), z = forest density, w = farmland.
 const GREEN_ALBEDO = `
@@ -88,6 +111,11 @@ const GREEN_ALBEDO = `
         tone = vec3(0.12, 0.08, 0.045) * (1.0 - 0.3 * furrow);
       }
       if (pick.y > ${CROPS.plough}) tone = vec3(0.27, 0.24, 0.12); // pale hay
+      // Through the year: everything coming up green in spring; in autumn and
+      // winter the corn and wheat are cut to stubble and the rest sown again.
+      if (pick.y > ${CROPS.corn} && pick.y <= ${CROPS.wheat}) tone = mix(tone, vec3(0.09, 0.135, 0.04), seasonFx.x);
+      vec3 bare = pick.y <= ${CROPS.wheat} ? vec3(0.24, 0.18, 0.085) : pick.y <= ${CROPS.rape} ? vec3(0.07, 0.1, 0.035) : tone;
+      tone = mix(tone, bare, max(seasonFx.y, seasonFx.z) * 0.9);
       float crop = step(${MEADOW}, fieldHash(cell.xy + 3.0).x); // some stay meadow
       // (The bright look's tint, below, is for grass: ripe crops keep their own colour.)
       if (pick.y > ${CROPS.corn}) tone /= vec3(${LOOK.grassTint.map((v) => v.toFixed(3)).join(", ")});
@@ -98,6 +126,9 @@ const GREEN_ALBEDO = `
     }
     // Forest floor: darker and browner where the trees are.
     surfaceAlbedo = mix(surfaceAlbedo, vec3(0.085, 0.062, 0.034) * grain, smoothstep(0.54, 0.68, vTerrainMask.z) * 0.7);
+    // The grass through the year: fresh in spring, tired and yellow in autumn.
+    surfaceAlbedo *= mix(vec3(1.0), vec3(1.0, 1.14, 0.9), seasonFx.x);
+    surfaceAlbedo *= mix(vec3(1.0), vec3(1.42, 0.98, 0.8), seasonFx.y * 0.75);
     ${ROCK_GLSL}
     // Worn earth on medium slopes, bare rock on steep ones...
     vec3 earth = mix(rock, vec3(0.13, 0.09, 0.05) * grain, 0.6);
@@ -107,6 +138,12 @@ const GREEN_ALBEDO = `
     surfaceAlbedo = mix(surfaceAlbedo, rock * vec3(1.12, 1.1, 1.08), smoothstep(46.0, 60.0, h) * 0.85);
     // (The bright look: fresher, greener grass.)
     surfaceAlbedo *= vec3(${LOOK.grassTint.map((v) => v.toFixed(3)).join(", ")});
+    // Fallen leaves: thick under the trees, a few everywhere. Each is drawn
+    // near you; further off only their colour.
+    if (seasonFx.y > 0.01) {
+      float litter = seasonFx.y * (0.06 + 0.6 * smoothstep(0.46, 0.64, vTerrainMask.z)) * (1.0 - smoothstep(0.25, 0.5, slope));
+      surfaceAlbedo = leavesLying(surfaceAlbedo, wp, litter, px);
+    }
 `;
 
 // Desert. vTerrainMask.w is the dunes (0 in the hollows, 1 on the crests).
@@ -152,11 +189,12 @@ function groundMaterial(scene, name, desert) {
   m.AddUniform("rockSampler", "sampler2D", loadTexture(scene, desert ? "sandstone_color" : "rock_color"));
   m.AddUniform("sandSampler", "sampler2D", loadTexture(scene, "sand_color"));
   m.AddUniform("weatherFx", "vec2", weatherFx);
+  m.AddUniform("seasonFx", "vec4", seasonFx);
   m.AddUniform("volcanoes", "mat4", volcanoSpots());
   m.AddAttribute("terrainMask");
   m.Vertex_Definitions("attribute vec4 terrainMask;\nvarying vec4 vTerrainMask;");
   m.Vertex_MainEnd("vTerrainMask = terrainMask;");
-  m.Fragment_Definitions(`varying vec4 vTerrainMask;\n${desert ? "" : FIELD_GLSL}`);
+  m.Fragment_Definitions(`varying vec4 vTerrainMask;\n${desert ? "" : FIELD_GLSL + LEAVES_GLSL}`);
   m.Fragment_Custom_Albedo(`
     vec2 wp = vPositionW.xz;
     float macro = vTerrainMask.y;
@@ -189,7 +227,7 @@ function groundMaterial(scene, name, desert) {
     // Weather: rain darkens, snow settles on flatter ground.
     surfaceAlbedo *= mix(1.0, 0.62, weatherFx.x);
     float settle = smoothstep(0.72, 0.92, vNormalW.y) * (0.65 + 0.35 * macro);
-    surfaceAlbedo = mix(surfaceAlbedo, vec3(0.86, 0.89, 0.93), weatherFx.y * settle);
+    surfaceAlbedo = mix(surfaceAlbedo, vec3(0.86, 0.89, 0.93), max(weatherFx.y, ${desert ? "0.0" : "seasonFx.z * smoothstep(-0.05, 0.28, macro - 0.12 * smoothstep(0.5, 0.62, vTerrainMask.z))"}) * settle);
   `);
   m.Fragment_Before_Lights(`
     // Fine grain close to the car: the ground's own normal map again at

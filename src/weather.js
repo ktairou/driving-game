@@ -17,6 +17,13 @@ export const WEATHERS = [
 // "Auto": the weather changes by itself every few minutes. How likely each
 // kind is (the desert hardly ever gets rain and never snow).
 const AUTO_ODDS = { sunny: 34, cloudy: 26, rain: 15, storm: 6, fog: 9, snow: 10 };
+// (More or less likely by the season: seasons.js.)
+const SEASON_ODDS = {
+  spring: { sunny: 1, rain: 1.5, storm: 0.7, fog: 0.8, snow: 0 },
+  summer: { sunny: 1.6, rain: 0.6, storm: 1.2, fog: 0.4, snow: 0 },
+  autumn: { sunny: 0.9, rain: 1.5, storm: 1.1, fog: 1.8, snow: 0 },
+  winter: { sunny: 0.9, rain: 0.5, storm: 0.3, fog: 1.1, snow: 3 },
+};
 const DESERT_ODDS = { sunny: 62, cloudy: 28, fog: 10 };
 
 Effect.ShadersStore.precipVertexShader = `
@@ -115,6 +122,7 @@ export class Weather {
     this.index = 0;
     this.auto = false;
     this.autoTimer = 0;
+    this.season = null; // its id (main.js keeps it)
     this.cur = { ...WEATHERS[0], fogColor: [...WEATHERS[0].fogColor] };
     this.flash = 0;
     this.nextLightning = 8;
@@ -174,7 +182,8 @@ export class Weather {
     // (After rain the sun mostly comes out: rainbow.js.)
     if (this.target.rain && Math.random() < 0.65) return "sunny";
     const odds = desert ? DESERT_ODDS : AUTO_ODDS;
-    const choices = Object.entries(odds).filter(([id]) => id !== this.target.id);
+    const likely = desert ? {} : (SEASON_ODDS[this.season] ?? {});
+    const choices = Object.entries(odds).filter(([id]) => id !== this.target.id).map(([id, w]) => [id, w * (likely[id] ?? 1)]);
     let r = Math.random() * choices.reduce((n, [, w]) => n + w, 0);
     for (const [id, w] of choices) {
       r -= w;

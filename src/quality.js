@@ -19,7 +19,7 @@ const KEY = "drivingGame.settings.v1";
 // races: race results per drag strip or street race id, { best: { time, car }, cars: { [car id]: { time, medal } }, medal }.
 // traps: your best per speed trap id, { best (m/s), car }.
 // Every vehicle is free to drive, so nothing is bought or unlocked.
-const DEFAULTS = { graphics: "auto", units: "kmh", showFps: true, cameraMode: 0, sound: true, weather: "sunny", car: "gt-red", hour: 10, fuel: 1, fuelMode: "real", races: {}, raceLevel: "medium", traps: {}, brakes: {} };
+const DEFAULTS = { graphics: "auto", units: "kmh", showFps: true, cameraMode: 0, sound: true, weather: "sunny", season: "auto", car: "gt-red", hour: 10, fuel: 1, fuelMode: "real", races: {}, raceLevel: "medium", traps: {}, brakes: {} };
 
 // The quarter-mile drag strips, since replaced by half-mile strips with ids
 // of their own: their results no longer mean anything, so they are dropped.

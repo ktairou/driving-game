@@ -62,6 +62,7 @@ import { Fuel, Refuel, pumpSpotAt, NEARLY_EMPTY } from "./fuel.js";
 import { ChaseCamera, EdgeBlur } from "./camera.js";
 import { Input } from "./input.js";
 import { Weather, WEATHERS } from "./weather.js";
+import { SEASONS, Seasons, dressForSeasons } from "./world/seasons.js";
 import { Rainbow } from "./world/rainbow.js";
 import { GameAudio } from "./audio.js";
 import { Traffic, TRAFFIC_MIX } from "./traffic.js";
@@ -437,6 +438,13 @@ async function start() {
   for (const m of asphalt) m._baseTint = m.albedoColor.clone();
   const weather = new Weather(scene, sky, world, preset, { asphalt, leaves: findMats(/^(leaves|groundCover|palmFronds)/) });
   weather.set(settings.weather);
+  dressForSeasons(scene);
+  const seasons = new Seasons(scene, world, nature.broad, preset);
+  const setSeason = (id, now) => {
+    seasons.set(id, now);
+    weather.season = seasons.id;
+  };
+  setSeason(settings.season, true);
   const rainbow = new Rainbow(scene);
   const daynight = new DayNight(scene, sky, pipeline, weather, settings.hour);
   let schoolHour = null; // (your own time of day, while a driving lesson has another)
@@ -1619,6 +1627,12 @@ async function start() {
     b.textContent = w.name;
     $("seg-weather").appendChild(b);
   }
+  for (const s of [{ id: "auto", name: "By the date" }, ...SEASONS]) {
+    const b = document.createElement("button");
+    b.dataset.v = s.id;
+    b.textContent = s.name;
+    $("seg-season").appendChild(b);
+  }
   const levelName = (l) => l[0].toUpperCase() + l.slice(1);
   const refreshPanel = () => {
     markSeg("seg-graphics", settings.graphics);
@@ -1627,6 +1641,7 @@ async function start() {
     markSeg("seg-fps", settings.showFps ? "on" : "off");
     markSeg("seg-sound", settings.sound ? "on" : "off");
     markSeg("seg-weather", weather.mode);
+    markSeg("seg-season", seasons.choice);
     $("graphics-note").textContent =
       settings.graphics === "auto" ? `Auto picked ${levelName(level)} for this device.` : "Changing this restarts the game.";
     $("unit").textContent = settings.units === "mph" ? "mph" : "km/h";
@@ -1693,6 +1708,10 @@ async function start() {
   onSeg("seg-weather", (v) => {
     weather.set(v);
     settings.weather = v;
+  });
+  onSeg("seg-season", (v) => {
+    setSeason(v);
+    settings.season = v;
   });
   refreshPanel();
 
@@ -1983,6 +2002,7 @@ async function start() {
     people.update(dt, mode === "drive" ? vehicle : null);
     people.draw();
     weather.update(dt, chase.camera, vehicle);
+    seasons.update(dt, chase.camera, 1 - 0.85 * daynight.night, !weather.indoors);
     rainbow.update(dt, weather, daynight.night, sky.light.direction);
     lights.update(dt);
     flags.update(dt);
@@ -2375,7 +2395,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, wild, input, step, placeOn, traffic, people, weather, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, wild, input, step, placeOn, traffic, people, weather, seasons, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

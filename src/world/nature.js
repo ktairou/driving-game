@@ -126,6 +126,41 @@ function trunkMesh(scene, name, height, r0, r1) {
   return m;
 }
 
+// A broad tree's trunk with its limbs: seen among the leaves, and the whole
+// tree in winter (seasons.js).
+function limbedTrunk(scene, trunk) {
+  const rand = mulberry32(515);
+  const parts = [trunk.clone("limbTrunk")];
+  const limb = (from, dir, len, r0, r1, sides) => {
+    const m = MeshBuilder.CreateCylinder("limb", { height: len, diameterBottom: r0 * 2, diameterTop: r1 * 2, tessellation: sides, cap: Mesh.NO_CAP }, scene);
+    const up = new Vector3(0, 1, 0);
+    const d = new Vector3(...dir);
+    m.bakeTransformIntoVertices(Matrix.Translation(0, len / 2, 0).multiply(Matrix.Compose(new Vector3(1, 1, 1), Quaternion.FromUnitVectorsToRef(up, d, new Quaternion()), new Vector3(...from))));
+    parts.push(m);
+    return add(from, scale(dir, len));
+  };
+  const TOP = 4.85;
+  limb([0, TOP - 0.1, 0], normalize([0.12, 1, -0.08]), 2.6, 0.14, 0.03, 5);
+  const count = 9;
+  for (let k = 0; k < count; k++) {
+    const t = k / (count - 1);
+    const a = k * 2.4 + rand() * 0.5;
+    const y = 2.9 + t * 2.0;
+    const rise = 0.35 + t * 0.75;
+    const dir = normalize([Math.cos(a), rise, Math.sin(a)]);
+    const len = 2.9 - t * 0.7;
+    const from = [Math.cos(a) * 0.08, y, Math.sin(a) * 0.08];
+    limb(from, dir, len, 0.1, 0.03, 4);
+    for (const s of [-1, 1]) {
+      const at = add(from, scale(dir, len * (0.4 + rand() * 0.25)));
+      limb(at, normalize([Math.cos(a + s * 0.8), rise + 0.2 + rand() * 0.3, Math.sin(a + s * 0.8)]), len * 0.55, 0.05, 0.018, 3);
+    }
+  }
+  const m = Mesh.MergeMeshes(parts, true, true);
+  m.name = "broadTrunk";
+  return m;
+}
+
 function rockTemplate(scene, name, seed) {
   const m = MeshBuilder.CreateIcoSphere(name, { radius: 1, subdivisions: 3, flat: false }, scene);
   const noise = createNoise2D(seed);
@@ -262,6 +297,7 @@ export function buildNature(scene, world, colliders, quality, extraTrees = []) {
   for (const t of extraTrees) chosen.push({ ...t, r: rand(), firAbove: Infinity, planted: true });
   const broad = [];
   const firs = [];
+  const dry = []; // (broad ones in the desert)
   for (const s of chosen) {
     const isFir = s.y > s.firAbove || (s.y > s.firAbove * 0.5 && s.r < 0.45);
     // (Those in parks, gardens and hedges are kept smaller than the wild ones.
@@ -272,7 +308,7 @@ export function buildNature(scene, world, colliders, quality, extraTrees = []) {
     const tall = s.planted ? 1.08 : 1.2; // (stretched upwards, over its own size)
     const tint = 0.82 + rand() * 0.3;
     const item = { x: s.x, z: s.z, y: s.y, s: scl, tall, yaw: rand() * Math.PI * 2, color: [tint * (0.92 + rand() * 0.12), tint, tint * (0.85 + rand() * 0.1), 1] };
-    (isFir ? firs : broad).push(item);
+    (isFir ? firs : world.islandAt(s.x, s.z)?.def.climate === "desert" ? dry : broad).push(item);
     colliders.addCircle(s.x, s.z, 0.35 * scl);
   }
 
@@ -280,9 +316,9 @@ export function buildNature(scene, world, colliders, quality, extraTrees = []) {
   // The leaves sway in the wind (wind.js), more the higher up they are; the
   // trunks stay put. `sway`: how far (m) the top of the crown moves at
   // strength 1, and how high (m, before each tree's own scale) the top is.
-  const leafMat = (name, file, sway, tone) => {
+  const leafMat = (name, file, sway, tone, picture = null) => {
     const m = new PBRMaterial(name, scene);
-    m.albedoTexture = loadTexture(scene, file, { hasAlpha: true });
+    m.albedoTexture = picture ?? loadTexture(scene, file, { hasAlpha: true });
     m.useAlphaFromAlbedoTexture = true;
     m.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHATEST;
     m.alphaCutOff = 0.45;
@@ -305,8 +341,16 @@ export function buildNature(scene, world, colliders, quality, extraTrees = []) {
   // --- Templates ---------------------------------------------------------------
   const broadCanopy = broadleafTemplate(rand).toMesh("broadCanopy", scene);
   broadCanopy.material = broadLeaves;
-  const broadTrunk = trunkMesh(scene, "broadTrunk", 5.2, 0.32, 0.14);
+  // (The plain trunk is lent to the desert palms in groundCover.js.)
+  const trunk = trunkMesh(scene, "palmTrunk", 5.2, 0.32, 0.14);
+  trunk.material = bark;
+  trunk.setEnabled(false);
+  const broadTrunk = limbedTrunk(scene, trunk);
   broadTrunk.material = bark;
+  // (The desert's have no seasons, so their leaves are a material of their own.)
+  const dryCanopy = broadCanopy.clone("dryCanopy");
+  dryCanopy.material = leafMat("leavesDry", "leaves_broad", { reach: 9, bend: 0.3 }, [0.86, 1.14, 0.62], broadLeaves.albedoTexture);
+  const dryTrunk = broadTrunk.clone("dryTrunk");
   const firCanopy = firTemplate(rand).toMesh("firCanopy", scene);
   firCanopy.material = firLeaves;
   const firTrunk = trunkMesh(scene, "firTrunk", 11.6, 0.28, 0.05);
@@ -317,6 +361,8 @@ export function buildNature(scene, world, colliders, quality, extraTrees = []) {
 
   const meshes = [
     ...instanceBySector(broadCanopy, broad, treeMatrix, true),
+    ...instanceBySector(dryCanopy, dry, treeMatrix, true),
+    ...instanceBySector(dryTrunk, dry, treeMatrix, false),
     ...instanceBySector(broadTrunk, broad, treeMatrix, false),
     ...instanceBySector(firCanopy, firs, treeMatrix, true),
     ...instanceBySector(firTrunk, firs, treeMatrix, false),
@@ -359,6 +405,5 @@ export function buildNature(scene, world, colliders, quality, extraTrees = []) {
     Matrix.Compose(new Vector3(it.s, it.s, it.s), Quaternion.RotationYawPitchRoll(it.yaw, it.tilt, it.tilt * 0.5), new Vector3(it.x, it.y, it.z));
   rockTemplates.forEach((t, i) => meshes.push(...instanceBySector(t, rockItems[i], rockMatrix, false)));
 
-  // (The broadleaf trunk is lent to the desert palms in groundCover.js.)
-  return { meshes, casters: meshes, counts: { broad: broad.length, firs: firs.length, rocks: placed }, trunk: broadTrunk, trees: chosen };
+  return { meshes, casters: meshes, counts: { broad: broad.length + dry.length, firs: firs.length, rocks: placed }, trunk, trees: chosen, broad };
 }
