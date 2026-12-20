@@ -90,7 +90,7 @@ import { DriveScore } from "./driveScore.js";
 import { NavGuide } from "./navGuide.js";
 import { NavPanel } from "./navPanel.js";
 import { NavView } from "./navView.js";
-import { speak } from "./voice.js";
+import { speak, hush, loadVoice, misses as voiceMisses, voiceState } from "./voice.js";
 import { planSpeedTraps, planTownCameras, buildSpeedTraps, cameraEye } from "./world/speedtraps.js";
 import { SpeedTraps } from "./traps.js";
 import { PhotoMode } from "./photo.js";
@@ -920,6 +920,7 @@ async function start() {
   const setSound = (on) => {
     settings.sound = on;
     audio.setEnabled(on);
+    if (!on) hush(); // (the voice goes past that volume: voice.js)
     saveSettings(settings);
     $("btn-sound").classList.toggle("muted", !on);
   };
@@ -2298,6 +2299,8 @@ async function start() {
   $("loading").hidden = true;
   $("hud").hidden = false;
   elf.welcome();
+  // The teacher's and the sat nav's voice (voice.js): fetched once you can drive.
+  setTimeout(() => loadVoice(audio), 4000);
   // People download in the background once you can drive.
   people
     .load()
@@ -2502,7 +2505,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { events, driveScore, shops, __enter: enterShop, __leave: leaveShop, services, motorwayKit, zoos, zooLife, engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, wild, input, step, placeOn, traffic, people, weather, seasons, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { voiceMisses, voiceState, speak, events, driveScore, shops, __enter: enterShop, __leave: leaveShop, services, motorwayKit, zoos, zooLife, engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, wild, input, step, placeOn, traffic, people, weather, seasons, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

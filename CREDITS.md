@@ -23,6 +23,15 @@ Licensed under the MIT License (`public/assets/hands/LICENSE.md`).
 Changes: posed round the steering wheel and mirrored for the left hand when the
 game loads it (`src/car/hands.js`); the open end of the wrist is trimmed off.
 
+## Voice
+
+The driving teacher's and the sat nav's voice (`public/assets/voice`) is
+computer-made: every line was read out by the
+[Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) voice model (voice
+"bm_fable"), licensed under [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0),
+run on a PC with [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) (MIT).
+`tools/voice-lines.mjs` lists the lines and `tools/voice-make.py` makes the clips.
+
 <!-- real cars: written by tools/prepare-cars.mjs -->
 ## Real cars
 

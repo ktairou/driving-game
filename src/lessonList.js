@@ -5,7 +5,7 @@
 // `group`: a heading in the list, not a lesson.
 // Along a route (`via`): `lane`: keep to the middle of your lane; `limits`:
 // keep to the speed limits; `top`: no faster than this (km/h); `sky`: its time
-// of day and weather; `alone`: she doesn't help; `mock`: a test without a licence.
+// of day and weather; `alone`: he doesn't help; `mock`: a test without a licence.
 const ALL = [
   { group: "First steps" },
   { id: "start", name: "Moving off and stopping", what: "Look, signal, go, and an emergency stop", at: ["britain", 1620, 1] },

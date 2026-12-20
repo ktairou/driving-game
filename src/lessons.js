@@ -14,7 +14,7 @@ import "./lessons.css";
 
 // The driving school: a teacher who talks you through moving off, steering,
 // junctions, roundabouts, motorways and parking, then a driving test with a
-// licence for passing it. You drive; she talks (aloud, with the iPad's own
+// licence for passing it. You drive; he talks (aloud, in a real-sounding
 // voice, and in words on the screen), shows where to stop with a yellow box
 // on the road, and counts what goes wrong (lessonList.js FAULTS).
 //
@@ -22,10 +22,10 @@ import "./lessons.css";
 // true when done, hint (said if it takes more than 9 seconds), free (off the
 // road on purpose: the car park) }.
 
-const TEACHER = "Maya";
+const TEACHER = "Max";
 const HOLD = 2.4; // seconds a message stays before a less pressing one replaces it
 const AGAIN = 5; // seconds before the same fault counts again
-const OFF_ROUTE = 45; // metres from the route before she finds another way
+const OFF_ROUTE = 45; // metres from the route before he finds another way
 const PRAISE = ["Well done!", "Lovely turn.", "Nicely done.", "That's it, perfect.", "Great driving."];
 
 export class Lessons {
@@ -460,7 +460,7 @@ export class Lessons {
   }
 
   // Says the way in good time, and checks each turn: signalled, and slowly.
-  // (In the test she only says the way.)
+  // (In the test he only says the way.)
   _directions(coach) {
     const v = this.vehicle;
     const at = this.progress;

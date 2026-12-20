@@ -191,6 +191,9 @@ export class GameAudio {
     this.master = ctx.createGain();
     this.master.gain.value = this.enabled && !this.paused ? 0.9 : 0;
     this.master.connect(comp).connect(ctx.destination);
+    // (The voice goes in here, past the volume above: that is turned right down
+    // while a panel is open, and the teacher speaks over the one at the end of a lesson.)
+    this.voiceOut = comp;
     // Stop all sound when the game goes into the background.
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) ctx.suspend();
