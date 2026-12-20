@@ -1,4 +1,5 @@
 import { makeScreen } from "./homeScreens.js";
+import { homeTrees } from "./homeXmas.js";
 import { Color3, DynamicTexture, HemisphericLight, Mesh, MeshBuilder, PBRMaterial, PointLight, StandardMaterial, Texture, Vector3, Vector4, VertexBuffer } from "@babylonjs/core";
 
 // ---------- Inside your house ----------------------------------------------------
@@ -1146,6 +1147,13 @@ export function buildInside(scene, F) {
       drop(l.excludedMeshes);
     }
   };
+  // The Christmas trees (homeXmas.js), lit by their own floor's lamps.
+  const trees = homeTrees(scene, at, (f) => base + f * S, (f, u, w, size) => {
+    const r = size / 2 + BODY;
+    floors[f].blocks.push([u - r, u + r, w - r, w + r]);
+  });
+  trees.floors.forEach((meshes, f) => addProps(f, meshes));
+  addProps(null, [trees.lights]);
   const setLight = (key, on) => {
     const L = lights[key];
     L.on = on;
@@ -1195,6 +1203,7 @@ export function buildInside(scene, F) {
     _go: goTo,
     _state: st,
     _lights: lights,
+    trees: trees.places,
     // Look up or down this much as you walk (at something small on the floor).
     glance(pitch) {
       st.glance = pitch;
@@ -1216,6 +1225,7 @@ export function buildInside(scene, F) {
     setNight() {},
     // Each frame: the stick walks (up and down) and turns (sideways); sitting or lying, it looks about.
     update(dt, stickX, stickY) {
+      trees.update();
       for (const scr of screensHere()) scr.tick(dt);
       // Doors open as you come up to them, and swing shut behind you.
       const f = floorNow();
