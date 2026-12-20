@@ -638,6 +638,7 @@ async function start() {
   // Reversing: the rear camera and the parking sensors.
   const parking = new ParkingAid(scene, { engine, vehicle, colliders, audio, camera: chase.camera, settings });
   parking.setCar(car, carEntry);
+  cabin.setRear(parking); // (its picture is on the car's own screen too)
 
   // ---------- Speed traps ----------
   // (Only when you're driving yourself: not self-driving, not on foot.)

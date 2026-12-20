@@ -3,6 +3,7 @@ import { GeometryBuilder, normalize, cross, add, sub, scale } from "../geom.js";
 import { clamp, lerp, smoothstep } from "../noise.js";
 import { speedLimitAt } from "../world/trafficLights.js";
 import { STYLES, satnavDesign, drawSatnav } from "./satnav.js";
+import { drawRearScreen, pictureArea } from "./rearScreen.js";
 import { distText } from "../navGuide.js";
 import { cabinStyle, LINING } from "./cabinStyle.js";
 import { drawControls, drawDashcam } from "./cabinScreens.js";
@@ -20,6 +21,7 @@ import { Hands } from "./hands.js";
 const DEG = Math.PI / 180;
 // The cockpit is squeezed into this nearest sliver of the depth range (see Cabin).
 const KIT_DEPTH = 0.02;
+const ADD_ON = [0.35, -0.13, 0.72]; // the concept car's own screen, from the driver's eye (metres right, up, ahead)
 const tanD = (deg) => Math.tan(deg * DEG);
 const atanD = (y, x) => Math.atan2(y, x) / DEG;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -488,6 +490,12 @@ export class Cabin {
     this.cluster = new DynamicTexture("cabinCluster", { width: 512, height: 256 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
     this.clusterMat = glowMaterial(scene, "cabinClusterMat", this.cluster);
     this.screenMat = glowMaterial(scene, "cabinScreenMat", null);
+    // The picture from the camera on the back, over part of the screen while
+    // you reverse (setRear, rearScreen.js).
+    this.rearMat = glowMaterial(scene, "cabinRearMat", null);
+    this.rear = null;
+    this.rearMesh = null;
+    this.rearOn = false;
     this._blank(this.cluster);
     // The sat nav's picture is made to suit each vehicle's (setCar).
     this.screen = null;
@@ -556,10 +564,13 @@ export class Cabin {
     for (let i = this.parts.length - 1; i >= 0; i--) if (!this.parts[i].isDisposed()) this.parts[i].dispose();
     this.parts = [];
     this.spin = null;
+    this.rearMesh = null;
+    this.rearOn = false;
     this.car = car;
     this.root.parent = car.body;
     this.hands.detach();
     if (car.cockpit) this._build(car.cockpit);
+    else if (car.eye) this._addOnScreen(car.eye);
     this._holdWheel(car);
     this.shownDials.speed = -1;
     this.shownDials.top = 0;
@@ -567,6 +578,24 @@ export class Cabin {
     this.ambientLevel = -1;
     this.recording = 0;
     this._apply();
+  }
+
+  // The concept car has an inside of its own, but no screen for the map: one
+  // is put on top of its dash, beside the dials. (Drawn with the car, not
+  // after the world as the kit is, so the hands pass in front of it.)
+  _addOnScreen(eye) {
+    const E = [eye.x, eye.y, eye.z];
+    const ws = 0.17;
+    const hs = ws / this.design.aspect;
+    const S = add(E, ADD_ON);
+    const nS = normalize(sub(E, S));
+    this._panel("cabinScreen", S, nS, ws, hs, this.screenMat).renderingGroupId = 0;
+    this.rearAt = { S, nS, ws, hs, group: 0 };
+    const kit = new Kit(E);
+    kit.box(add(S, scale(nS, -0.012)), scale(rightOf(nS), ws / 2 + 0.008), scale(upOf(nS), hs / 2 + 0.008), scale(nS, 0.011), VENT);
+    const m = kit.toMesh("cabinAddOn", this.scene);
+    m.material = this.trimMat;
+    this._own(m).renderingGroupId = 0;
   }
 
   // Put the driver's hands on this vehicle's wheel: the kit's, or the
@@ -617,7 +646,7 @@ export class Cabin {
 
   _apply() {
     const kit = this.shown && !!this.car?.cockpit;
-    this.root.setEnabled(kit);
+    this.root.setEnabled(this.shown && this.parts.length > 0); // (the kit, or just the screen)
     this.hands.setShown(this.shown);
     if (this.car) this._glass(this.car, !kit);
   }
@@ -650,7 +679,8 @@ export class Cabin {
       this.insideGlow = d;
       for (const m of this.car.materials) if (m.dayEmissive) m.emissiveColor.copyFrom(m.dayEmissive).scaleInPlace(d);
     }
-    if (!this.car?.cockpit) return;
+    if (!this.parts.length) return;
+    const kit = !!this.car.cockpit;
     const v = this.vehicle;
     const lights = smoothstep(0.2, 0.55, this.daynight.night);
     const light = Math.round(lerp(1, 0.12, smoothstep(0.1, 0.9, this.daynight.night)) * 50) / 50;
@@ -669,13 +699,13 @@ export class Cabin {
     }
     // The night lights: a faint coloured line by day, glowing after dark.
     const amb = Math.round(lerp(0.18, 1, lights) * 50) / 50;
-    if (amb !== this.ambientLevel) {
+    if (kit && amb !== this.ambientLevel) {
       this.ambientLevel = amb;
       this.ambientMat.albedoColor.set(amb, amb, amb);
     }
     // The heater controls' buttons light up with the headlights.
     const backlit = lights > 0.3;
-    if (backlit !== this.controlsLit) {
+    if (kit && backlit !== this.controlsLit) {
       this.controlsLit = backlit;
       drawControls(this.controls.getContext(), this.style, { lit: backlit });
       this.controls.update();
@@ -683,12 +713,15 @@ export class Cabin {
     this.recording += dt;
     this.odometer += Math.abs(v.forwardSpeed) * dt;
     this.dialTimer -= dt;
-    if (this.dialTimer <= 0) this._dials(lights > 0.3);
+    if (kit && this.dialTimer <= 0) this._dials(lights > 0.3);
+    // (Into reverse, or out of it: the screen changes at once.)
+    const rear = !!this.rear?.on;
+    if (rear !== this.rearOn) this._showRear(rear);
     this.screenTimer -= dt;
     if (this.screenTimer <= 0) {
-      this.screenTimer = 0.25;
+      this.screenTimer = rear ? 0.12 : 0.25;
       this._screen();
-      this._dashcamScreen();
+      if (kit) this._dashcamScreen();
     }
   }
 
@@ -801,6 +834,7 @@ export class Cabin {
     const S = [sX, sBot + hs / 2, zS];
     const nS = normalize(sub(E, S));
     this._panel("cabinScreen", S, nS, ws, hs, this.screenMat);
+    this.rearAt = { S, nS, ws, hs };
     kit.box(add(S, scale(nS, -0.012)), scale(rightOf(nS), ws / 2 + 0.012), scale(upOf(nS), hs / 2 + 0.012), scale(nS, 0.011), VENT);
     // Its stand, down to the dash.
     kit.box([sX, (dashTop + sBot) / 2, zS + 0.03], [0.03, 0, 0], [0, (sBot - dashTop) / 2 + 0.01, 0], [0, 0, 0.012], VENT);
@@ -1514,10 +1548,44 @@ export class Cabin {
 
   // ---------- The centre screen ----------
 
+  // The rear camera (parking.js), whose picture this car's screen shows too.
+  setRear(parking) {
+    this.rear = parking;
+    this.rearMat.albedoTexture = parking.rtt;
+  }
+
+  // The live picture on or off. (Made the first time you reverse in this
+  // vehicle; cut to the shape of its place, so nothing is stretched.)
+  _showRear(on) {
+    this.rearOn = on;
+    this.screenTimer = 0;
+    if (on && !this.rearMesh) {
+      const { S, nS, ws, hs, group = 1 } = this.rearAt;
+      const [x0, y0, x1, y1] = pictureArea(this.design, this.rear.design);
+      const w = (x1 - x0) * ws;
+      const h = (y1 - y0) * hs;
+      const at = add(add(add(S, scale(rightOf(nS), ((x0 + x1) / 2 - 0.5) * ws)), scale(upOf(nS), (0.5 - (y0 + y1) / 2) * hs)), scale(nS, 0.002));
+      this.rearMesh = this._panel("cabinRear", at, nS, w, h, this.rearMat);
+      this.rearMesh.renderingGroupId = group;
+      const view = this.rear.design.view[0] / this.rear.design.view[1];
+      const cut = w / h / view; // (under 1: narrower than the picture)
+      const u = Math.min(1, cut) / 2;
+      const v = Math.min(1, 1 / cut) / 2;
+      this.rearMesh.setVerticesData(VertexBuffer.UVKind, [0.5 - u, 0.5 - v, 0.5 + u, 0.5 - v, 0.5 + u, 0.5 + v, 0.5 - u, 0.5 + v]);
+    }
+    this.rearMesh?.setEnabled(on);
+  }
+
   // The sat nav (satnav.js draws this vehicle's own design).
   _screen() {
     const v = this.vehicle;
     const mph = this.settings.units === "mph";
+    if (this.rearOn) {
+      const { zones, nearest, design, words } = this.rear;
+      drawRearScreen(this.screen.getContext(), this.design, design, { zones, near: nearest, text: words, flash: Math.floor(performance.now() / 250) % 2 === 1 });
+      this.screen.update();
+      return;
+    }
     const h = ((v.heading % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
     const limitKmh = speedLimitAt(v.x, v.z);
     // Where you're going (the minimap's destination), and how far by the route.

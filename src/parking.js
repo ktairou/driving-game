@@ -410,6 +410,12 @@ export class ParkingAid {
     this.screen.scaling.set((x1 - x0) * hw, (y1 - y0) * hh, 1);
   }
 
+  // How far the nearest thing is, in words.
+  get words() {
+    const d = this.nearest;
+    return d >= RANGE - 0.05 ? "Clear" : d < STOP ? "STOP" : this.settings.units === "mph" ? `${(d * 3.28084).toFixed(1)} ft` : `${d.toFixed(1)} m`;
+  }
+
   _drawUi() {
     // Which rings are lit, as one string, so the page is only touched on a
     // change. (The three lights of the stuck-on kind: by the nearest.)
@@ -421,8 +427,7 @@ export class ParkingAid {
       this.bars.forEach((r) => r.classList.toggle("on", lit[r.dataset.i === undefined ? 12 + +r.dataset.k : +r.dataset.i * 3 + +r.dataset.k] === "1"));
     }
     const d = this.nearest;
-    const feet = this.settings.units === "mph";
-    const text = d >= RANGE - 0.05 ? "Clear" : d < STOP ? "STOP" : feet ? `${(d * 3.28084).toFixed(1)} ft` : `${d.toFixed(1)} m`;
+    const text = this.words;
     if (text !== this.shownDist) {
       this.shownDist = text;
       this.distEl.textContent = text;
