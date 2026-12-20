@@ -2,7 +2,7 @@
 import { report } from "./report.js";
 import "./lightLimit.js";
 import { LITE, START_LEVEL, TOUCH } from "./pictureSize.js";
-import { releasePictures, releaseShapes, reloadIfLost, startedWell, startFailed, lastStartFailed, forgetFailures } from "./memory.js";
+import { releasePictures, releaseShapes, reloadIfLost, liveSurface, drawingGone, drawingLost, restarts, startedWell, startFailed, lastStartFailed, forgetFailures } from "./memory.js";
 import { Engine, Scene, Color4, DefaultRenderingPipeline, ImageProcessingConfiguration, ColorCurves, KhronosTextureContainer2 } from "@babylonjs/core";
 import { PRESETS, LEVELS, loadSettings, saveSettings } from "./quality.js";
 import { setupSky, createShadows } from "./sky.js";
@@ -143,7 +143,8 @@ document.addEventListener(
 
 function setProgress(fraction, text) {
   $("bar-fill").style.width = `${Math.round(fraction * 100)}%`;
-  if (text) $("loading-text").textContent = text;
+  // (Not over the words that say the drawing has been taken away: memory.js.)
+  if (text && !drawingGone()) $("loading-text").textContent = text;
 }
 // Short pause so the loading bar can repaint between heavy steps.
 const nextFrame = () => new Promise((r) => setTimeout(r, 30));
@@ -160,16 +161,22 @@ function toast(text) {
 const IDLE = { steer: 0, throttle: 0, brake: 0, handbrake: true, steerAnalog: false };
 
 async function start() {
-  const canvas = $("game");
-  const engine = new Engine(canvas, false, {
-    stencil: true,
-    antialias: false,
-    powerPreference: "high-performance",
-    adaptToDeviceRatio: false,
-    preserveDrawingBuffer: false,
-    doNotHandleContextLost: true, // (the game starts again instead: memory.js)
-  });
+  // (Not until the iPad has really given the game something to draw on: memory.js.)
+  const { canvas, engine } = await liveSurface(
+    $("game"),
+    (c) =>
+      new Engine(c, false, {
+        stencil: true,
+        antialias: false,
+        powerPreference: "high-performance",
+        adaptToDeviceRatio: false,
+        preserveDrawingBuffer: false,
+        doNotHandleContextLost: true, // (the game starts again instead: memory.js)
+      }),
+  );
+  report.watchCanvas(canvas);
   reloadIfLost(canvas);
+  report.add("info", `Opened (${performance.getEntriesByType?.("navigation")[0]?.type ?? "?"}) · started again ${restarts()} times lately`);
   const applyScale = () => {
     const s = Math.min(preset.scale, window.devicePixelRatio || 1);
     engine.setHardwareScalingLevel(1 / s);
@@ -2284,6 +2291,9 @@ async function start() {
   await scene.whenReadyAsync();
   releaseShapes(scene);
   releasePictures(scene);
+  // Never on to a black picture: if the drawing has been taken away, the loading
+  // screen stays, and the game starts again or says why not (memory.js).
+  if (drawingGone() || engine._gl.isContextLost()) return drawingLost();
   setProgress(1, "Ready");
   $("loading").hidden = true;
   $("hud").hidden = false;
@@ -2498,6 +2508,7 @@ async function start() {
 
 start().catch((err) => {
   console.error(err);
+  if (drawingGone()) return; // (it is starting again, or has said why not: memory.js)
   startFailed();
   setProgress(1, `Something went wrong loading the game. Close it and open it again: it will start with lighter graphics. (${String(err?.message ?? err).slice(0, 120)})`);
 });

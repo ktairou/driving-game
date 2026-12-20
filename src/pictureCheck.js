@@ -1,5 +1,5 @@
 import { report } from "./report.js";
-import { startFailed } from "./memory.js";
+import { startFailed, drawingLost } from "./memory.js";
 
 // Makes sure the game can be seen. On an iPad it has opened to a black screen
 // with everything running behind it, and nothing said why. So for a while after
@@ -67,6 +67,8 @@ export class PictureCheck {
     if (this.left <= 0 || this.busy || document.hidden || now < this.due) return;
     this.due = now + 1000;
     this.left--;
+    // (Taken away by the graphics chip: nothing here can mend that. The game starts again: memory.js.)
+    if (this.engine._gl.isContextLost()) return drawingLost();
     const light = this.brightest();
     if (light > DARK) {
       if (this.tried) report.add("info", `The picture came back after: ${this.fixes[this.tried - 1][0]}`);

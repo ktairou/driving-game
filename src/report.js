@@ -4,16 +4,29 @@
 // graphics stepping down. On an iPad there's no other way to see them.
 // It is kept across restarts, so if Safari reloads the page by itself (it
 // does that when it runs short of memory) the last session's record is still
-// there. Opening the report also runs a few live checks (can new pictures
+// there, and a shorter one of the three before it (the game may start itself
+// again several times in a row, and the first of those is the one that says why). Opening the report also runs a few live checks (can new pictures
 // still be drawn, is the map picture blank, what the sky is doing).
 //
 // Imported first of all, so it's listening before anything else runs.
 
 const KEY = "drivingGameReport";
 const MAX = 80; // entries kept per session
+const KEPT = 3; // sessions before the last one, in short
+const BRIEF = 14; // entries kept of each of those
+// For this long after the game has something to draw on (or, until then, after the
+// page's code starts), nothing much is in graphics memory yet: the drawing being
+// taken away this early isn't the game's doing (memory.js).
+export const EARLY = 6000;
+let openedAt = Date.now();
+export const early = () => Date.now() - openedAt < EARLY;
+// The game has its drawing surface (it can take a few tries: memory.js).
+export const opened = () => (openedAt = Date.now());
 const startedAt = Date.now();
 const entries = [];
 let previous = null; // the last session's record
+let before = []; // the ones before that, in short (newest first)
+let older = []; // what to hand on: the last one in short, then those
 let provider = null; // () => the game's parts, for the live checks
 let saveTimer = null;
 
@@ -32,7 +45,7 @@ function save() {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     try {
-      localStorage.setItem(KEY, JSON.stringify({ startedAt, hidden: document.hidden, savedAt: Date.now(), entries }));
+      localStorage.setItem(KEY, JSON.stringify({ startedAt, hidden: document.hidden, savedAt: Date.now(), entries, before: older }));
     } catch {}
   }, 800);
 }
@@ -57,7 +70,11 @@ function add(kind, text) {
 // --- Listening ------------------------------------------------------------------
 try {
   const old = JSON.parse(localStorage.getItem(KEY) ?? "null");
-  if (old?.entries) previous = old;
+  if (old?.entries) {
+    previous = old;
+    before = Array.isArray(old.before) ? old.before.filter((s) => s?.entries) : [];
+    older = [{ startedAt: old.startedAt, hidden: old.hidden, closed: old.closed, entries: old.entries.slice(-BRIEF) }, ...before].slice(0, KEPT);
+  }
 } catch {}
 
 window.addEventListener(
@@ -80,7 +97,7 @@ for (const level of ["error", "warn"]) {
 }
 const saveNow = (closed = false) => {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ startedAt, hidden: closed || document.hidden, closed, savedAt: Date.now(), entries }));
+    localStorage.setItem(KEY, JSON.stringify({ startedAt, hidden: closed || document.hidden, closed, savedAt: Date.now(), entries, before: older }));
   } catch {}
 };
 document.addEventListener("visibilitychange", () => {
@@ -91,13 +108,14 @@ window.addEventListener("pagehide", () => {
   add("info", "Page closed");
   saveNow(true);
 });
-const watchCanvas = () => {
-  const c = document.getElementById("game");
-  if (!c) return;
-  c.addEventListener("webglcontextlost", () => add("error", `The graphics chip dropped the game's drawing (${document.hidden ? "in the background" : "WebGL context lost"})`));
+// (The game's drawing surface: the one in the page, or the new one made when that came dead: memory.js.)
+function watchCanvas(c = document.getElementById("game")) {
+  if (!c || c.watched) return;
+  c.watched = true;
+  c.addEventListener("webglcontextlost", () => add("error", `The graphics chip dropped the game's drawing (${document.hidden ? "in the background" : early() ? "at opening" : "WebGL context lost"})`));
   c.addEventListener("webglcontextrestored", () => add("info", "Graphics came back (WebGL context restored)"));
-};
-if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watchCanvas);
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => watchCanvas());
 else watchCanvas();
 
 // --- Checks -----------------------------------------------------------------------
@@ -234,10 +252,12 @@ function carCheck({ scene, car, damage, chase, mode, settings }) {
   return out;
 }
 
+const ending = (s) => (s.closed ? "closed normally" : s.hidden ? "while in the background" : "WHILE ON SCREEN (Safari restarted it?)");
 const line = (e, start = startedAt) => `${clock(e.t)} +${since(e.t, start)}  ${e.kind === "info" ? "" : `${e.kind.toUpperCase()} `}${e.msg}${e.n > 1 ? `  (x${e.n}, last ${clock(e.last)})` : ""}`;
 
 export const report = {
   add,
+  watchCanvas,
   // The game's parts, for the live checks.
   provide(fn) {
     provider = fn;
@@ -251,10 +271,14 @@ export const report = {
     if (!entries.length) out.push("  nothing yet");
     for (const e of [...entries].reverse()) out.push(`  ${line(e)}`);
     if (previous?.entries) {
-      const ended = previous.closed ? "closed normally" : previous.hidden ? "while in the background" : "WHILE ON SCREEN (Safari restarted it?)";
-      out.push("", `Last time (started ${new Date(previous.startedAt).toString().slice(0, 21)}, ended ${ended}):`);
+      out.push("", `Last time (started ${new Date(previous.startedAt).toString().slice(0, 21)}, ended ${ending(previous)}):`);
       if (!previous.entries.length) out.push("  nothing");
       for (const e of [...previous.entries].reverse().slice(0, 40)) out.push(`  ${line(e, previous.startedAt)}`);
+    }
+    for (const s of before) {
+      out.push("", `Before that (started ${new Date(s.startedAt).toString().slice(0, 21)}, ended ${ending(s)}):`);
+      if (!s.entries.length) out.push("  nothing");
+      for (const e of [...s.entries].reverse()) out.push(`  ${line(e, s.startedAt)}`);
     }
     return out.join("\n");
   },
