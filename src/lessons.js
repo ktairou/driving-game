@@ -6,6 +6,7 @@ import { speedLimitAt } from "./world/trafficLights.js";
 import { directions, inWords } from "./directions.js";
 import { ALLOWED, FAULTS, GROUPS, LESSONS } from "./lessonList.js";
 import { FACE, faultList, licence, stars } from "./lessonCards.js";
+import { DrivingRules, keepsLeft } from "./drivingRules.js";
 import { farWords, hush, speak } from "./voice.js";
 import { StopBox, roofSign } from "./lessonProps.js";
 import { moreSteps } from "./lessonMore.js";
@@ -43,6 +44,7 @@ export class Lessons {
     this.praised = 0;
     this.clock = 0;
     this.settings.lessons ??= {};
+    this.rules = new DrivingRules({ world, vehicle, fault: (kind) => this.fault(kind) });
     this._buildUi();
   }
 
@@ -167,7 +169,7 @@ export class Lessons {
     this.held = 0;
     this.waiting = null;
     this.still = 0;
-    this.lastImpact = this.vehicle.impact;
+    this.rules.reset();
     this.traffic.clearAround(this.vehicle.x, this.vehicle.z, 45);
     this.indicators.set(null);
     this.titleEl.textContent = lesson.name;
@@ -265,37 +267,13 @@ export class Lessons {
   }
 
   _keepsLeft(x, z) {
-    return (this.world.islandAt(x, z)?.def.drive ?? "left") === "left";
+    return keepsLeft(this.world, x, z);
   }
 
   // The rules that always count.
   _watch(dt) {
-    const v = this.vehicle;
-    if (v.impact > this.lastImpact + 0.12 && v.landings === this.landings) this.fault(v.impact > 0.45 ? "crash" : "bump");
-    this.lastImpact = v.impact;
-    this.landings = v.landings;
-    if (this.step.free) return;
-    const { road, index, dist } = this.world.network.nearest(v.x, v.z, v.y);
-    const edge = Math.min(dist, this.world.getRoadDistance(v.x, v.z)) - ROAD_HALF_WIDTH; // (past the nearest road's edge, whichever it is; a bridge is off every island)
-    const [px, pz] = road.points[index];
-    const [tx, tz] = road.tangents[index];
-    const along = Math.sin(v.heading) * tx + Math.cos(v.heading) * tz;
-    const meeting = this.world.network.isNearMeeting(v.x, v.z, 34);
-    const moving = v.forwardSpeed > 2;
-    // (How far right of the middle you are, the way you're going.)
-    const out = ((v.x - px) * tz - (v.z - pz) * tx) * Math.sign(along);
-    const during = (name, on, long) => {
-      this.timers[name] = on ? (this.timers[name] ?? 0) + dt : 0;
-      if (this.timers[name] < long) return;
-      this.timers[name] = 0;
-      this.fault(name);
-    };
-    during("side", moving && !meeting && !road.style && Math.abs(along) > 0.7 && (this._keepsLeft(v.x, v.z) ? out > 1.3 : out < -1.3), 1.2);
-    during("road", moving && !meeting && edge > 1.2, 0.8);
     const l = this.lesson;
-    const most = l.top ?? (l.limits ? speedLimitAt(v.x, v.z) : Infinity);
-    during("speeding", v.speed * 3.6 > most * 1.12 + 2, 2.5);
-    during("ring", moving && !!road.ring && Math.abs(along) > 0.7 && along * road.oneWay < 0 && dist < 7, 1);
+    this.rules.watch(dt, { free: this.step.free, most: l.top ?? (l.limits ? speedLimitAt(this.vehicle.x, this.vehicle.z) : Infinity) });
   }
 
   // (main.js, when you go through a red light.)

@@ -83,6 +83,7 @@ import { setDragStrips, setSpeedTraps, setStreetRaces } from "./map.js";
 import { planStreetRaces, buildStreetRaces } from "./world/streetRaces.js";
 import { StreetRace } from "./streetRace.js";
 import { Lessons } from "./lessons.js";
+import { DriveScore } from "./driveScore.js";
 import { NavGuide } from "./navGuide.js";
 import { NavPanel } from "./navPanel.js";
 import { NavView } from "./navView.js";
@@ -751,6 +752,18 @@ async function start() {
       },
       car: () => car,
     },
+  });
+  // How well you drove, from leaving home to parking there again.
+  const driveScore = new DriveScore({
+    world,
+    vehicle,
+    home,
+    settings,
+    save: saveSettings,
+    busy: () => lessons.active || race.state !== "idle" || street.state !== "idle" || rescue.state !== "idle" || volcanoRescue.active || finishShow.filming,
+    self: () => autodriver.active,
+    panelOpen: () => anyPanelOpen() || swapping,
+    toast,
   });
   // Opening the map or garage, getting out, being put back on the road...
   // ends whichever race is on.
@@ -1757,7 +1770,7 @@ async function start() {
 
   // ---------- Auto graphics: step down if the frame rate is low ----------
   const monitor = { warm: 6, time: 0, frames: 0, slow: 0 };
-  const anyPanelOpen = () => !panel.hidden || !mapPanel.hidden || !garagePanel.hidden || !flyPanel.hidden || !lessons.menu.hidden || !lessons.result.hidden || photo.active || album.open;
+  const anyPanelOpen = () => !panel.hidden || !mapPanel.hidden || !garagePanel.hidden || !flyPanel.hidden || !lessons.menu.hidden || !lessons.result.hidden || !driveScore.panel.hidden || photo.active || album.open;
   const stepDown = () => {
     const i = LEVELS.indexOf(level);
     if (i > 0) {
@@ -1996,6 +2009,7 @@ async function start() {
     race.update(dt);
     street.update(dt);
     lessons.update(dt);
+    driveScore.update(dt, mode === "drive");
     // (After the races, which move their cars, and before the traffic draws them.)
     finishShow.update(realDt);
     speedTraps.update(dt);
@@ -2052,7 +2066,10 @@ async function start() {
     fields.update(chase.camera.position, vehicle, { halfWidth: car.geometry.halfWidth, length: vehicle.length });
     if (mode === "drive" && lights.ranRed(vehicle.x, vehicle.z, vehicle.vx, vehicle.vz)) {
       if (lessons.active) lessons.ranRed();
-      else toast("You went through a red light!");
+      else {
+        toast("You went through a red light!");
+        driveScore.ranRed();
+      }
     }
     daynight.update(dt);
     // (From the sky you see much further.)
@@ -2437,7 +2454,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { shops, __enter: enterShop, __leave: leaveShop, services, motorwayKit, zoos, zooLife, engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, wild, input, step, placeOn, traffic, people, weather, seasons, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { driveScore, shops, __enter: enterShop, __leave: leaveShop, services, motorwayKit, zoos, zooLife, engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, wild, input, step, placeOn, traffic, people, weather, seasons, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 
