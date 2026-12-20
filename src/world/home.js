@@ -236,6 +236,7 @@ function kit(scene, at, y0, yaw) {
         m.freezeWorldMatrix();
         meshes.push(m);
       }
+      groups.clear(); // (the pieces aren't kept once they're joined)
       return meshes;
     },
   };

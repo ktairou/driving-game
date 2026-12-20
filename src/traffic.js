@@ -519,7 +519,11 @@ export class Traffic {
     const p = sampleRoad(road, s);
     const mx = (p.x + car.x) / 2;
     const mz = (p.z + car.z) / 2;
-    for (const o of this.cars) {
+    // (You too, on the road there or coming up to it.)
+    const me = this._player;
+    const you = me && { x: me.x, z: me.z, y: me.y ?? car.y, yaw: Math.atan2(me.vx ?? 0, me.vz ?? 0), speed: Math.hypot(me.vx ?? 0, me.vz ?? 0), moving: true };
+    if (you && you.speed < 1.5 && Math.abs(you.y - car.y) < 3 && Math.hypot(you.x - mx, you.z - mz) < 8) return false;
+    for (const o of you ? [...this.cars, you] : this.cars) {
       if (o === car || !o.moving || o.speed < 1.5 || Math.abs(o.y - car.y) > 3) continue;
       if (o.road === car.road && o.dir === car.dir) continue; // (behind it, or gone on ahead)
       if (Math.hypot(o.x - mx, o.z - mz) > 34) continue;

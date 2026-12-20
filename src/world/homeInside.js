@@ -290,6 +290,7 @@ function kit(scene, at, y0, yaw, rollSign) {
         m.freezeWorldMatrix();
         out.push(m);
       }
+      groups.clear(); // (the pieces aren't kept once they're joined)
       return out;
     },
   };

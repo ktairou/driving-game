@@ -1,5 +1,6 @@
 import { Color3, DynamicTexture, HemisphericLight, Mesh, MeshBuilder, PBRMaterial, PointLight, StandardMaterial, Texture, Vector3, VertexBuffer } from "@babylonjs/core";
 import { HALL, hallKinds, hallMovers, hallRoom } from "./bigShopRooms.js";
+import { LABELS, drawLabels, drawTags, goods, hallExtras, hallNewKinds, labelUV, newMovers, roomExtras, townExtras, townKinds } from "./moreShopRooms.js";
 
 // ---------- Going into the shops ---------------------------------------------
 // On foot by a shop's door in town (town.js gives each shop's door, name and
@@ -34,45 +35,48 @@ const ROOMS = {
   hall: { A: HALL.A, D: HALL.D, x: HALL.x, lampH: 2.2, lamp: 9, range: 30, fill: 0.72 },
 };
 
-// The kind of shop, from its name; and what you buy there.
-function kindOf(name) {
-  const n = name.toLowerCase();
-  if (/bakery/.test(n)) return "bakery";
-  if (/book/.test(n)) return "books";
-  if (/flor|flower/.test(n)) return "florist";
-  if (/chemist|drugstore/.test(n)) return "chemist";
-  if (/newsagent/.test(n)) return "news";
-  if (/barber/.test(n)) return "barber";
-  if (/wine/.test(n)) return "wine";
-  if (/cafe|tea|bistro|diner|pizza|deli/.test(n)) return "cafe";
-  return "market";
-}
-const BUY = {
-  "Corner Cafe": "a coffee",
-  "Cafe Margot": "a coffee and a croissant",
-  "Bistro Paul": "a hot chocolate",
-  "The Tea Room": "a pot of tea and a scone",
-  "Tea House": "a glass of mint tea",
-  "Joe's Diner": "a milkshake",
-  "Star Pizza": "a slice of pizza",
-  "Sunny Deli": "a sandwich",
-  "Crown Bakery": "a loaf of bread",
-  "Dupont Bakery": "a baguette",
-  "Hartley Books": "a book",
-  "Book Shop": "a book",
-  "Bloom Florist": "some flowers",
-  "Rose Flowers": "a bunch of roses",
-  Chemist: "some plasters",
-  Drugstore: "some vitamins",
-  Newsagent: "a newspaper and some sweets",
-  "Wine Cellar": "a bottle of wine",
-  "Spice Market": "a bag of spices",
-  "Rug Shop": "a small rug",
-  "Lamp Shop": "a lamp",
+// The shops in town (facades.js paints their names): what kind each is, and
+// what you buy there.
+const TOWN = {
+  "Costa Coffee": ["cafe", "a coffee"],
+  Waterstones: ["books", "a book"],
+  Greggs: ["bakery", "a sausage roll"],
+  "Toni & Guy": ["barber", "some shampoo"],
+  Boots: ["chemist", "some plasters"],
+  "Tesco Express": ["mini", "a loaf of bread"],
+  "The Entertainer": ["toybox", "a toy car"],
+  WHSmith: ["news", "a newspaper and some sweets"],
+  Starbucks: ["cafe", "a hot chocolate"],
+  Subway: ["cafe", "a sandwich"],
+  "H&M": ["fashion", "a hoodie"],
+  "Cafe de Flore": ["cafe", "a hot chocolate"],
+  Paul: ["bakery", "a baguette"],
+  "Monceau Fleurs": ["florist", "a bunch of roses"],
+  "Gibert Joseph": ["books", "a book"],
+  Monoprix: ["mini", "some yoghurts"],
+  Nicolas: ["wine", "a bottle of grape juice"],
+  Sephora: ["chemist", "some perfume"],
+  "Carrefour City": ["mini", "some cheese"],
+  "Dunkin'": ["cafe", "a doughnut"],
+  "Domino's Pizza": ["cafe", "a slice of pizza"],
+  "7-Eleven": ["mini", "a slushy"],
+  Walgreens: ["chemist", "some vitamins"],
+  "Foot Locker": ["fashion", "some new trainers"],
+  Apple: ["phones", "a phone"],
+  "Spice Market": ["market", "a bag of spices"],
+  "El Ezaby Pharmacy": ["chemist", "some plasters"],
+  "Cilantro Cafe": ["cafe", "a glass of mint tea"],
+  "Seoudi Market": ["mini", "some mangoes"],
+  Vodafone: ["phones", "a phone case"],
+  "Diwan Bookstore": ["books", "a book"],
 };
+const kindOf = (name) => TOWN[name]?.[0] ?? "market";
+const buys = (name) => TOWN[name]?.[1] ?? "something";
+// Where you eat what you've ordered: what comes to your table, and for what.
+const FOOD = { chips: { set: "chips~meal", of: "fish and chips" }, burger: { set: "burger~meal", of: "a burger and chips" } };
 // What's going on in the pet and toy shops for a while after you've stroked,
 // fed or tooted something (seconds left, in the state).
-const BUSY = ["toot", "hop", "wag", "feed", "bob"];
+const BUSY = ["toot", "hop", "wag", "feed", "bob", "shot"];
 // Walls, by kind.
 const WALLS = { cafe: "#efe2cc", bakery: "#f6ecc8", books: "#2f4a3a", florist: "#e8f0e4", chemist: "#f4f6f7", news: "#e9edf3", barber: "#f2f2ee", wine: "#6e3b2c", market: "#d9a46a" };
 // The street outside the windows, by town style.
@@ -202,7 +206,7 @@ function kit(scene) {
     },
     // (There are a great many little ones in the big shops: those are plainer.)
     ball(mat, col, a, d, h, diam, squash = 1) {
-      const m = MeshBuilder.CreateSphere("shopPart", { diameterX: diam, diameterZ: diam, diameterY: diam * squash, segments: ox === IX ? 6 : diam < 0.12 ? 1 : diam < 0.25 ? 3 : diam < 0.6 ? 4 : 8 }, scene);
+      const m = MeshBuilder.CreateSphere("shopPart", { diameterX: diam, diameterZ: diam, diameterY: diam * squash, segments: ox === IX ? (diam < 0.16 ? 2 : diam < 0.3 ? 4 : 6) : diam < 0.12 ? 1 : diam < 0.25 ? 3 : diam < 0.6 ? 4 : 8 }, scene);
       m.position.set(ox + a, IY + h, IZ + d);
       return add(mat, col, m);
     },
@@ -213,6 +217,19 @@ function kit(scene) {
       m.position.set(ox + a, IY + yMid, IZ + d);
       m.rotation.y = Math.atan2(-f[0], -f[1]);
       return add(mat, null, m);
+    },
+    // One of the signs or pictures drawn together (moreShopRooms.js), `yMid` up.
+    pic(name, a, d, yMid, w, h, face) {
+      const m = this.plane("label", a, d, yMid, w, h, face);
+      const [u0, v0, u1, v1] = labelUV(name);
+      m.setVerticesData(VertexBuffer.UVKind, [u0, v0, u1, v0, u1, v1, u0, v1]);
+      return m;
+    },
+    // The price tickets along a shelf's edge, `len` of them.
+    tags(a, d, yMid, len, face) {
+      const m = this.plane("tags", a, d, yMid, len, 0.055, face);
+      m.setVerticesData(VertexBuffer.UVKind, [0, 0, len * 2, 0, len * 2, 1, 0, 1]);
+      return m;
     },
     floor(mat, { A, D }) {
       const m = MeshBuilder.CreateGround("shopPart", { width: A * 2, height: D }, scene);
@@ -244,6 +261,7 @@ function kit(scene) {
         m.setEnabled(false);
         (sets[s] ??= []).push(m);
       }
+      groups.clear(); // (or all the little pieces would be kept for ever: some 70 MB)
       return sets;
     },
   };
@@ -305,9 +323,13 @@ export function buildShops(scene, shops) {
     window: shown("shopWindowMat", windowTex),
     sign: shown("shopSignMat", signTex),
     menu: shown("shopMenuMat", menuTex),
+    label: shown("shopLabelMat", tex("shopLabels", LABELS.w, LABELS.h, drawLabels)),
+    tags: pbr("shopTags", 0.7),
+    brand: pbr("shopBrand", 0.4), // (the colour of the shop you're in)
   };
   mats.glass.alpha = 0.25;
   mats.glow.unlit = true;
+  mats.tags.albedoTexture = tex("shopTagsTex", 256, 32, drawTags);
   mats.books.albedoTexture = tex("shopSpines", 256, 256, spines, [1, 1]);
 
   // ---- The room: walls, ceiling and lamps, the front with its windows and
@@ -360,6 +382,8 @@ export function buildShops(scene, shops) {
       const h = 0.3 + (k * (tall - 0.4)) / Math.max(1, levels - 1);
       box("wood", col, a, d, h, sa, 0.03, sd);
       items(h + 0.03, a, d, alongA, len, k);
+      const out = deep / 2 + 0.006;
+      K.tags(a - back[0] * out, d - back[1] * out, h + 0.012, len, face);
     }
   };
   // A row of things along a shelf.
@@ -586,13 +610,25 @@ export function buildShops(scene, shops) {
   }
   peopleOf.market = [{ a: 2.0, d: 3.2, h: Math.PI / 2 }, { a: 2.0, d: 6.4, h: Math.PI / 2 }];
 
+  // More in all of those, and more kinds (moreShopRooms.js).
+  const take = (kind, a, d, what, r = 1.5) => spotsOf[kind].push({ a, d, r, id: "take", what });
+  const G = goods({ K, shelves, row, block });
+  K.use("room");
+  roomExtras({ K, A, D: DEPTH, HIGH });
+  townExtras({ K, take, A, D: DEPTH, HIGH, shelves, plant, block }, G);
+
   // The big shops' room, and what's in each.
   const st = { on: false, shop: null, kind: null, a: 0, d: 1, yaw: 0, pitch: 0, pose: null, lookYaw: 0, lookPitch: 0, eyeH: EYE, basket: [], bought: [], t: 0 };
   for (const k of BUSY) st[k] = 0;
   K.use("hall", HALL.x);
   hallRoom({ K });
-  const movers = hallKinds({ K, begin, block, seat, shelves, row, plant, chair, spotsOf, peopleOf, keeperOf, st });
+  const tools = { K, begin, block, seat, shelves, row, plant, chair, spotsOf, peopleOf, keeperOf, st, HALL };
+  const movers = hallKinds(tools);
+  hallExtras(tools, G, tools.helpers);
+  Object.assign(movers, hallNewKinds(tools, G, tools.helpers));
   hallMovers({ K });
+  newMovers({ K });
+  townKinds({ ...tools, take, counterFront, A, D: DEPTH, HIGH }, G);
 
   const sets = K.merge(mats);
   const meshes = Object.values(sets).flat();
@@ -707,6 +743,15 @@ export function buildShops(scene, shops) {
     g.fillText(name, (512 - Math.min(w, 470)) / 2, 82, 470);
     signTex.update(true);
   };
+  const MENUS = {
+    cafe: [["Coffee", "2.80"], ["Tea", "2.20"], ["Hot chocolate", "3.00"], ["Cake", "3.20"], ["Sandwich", "4.50"]],
+    bakery: [["Loaf", "2.20"], ["Baguette", "1.40"], ["Croissant", "1.10"], ["Iced bun", "0.90"], ["Apple pie", "3.50"]],
+    chips: [["Fish and chips", "7.50"], ["Sausage, chips", "4.80"], ["Fishcake", "2.20"], ["Mushy peas", "1.50"], ["Fizzy drink", "1.40"]],
+    burger: [["Burger and chips", "5.90"], ["Cheeseburger", "2.50"], ["Nuggets", "4.20"], ["Milkshake", "2.80"], ["Ice cream", "1.50"]],
+    KFC: [["Chicken and chips", "6.50"], ["Chicken burger", "4.90"], ["Nuggets", "4.20"], ["Corn", "1.80"], ["Ice cream", "1.50"]],
+    "Domino's Pizza": [["Cheese pizza", "8.00"], ["Pepperoni pizza", "9.00"], ["Slice", "2.50"], ["Garlic bread", "3.50"], ["Fizzy drink", "1.40"]],
+    Subway: [["Ham sandwich", "4.50"], ["Meatball", "5.50"], ["Tuna", "4.90"], ["Cookie", "0.90"], ["Fizzy drink", "1.40"]],
+  };
   const drawMenu = (name, kind) => {
     const g = menuTex.getContext();
     g.fillStyle = "#1e2a24";
@@ -718,7 +763,7 @@ export function buildShops(scene, shops) {
     g.font = "bold 24px sans-serif";
     g.fillText("MENU", 92, 42);
     g.font = "16px sans-serif";
-    const items = kind === "chips" ? [["Fish and chips", "7.50"], ["Sausage, chips", "4.80"], ["Fishcake", "2.20"], ["Mushy peas", "1.50"], ["Fizzy drink", "1.40"]] : kind === "bakery" ? [["Loaf", "2.20"], ["Baguette", "1.40"], ["Croissant", "1.10"], ["Iced bun", "0.90"], ["Apple pie", "3.50"]] : [["Coffee", "2.80"], ["Tea", "2.20"], ["Hot chocolate", "3.00"], ["Cake", "3.20"], [name.includes("Pizza") ? "Pizza slice" : "Sandwich", "4.50"]];
+    const items = MENUS[name] ?? MENUS[kind] ?? MENUS.cafe;
     items.forEach(([n, p], i) => {
       g.fillText(n, 22, 82 + i * 32);
       g.fillText(p, 186, 82 + i * 32);
@@ -744,15 +789,17 @@ export function buildShops(scene, shops) {
   const listed = (things) => (things.length > 1 ? `${things.slice(0, -1).join(", ")} and ${things[things.length - 1]}` : things[0]);
   const labelOf = (p) => {
     const n = st.basket.length;
-    if (p.id === "buy") return `Buy ${BUY[st.shop.name] ?? "something"}`;
-    if (p.id === "take") return `${st.kind === "chips" ? "Order" : "Pick up"} ${p.what}`;
+    if (p.id === "buy") return n ? `Pay for ${n === 1 ? st.basket[0] : `${n} things`}` : `Buy ${buys(st.shop.name)}`;
+    if (p.id === "take") return `${FOOD[st.kind] ? "Order" : "Pick up"} ${p.what}`;
     if (p.id === "pay") return `Pay for ${n === 1 ? st.basket[0] : `${n} things`}`;
     return p.plate && st.bought.length ? "Sit down and eat" : p.label;
   };
   const showMeal = (plate) => {
-    for (const m of sets["chips~meal"]) {
-      m.setEnabled(!!plate);
-      if (plate) m.position.set(HALL.x + plate.a, plate.h, plate.d);
+    for (const [kind, { set }] of Object.entries(FOOD)) {
+      for (const m of sets[set]) {
+        m.setEnabled(!!plate && kind === st.kind);
+        if (plate) m.position.set(HALL.x + plate.a, plate.h, plate.d);
+      }
     }
   };
   const shopsAPI = {
@@ -807,6 +854,7 @@ export function buildShops(scene, shops) {
       lamp.range = R.range;
       fill.intensity = R.fill;
       mats.wall.albedoColor = lin(kinds[kind].walls);
+      mats.brand.albedoColor = lin(shop.trim ?? "#2f3a46");
       drawStreet(shop.style, dusk > 0.5);
       drawSign(shop.name, kind);
       drawMenu(shop.name, kind);
@@ -885,19 +933,22 @@ export function buildShops(scene, shops) {
       }
       const p = spotsOf[st.kind][Number(id.split(":")[2])];
       if (!p) return null;
-      if (p.id === "buy") return { toast: `You bought ${BUY[st.shop.name] ?? "something"}. Thank you!` };
-      const chippy = st.kind === "chips";
+      if (p.id === "buy") {
+        if (!st.basket.length) return { toast: `You bought ${buys(st.shop.name)}. Thank you!`, sound: "ding" };
+        return { toast: `You bought ${listed(st.basket.splice(0))}. Thank you!`, sound: "ding" };
+      }
+      const food = FOOD[st.kind];
       if (p.id === "take") {
-        const where = chippy ? "Pay at the till" : "Pay at the till by the door";
+        const where = food ? "Pay at the till" : st.shop.big ? "Pay at the till by the door" : "Pay at the counter";
         // (One of each is plenty.)
         if (st.basket.includes(p.what)) return { toast: `You've already got ${p.what}. ${where}` };
         st.basket.push(p.what);
-        return { toast: chippy ? `You ordered ${p.what}. ${where}` : `You picked up ${p.what}. ${where}` };
+        return { toast: food ? `You ordered ${p.what}. ${where}` : `You picked up ${p.what}. ${where}` };
       }
       if (p.id === "pay") {
         const got = st.basket.splice(0);
         st.bought.push(...got);
-        return { toast: `You bought ${got.length > 3 ? `${got.length} things` : listed(got)}. ${chippy ? "Now find a table!" : "Thank you!"}`, sound: "ding" };
+        return { toast: `You bought ${got.length > 3 ? `${got.length} things` : listed(got)}. ${food ? "Now find a table!" : "Thank you!"}`, sound: "ding" };
       }
       if (p.id === "look") {
         for (const k of BUSY) if (p[k]) st[k] = p[k];
@@ -907,11 +958,12 @@ export function buildShops(scene, shops) {
       st.lookYaw = 0;
       st.lookPitch = -0.1;
       if (p.plate && st.bought.length) {
-        const fish = st.bought.includes("fish and chips");
+        const fish = !!food && (st.bought.includes(food.of) || st.kind === "burger");
         showMeal(fish ? p.plate : null);
         if (fish) st.lookPitch = -0.45;
         return { toast: fish ? "Yum! Hot and crispy" : "Yum! That's tasty" };
       }
+      if (p.toast) return { toast: p.toast };
       if (p.id === "haircut") return { toast: "Snip, snip... looking sharp!" };
       return null;
     },

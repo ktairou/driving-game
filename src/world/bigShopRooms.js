@@ -38,7 +38,7 @@ export function hallRoom({ K }) {
   for (const d of [2.4, 5.4, 8.4, 11.4]) for (const a of [-5.2, 0, 5.2]) box("glow", "#fff8ea", a, d, high - 0.03, 2.2, 0.03, 0.3);
 }
 
-// The four shops. `T`: shops.js's tools. Gives back what moves in them:
+// The first four shops (the rest are in moreShopRooms.js). `T`: shops.js's tools. Gives back what moves in them:
 // { kind: [{ set, update(mesh, t) }] }.
 export function hallKinds(T) {
   const { K, begin, block, seat, shelves, row, plant, chair, spotsOf, peopleOf, keeperOf } = T;
@@ -48,8 +48,9 @@ export function hallKinds(T) {
   const take = (kind, a, d, what, r = 1.5) => spotsOf[kind].push({ a, d, r, id: "take", what });
   const look = (kind, a, d, label, toast, r = 1.5, extra = {}) => spotsOf[kind].push({ a, d, r, id: "look", label, toast, ...extra });
   // A till by the door: the desk along d, its belt, its screen; pay on the side nearer the middle.
-  const till = (kind, a, d, col) => {
-    box("gloss", col, a, d, 0, 0.8, 0.9, 2.4);
+  // ("brand": in the colour of the shop you're in, shops.js.)
+  const till = (kind, a, d) => {
+    box("brand", "#ffffff", a, d, 0, 0.8, 0.9, 2.4);
     box("gloss", "#1f2226", a, d - 0.35, 0.9, 0.5, 0.04, 1.5);
     box("gloss", "#e9e6df", a, d + 0.8, 0.9, 0.8, 0.05, 0.8);
     box("gloss", "#1d1f22", a - 0.1, d + 0.75, 0.95, 0.35, 0.12, 0.4);
@@ -60,9 +61,9 @@ export function hallKinds(T) {
     plane("sign", -A + 0.02, d, 2.9, 3.6, 0.9, "+a");
   };
   // A band of the shop's colour round the walls.
-  const band = (col) => {
-    for (const s of [-1, 1]) box("cloth", col, s * (A - 0.01), D / 2, s < 0 ? 3.45 : 3.1, 0.02, 0.32, D);
-    box("cloth", col, 0, D - 0.01, 3.1, A * 2, 0.32, 0.02);
+  const band = () => {
+    for (const s of [-1, 1]) box("brand", "#ffffff", s * (A - 0.01), D / 2, s < 0 ? 3.45 : 3.1, 0.02, 0.32, D);
+    box("brand", "#ffffff", 0, D - 0.01, 3.1, A * 2, 0.32, 0.02);
   };
   // A poster on the right-hand wall or the back: a picture made of a few balls and boxes.
   const poster = (d, h, back, parts) => {
@@ -84,12 +85,12 @@ export function hallKinds(T) {
 
   // ---- The supermarket.
   begin("supermarket", "floorPale", "#eef3ea", "hall");
-  till("supermarket", -5.6, 3.2, "#2f7d3b");
-  band("#2f7d3b");
+  till("supermarket", -5.6, 3.2);
+  band();
   poster(3.6, 2.15, "#bfe3f5", [["#d8342b", 0, -0.1, 0.62], ["#4c9440", 0.1, 0.28, 0.24, 0.5], ["#6b4a32", 0, 0.24, 0.07, 3]]);
   poster(6.8, 2.15, "#ffe9b8", [["#f08a24", -0.18, -0.15, 0.44], ["#f08a24", 0.2, -0.2, 0.44], ["#f5a43c", 0, 0.14, 0.44]]);
   poster(11.6, 2.35, "#f7d3e0", [["#d9a55a", 0, -0.32, 0.3, 1.8], ["#f48fb1", 0, 0.06, 0.46], ["#fff3d0", 0, 0.32, 0.4]]);
-  box("gloss", "#2f7d3b", -3.2, 3.2, 0, 0.8, 0.9, 2.4);
+  box("brand", "#ffffff", -3.2, 3.2, 0, 0.8, 0.9, 2.4);
   box("gloss", "#1f2226", -3.2, 2.9, 0.9, 0.5, 0.04, 1.5);
   block("supermarket", -3.6, -2.8, 2.0, 4.4);
   // Fruit and vegetables down the right, in sloping crates.
@@ -136,7 +137,7 @@ export function hallKinds(T) {
   take("supermarket", 4.8, 11.6, "some ice cream");
   // Signs over the aisles: one, two and three stripes.
   for (const [k, a] of [-3.4, -0.4, 2.6].entries()) {
-    box("gloss", "#2f7d3b", a, 6.0, 2.7, 1.3, 0.5, 0.06);
+    box("brand", "#ffffff", a, 6.0, 2.7, 1.3, 0.5, 0.06);
     for (const s of [-0.5, 0.5]) box("metal", "#9aa3a8", a + s, 6.0, 3.2, 0.02, 1.0, 0.02);
     for (let n = 0; n <= k; n++) box("glow", "#ffffff", a - k * 0.1 + n * 0.2, 5.96, 2.8, 0.08, 0.3, 0.01);
   }
@@ -144,8 +145,8 @@ export function hallKinds(T) {
 
   // ---- The toy shop.
   begin("toys", "floorPlay", "#fbe9a6", "hall");
-  till("toys", -5.6, 3.2, "#d8342b");
-  band("#2e6db4");
+  till("toys", -5.6, 3.2);
+  band();
   // A teddy sitting at (a, d), its seat `h` up, `s` big, facing `turn`.
   const bear = (a, d, h, s, f, turn) => {
     const [ta, td] = turn;
@@ -245,8 +246,8 @@ export function hallKinds(T) {
 
   // ---- The pet shop.
   begin("pets", "floorPale", "#e3f0ec", "hall");
-  till("pets", -5.6, 3.2, "#1f7fa6");
-  band("#1f7fa6");
+  till("pets", -5.6, 3.2);
+  band();
   poster(10.4, 2.15, "#ffe2a8", [["#1f7fa6", 0, -0.14, 0.5, 0.85], ["#1f7fa6", -0.3, 0.14, 0.2], ["#1f7fa6", -0.11, 0.3, 0.2], ["#1f7fa6", 0.11, 0.3, 0.2], ["#1f7fa6", 0.3, 0.14, 0.2]]);
   poster(12.6, 2.15, "#cfe9d2", [["#f2efe8", 0, -0.2, 0.5], ["#f2efe8", 0, 0.16, 0.36], ["#f2efe8", -0.08, 0.42, 0.11, 3.2], ["#f2efe8", 0.1, 0.42, 0.11, 3.2], ["#e89aa8", 0, 0.12, 0.07]]);
   // Two pens with straw in them: rabbits, then puppies.
@@ -395,7 +396,7 @@ export function hallKinds(T) {
   };
   for (const d of [3.2, 6.0, 8.8, 11.6]) eatAt(5.6, d);
   for (const d of [5.0, 8.2, 11.2]) eatAt(1.6, d);
-  band("#1c4a8a");
+  band();
   // Lifebelts and a ship's wheel on the far wall.
   for (const d of [4.6, 10.2]) {
     for (let k = 0; k < 16; k++) {
@@ -412,6 +413,8 @@ export function hallKinds(T) {
   plant(-3.2, 13.2, 1.3);
   peopleOf.chips = [{ a: -3.2, d: 5.3, h: -Math.PI / 2 }, { a: -2.6, d: 3.0, h: -0.6 }, { a: 3.6, d: 7.0, h: 1.2 }];
 
+  T.bear = bear;
+  T.helpers = { take, look, till, band, packets };
   return movers;
 }
 
