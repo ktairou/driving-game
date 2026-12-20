@@ -65,10 +65,11 @@ export class DriveScore {
   }
 
   // Off the road where you're meant to drive: car parks, fuel stations,
-  // drives and the forest tracks.
+  // drives, the forest tracks, the country lanes and the alleys.
   _fine(x, z) {
     if (this.world.surface.pad(x, z, this.vehicle.y, 1.5, -Infinity) > -Infinity) return true;
-    return this.world.forests.some((f) => f.line.some((p) => Math.abs(p.x - x) < 14 && Math.abs(p.z - z) < 14));
+    if (this.world.alleys.some((a) => Math.abs(x - a.x) < 5 && (z - a.z0) * (z - a.z1) < 60)) return true;
+    return [...this.world.forests, ...this.world.lanes].some((f) => f.line.some((p) => Math.abs(p.x - x) < 14 && Math.abs(p.z - z) < 14));
   }
 
   // Each frame; `driving`: you're in the car.

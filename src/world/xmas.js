@@ -204,7 +204,7 @@ export function buildXmas(scene, world, colliders, parkSpots = []) {
     for (let x = x0 + 26, k = 0; x < x1 - 8; x += 32, k++) {
       for (const side of [-1, 1]) {
         const z = sz + side * (ROAD_HALF_WIDTH + 1.4);
-        if (world.network.isNearMeeting(x, z, 21) || colliders.resolveCircle(x, z, 0.9)) continue;
+        if (world.network.isNearMeeting(x, z, 21) || !world.isClear(x, z) || colliders.resolveCircle(x, z, 0.9)) continue;
         list.push({ x, y: world.getHeight(x, z) - 0.02, z, yaw: (k * 1.7 + side) % (Math.PI * 2), s: 0.55 });
         colliders.addCircle(x, z, 0.7);
       }

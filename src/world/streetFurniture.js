@@ -99,6 +99,7 @@ export function buildStreetFurniture(scene, colliders, streets, mats, paint) {
     // (On a back street, just its lamps: town.js.)
     for (let x = sx0 + (st.back ? 8 : 10); x < sx1 - 4; x += st.back ? 30 : 32) busy.push(x);
     if (!st.back) for (let x = sx0 + 26; x < sx1 - 10; x += 64) busy.push(x);
+    busy.push(...(st.alleyXs ?? []).flatMap((x) => [x - 2, x, x + 2])); // (and the mouths of the alleys: alleys.js)
     const clearOfPosts = (x, r) => busy.every((b) => Math.abs(b - x) > r);
     const onSide = (x, pad) => st.crossXs.some((c) => Math.abs(c - x) < pad);
     // (Back streets have gaps in their pavements.)

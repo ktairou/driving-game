@@ -2,7 +2,8 @@ import { DynamicTexture, PBRMaterial, RawTexture, Texture } from "@babylonjs/cor
 import { GeometryBuilder } from "../geom.js";
 import { mulberry32 } from "../noise.js";
 import { inTown } from "./road.js";
-import { FORESTS, ISLANDS, ROAD_HALF_WIDTH } from "./layout.js";
+import { FORESTS, ISLANDS, LANES, ROAD_HALF_WIDTH } from "./layout.js";
+import { planLane } from "./lanes.js";
 import { plainMaterial, rgb } from "./materials.js";
 import { forestDensity } from "./nature.js";
 import { fieldAt } from "./farmland.js";
@@ -56,15 +57,17 @@ export function trackLine(knots) {
   });
 }
 
-// Lays them out, and keeps everything planned after them off them (isClear).
+// Lays them out (and the thin country lanes: lanes.js), and keeps everything
+// planned after them off them (isClear).
 export function planForests(world) {
   const tracks = [];
   for (const def of FORESTS) {
     const line = trackLine(def.knots);
     tracks.push({ ...def, line, length: line.length * STEP });
   }
+  const lanes = LANES.map((def) => planLane(def, trackLine(def.knots)));
   const cells = new Map();
-  for (const t of tracks) {
+  for (const t of [...tracks, ...lanes]) {
     for (const p of t.line) {
       const k = `${Math.floor(p.x / CELL)}_${Math.floor(p.z / CELL)}`;
       cells.has(k) ? cells.get(k).push(p) : cells.set(k, [p]);
@@ -74,10 +77,11 @@ export function planForests(world) {
   world.trackDistance = (x, z) => {
     let best = CELL;
     const [cx, cz] = [Math.floor(x / CELL), Math.floor(z / CELL)];
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const p of cells.get(`${cx + i}_${cz + j}`) ?? []) best = Math.min(best, Math.hypot(p.x - x, p.z - z));
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const p of cells.get(`${cx + i}_${cz + j}`) ?? []) best = Math.min(best, Math.hypot(p.x - x, p.z - z) - (p.more ?? 0)); // (more: a lane's passing place)
     return best;
   };
   world.trackClear = CLEAR;
+  world.lanes = lanes;
   return (world.forests = tracks);
 }
 
@@ -289,9 +293,11 @@ export function buildForests(scene, world, colliders, tracks) {
 // layout.js): the gentlest ways through the thick of the forest from one
 // place on a country's roads to another, off everything else.
 const GRID = 8;
-export function searchForests(world, { min = 420, max = 900, each = 3, starts = 70 } = {}) {
+// (With `lane`, the country lanes of lanes.js instead: over open farmland,
+// on flatter ground, in every country.)
+export function searchForests(world, { min = 420, max = 900, each = 3, starts = 70, lane = false } = {}) {
   const found = [];
-  for (const isl of ISLANDS.filter((i) => i.climate !== "desert")) {
+  for (const isl of ISLANDS.filter((i) => lane || i.climate !== "desert")) {
     const n = Math.floor((isl.half * 2) / GRID);
     const [x0, z0] = [isl.cx - isl.half, isl.cz - isl.half];
     const at = (k) => [x0 + (k % n) * GRID, z0 + Math.floor(k / n) * GRID];
@@ -304,9 +310,10 @@ export function searchForests(world, { min = 420, max = 900, each = 3, starts = 
       if ((high[k] = world.getHeight(x, z)) < 4 || inTown(x, z, 25) || world.getRoadDistance(x, z) < ROAD_HALF_WIDTH + 11 || world.deckHeight(x, z) !== null) continue;
       if (![[0, 0], [9, 0], [-9, 0], [0, 9], [0, -9]].every(([a, b]) => world.isClear(x + a, z + b))) continue;
       const flat = world.getNormal(x, z, 4)[1];
-      if (flat < 0.89) continue;
+      if (flat < (lane ? 0.86 : 0.89)) continue;
       const f = fieldAt(island, x, z);
-      cost[k] = 1 + (1 - flat) * 16 + 5 * Math.max(0, 0.66 - forestDensity(x, z)) * 4 + (f ? f.farm * 7 : 0);
+      if (lane) cost[k] = 1 + (1 - flat) * 30 + forestDensity(x, z) * 3 + (f ? 1 - f.farm : 1);
+      else cost[k] = 1 + (1 - flat) * 16 + 5 * Math.max(0, 0.66 - forestDensity(x, z)) * 4 + (f ? f.farm * 7 : 0);
     }
     // Ways in: from an ordinary road, straight off it to the first free cell.
     const ways = [];
@@ -325,7 +332,7 @@ export function searchForests(world, { min = 420, max = 900, each = 3, starts = 
         }
       }
     }
-    ways.sort((a, b) => b.dense - a.dense);
+    ways.sort((a, b) => (lane ? a.dense - b.dense : b.dense - a.dense));
     const from = [];
     for (const w of ways) if (from.length < starts && from.every((q) => Math.hypot(q.x - w.x, q.z - w.z) > 45)) from.push(w);
     const list = [];
@@ -343,7 +350,7 @@ export function searchForests(world, { min = 420, max = 900, each = 3, starts = 
             if (!(cost[q] < Infinity)) continue;
             const l = i && j ? 1.414 : 1;
             const grade = Math.abs(high[q] - high[k]) / (GRID * l);
-            if (grade > 0.24) continue;
+            if (grade > (lane ? 0.2 : 0.24)) continue;
             const c = best[k] + l * cost[q] * (1 + grade * 9);
             if (c < best[q] - 0.001) {
               best[q] = c;
@@ -362,7 +369,7 @@ export function searchForests(world, { min = 420, max = 900, each = 3, starts = 
         const length = path.length * GRID * 1.12;
         if (length < min || length > max) continue;
         const dense = path.reduce((s, p) => s + forestDensity(...p), 0) / path.length;
-        list.push({ a, b, path, length, score: dense + Math.min(length, 700) / 7000 - best[b.k] / path.length / 40 });
+        list.push({ a, b, path, length, score: (lane ? -dense : dense) + Math.min(length, 700) / 7000 - best[b.k] / path.length / 40 });
       }
     }
     list.sort((p, q) => q.score - p.score);

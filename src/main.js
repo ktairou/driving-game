@@ -66,6 +66,7 @@ import { ChaseCamera, EdgeBlur } from "./camera.js";
 import { Input } from "./input.js";
 import { Weather, WEATHERS } from "./weather.js";
 import { buildForests, planForests } from "./world/forestTracks.js";
+import { buildLanes, planLaneSides } from "./world/lanes.js";
 import { SEASONS, Seasons, dressForSeasons } from "./world/seasons.js";
 import { Rainbow } from "./world/rainbow.js";
 import { GameAudio } from "./audio.js";
@@ -268,6 +269,8 @@ async function start() {
   const parkXmas = planParkXmas(world, colliders, town.parks, parks.trees);
   const farm = planFields(world);
   const forestParts = buildForests(scene, world, colliders, world.forests);
+  planLaneSides(world, world.lanes, farm);
+  forestParts.casters.push(...buildLanes(scene, world, colliders, world.lanes).casters);
   const nature = buildNature(scene, world, colliders, preset, [...parks.trees, ...town.yardTrees, ...zooParts.trees, ...farm.trees]);
   const fields = buildFields(scene, world, colliders, preset, farm);
   // (They moo and baa when you're near.)
@@ -1369,6 +1372,9 @@ async function start() {
   for (const t of runningTracks) PLACES.push({ name: t.name, country: t.island.name, x: t.ox, z: t.oz, track: t });
   // The forest tracks: to the way in at one end.
   for (const t of world.forests) PLACES.push({ name: t.name, country: world.islandById(t.island).def.name, x: t.line[0].x, z: t.line[0].z, forest: t });
+  // The thin country lanes, the same way; and the alleys in the towns.
+  for (const t of world.lanes) PLACES.push({ name: t.name, country: world.islandById(t.island).def.name, x: t.line[0].x, z: t.line[0].z, narrow: t });
+  for (const a of world.alleys) PLACES.push({ name: a.name, country: world.islandById(a.island).def.name, x: a.x, z: a.from, narrow: a });
   for (const v of volcanoList) PLACES.push({ name: v.name, country: v.def.name, x: v.spot.roadX, z: v.spot.roadZ, volcano: v });
   for (const a of airports) PLACES.push({ name: a.name, country: a.def.name, x: a.spot.roadX, z: a.spot.roadZ, airport: a });
   // Drag strips: picking one drives you into its staging box.
@@ -1395,8 +1401,9 @@ async function start() {
     ["zoo", "Zoos"],
     ["race", "Races"],
     ["airport", "Airports"],
+    ["narrow", "Narrow roads"],
   ];
-  const kindOf = (p) => (p.strip || p.street || p.trap ? "race" : p.station ? "fuel" : p.shop ? "shop" : p.zoo ? "zoo" : p.airport ? "airport" : p.landmark || p.volcano || p.forest ? "landmark" : "town");
+  const kindOf = (p) => (p.strip || p.street || p.trap ? "race" : p.station ? "fuel" : p.shop ? "shop" : p.zoo ? "zoo" : p.airport ? "airport" : p.narrow ? "narrow" : p.landmark || p.volcano || p.forest ? "landmark" : "town");
   let placeCountry = COUNTRIES[0];
   let placeKind = "landmark";
   const button = (parent, html, onClick, on = false) => {

@@ -3,6 +3,7 @@ import { GeometryBuilder } from "../geom.js";
 import { mulberry32 } from "../noise.js";
 import { surfaceMaterial, plainMaterial, rgb, cleanPavers, cleanTarmac } from "./materials.js";
 import { BRIGHT } from "../look.js";
+import { buildAlleys, fitAlleys, planAlleys } from "./alleys.js";
 import { BACK, ISLANDS, ROAD_HALF_WIDTH } from "./layout.js";
 import { buildFacades, roofTileTexture, detailTexture, GROUND } from "./facades.js";
 import { buildFront, buildBack } from "./buildings.js";
@@ -194,6 +195,8 @@ export async function buildTown(scene, world, colliders) {
   const parks = [];
   const roofs = []; // tops of tall buildings, for flags
   const streets = []; // main streets, for the things on their pavements
+  const alleys = (world.alleys = []); // (alleys.js)
+  const alleyNames = {};
 
   for (const isl of ISLANDS) for (const [ti, t] of isl.towns.entries()) {
     const st = STYLES[t.style];
@@ -263,11 +266,22 @@ export async function buildTown(scene, world, colliders) {
       }
     }
 
+    // The alleys through to the back streets: the buildings come up to them.
+    const through = planAlleys(t, { sz, sx0, sx1, buildLine: BUILD_LINE, crossXs, blocked, world, seed: isl.seed * 37 + ti, used: alleyNames });
+    alleys.push(...through);
+    for (const a of through) reserved.push([a.x - a.hw, a.x + a.hw, Math.min(a.z0, a.z1), Math.max(a.z0, a.z1)]);
+    const alleyCuts = (z, side) => through.filter((a) => (a.from === z && a.side === side) || (a.to === z && a.side === -side)).map((a) => [a.x - a.hw, a.x + a.hw]);
+
     for (const side of [-1, 1]) {
       let x = sx0 - 5 + rand() * 6;
       while (x < sx1 + 10) {
         const width = st.width[0] + rand() * (st.width[1] - st.width[0]);
-        const xe = Math.min(x + width, sx1 + 15);
+        const fit = fitAlleys(through, x, Math.min(x + width, sx1 + 15), Math.min(sz + side * BUILD_LINE, sz + side * (BUILD_LINE + 5)), Math.max(sz + side * BUILD_LINE, sz + side * (BUILD_LINE + 5)), st.width[0] * 0.7);
+        if (fit.skip !== undefined) {
+          x = fit.skip;
+          continue;
+        }
+        const xe = fit.xe;
         const depth = st.depth[0] + rand() * (st.depth[1] - st.depth[0]);
         const zNear = sz + side * BUILD_LINE;
         const zFar = sz + side * (BUILD_LINE + depth);
@@ -288,6 +302,8 @@ export async function buildTown(scene, world, colliders) {
         roofs.push({ x: top.x, z: top.z, y: top.y, floors, island: isl.id, box: [x, xe, zA, zB] });
         colliders.addBox((x + xe) / 2, (zA + zB) / 2, (xe - x) / 2, (zB - zA) / 2);
         x = xe + 3 + rand() * 7;
+        // (Right up to the far side of an alley, if one comes next.)
+        x = alleyCuts(sz, side).find(([l]) => l === xe)?.[1] ?? x;
       }
     }
 
@@ -325,7 +341,13 @@ export async function buildTown(scene, world, colliders) {
         if (room < 7) continue;
         let x = x0 + rb() * 5;
         while (x < x1 - 6) {
-          const width = Math.min(st.width[0] * 0.8 + rb() * (st.width[1] - st.width[0]) * 0.7, x1 - x);
+          const wide = Math.min(st.width[0] * 0.8 + rb() * (st.width[1] - st.width[0]) * 0.7, x1 - x);
+          const fit = fitAlleys(through, x, x + wide, Math.min(b.z + side * line, b.z + side * (line + 3)), Math.max(b.z + side * line, b.z + side * (line + 3)), 7);
+          if (fit.skip !== undefined) {
+            x = fit.skip;
+            continue;
+          }
+          const width = fit.xe - x;
           const depth = Math.min(room, st.depth[0] * 0.75 + rb() * (st.depth[1] - st.depth[0]) * 0.8);
           const xe = x + width;
           const zN = b.z + side * line;
@@ -345,6 +367,8 @@ export async function buildTown(scene, world, colliders) {
           colliders.addBox((x + xe) / 2, (zA + zB) / 2, (xe - x) / 2, (zB - zA) / 2);
           reserved.push([x - 1, xe + 1, zA - 1, zB + 1]);
           x = xe + (rb() < 0.6 ? 1 + rb() * 2 : 4 + rb() * 5);
+          const next = alleyCuts(b.z, side).find(([l]) => l === xe);
+          if (next) x = next[1];
         }
       }
       // Pavements: a kerb and paving on each side, left out where roads come in.
@@ -352,7 +376,7 @@ export async function buildTown(scene, world, colliders) {
       const pieces = { [-1]: [], [1]: [] };
       for (const side of [-1, 1]) {
         let from = x0;
-        for (const [a, c] of [...cuts[side]].sort((p, q) => p[0] - q[0])) {
+        for (const [a, c] of [...cuts[side], ...alleyCuts(b.z, side)].sort((p, q) => p[0] - q[0])) {
           if (a > from + 1) pieces[side].push([from, a]);
           from = Math.max(from, c);
         }
@@ -384,7 +408,7 @@ export async function buildTown(scene, world, colliders) {
         colliders.addCircle(x, z, 0.2);
       }
       const crossed = [...cuts[-1], ...cuts[1]].map(([a, c]) => (a + c) / 2);
-      const out = { style: t.style, back: true, hw: BACK.hw, sx0: x0, sx1: x1, sz: b.z, ground, units: shopUnits, crossXs: crossed, pieces, parkSide: 1, seed: isl.seed * 977 + ti * 31 + k * 7 };
+      const out = { style: t.style, back: true, hw: BACK.hw, sx0: x0, sx1: x1, sz: b.z, ground, units: shopUnits, crossXs: crossed, pieces, alleyXs: through.filter((a) => a.from === b.z || a.to === b.z).map((a) => a.x), parkSide: 1, seed: isl.seed * 977 + ti * 31 + k * 7 };
       shopUnits = marks;
       return out;
     }
@@ -447,7 +471,7 @@ export async function buildTown(scene, world, colliders) {
         n++;
       }
     }
-    streets.push({ style: t.style, sx0, sx1, sz, ground, units: shopUnits, crossXs, parkSide: ti % 2 === 0 ? 1 : -1, seed: isl.seed * 131 + ti * 7 });
+    streets.push({ style: t.style, sx0, sx1, sz, ground, units: shopUnits, crossXs, alleyXs: through.filter((a) => a.from === sz).map((a) => a.x), parkSide: ti % 2 === 0 ? 1 : -1, seed: isl.seed * 131 + ti * 7 });
 
     // Pavements both sides of the main street.
     const walk = builder(paversMat);
@@ -474,6 +498,7 @@ export async function buildTown(scene, world, colliders) {
         for (const side of [-1, 1]) if (side * (z - sz) > ROAD_HALF_WIDTH - 2) cutsOn[side].push([x - SIDE, x + SIDE]);
       }
     }
+    for (const side of [-1, 1]) cutsOn[side].push(...alleyCuts(sz, side));
     const inCut = (side, x, pad) => cutsOn[side].some(([a, b]) => x > a - pad && x < b + pad);
     for (const side of [-1, 1]) {
       const zi = sz + side * ROAD_HALF_WIDTH;
@@ -618,6 +643,12 @@ export async function buildTown(scene, world, colliders) {
   // (Two main streets' pavements, then one back street's, and so on.)
   backSpots.forEach((s, i) => pavementSpots.splice(Math.min(pavementSpots.length, i * 3 + 2), 0, s));
 
+  // The alleys, between the buildings as they turned out; kept clear from here on.
+  const alleyParts = buildAlleys(scene, world, colliders, alleys, { paint, painted, boxes: roofs.map((r) => r.box).filter(Boolean) });
+  for (const m of alleyParts.flat) flatMats.add(m);
+  world.clearAreas ??= [];
+  for (const a of alleys) world.clearAreas.push({ x: a.x, z: (a.z0 + a.z1) / 2, r: Math.abs(a.z1 - a.z0) / 2 + 2, ux: 0, uz: 1, hu: Math.abs(a.z1 - a.z0) / 2 + 1.5, hw: a.hw + 0.8 });
+
   // Things on the pavements (added to the builders, like the buildings).
   buildStreetFurniture(scene, colliders, streets, mats, paint);
 
@@ -659,6 +690,7 @@ export async function buildTown(scene, world, colliders) {
     const p = Vector3.TransformCoordinates(new Vector3(0, 0, 1.85), m);
     return { x: p.x, y: p.y - 0.1, z: p.z };
   });
+  lampSpots.push(...alleyParts.lampSpots);
 
   for (const m of meshes) {
     m.receiveShadows = true;

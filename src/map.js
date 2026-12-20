@@ -223,6 +223,18 @@ export function renderMapImage(world, parks = [], withLand = true) {
     ctx.stroke();
     ctx.setLineDash([]);
   }
+  // The thin country lanes, and the towns' alleys.
+  const thin = (points, colour, width) => {
+    ctx.beginPath();
+    points.forEach(([x, z], k) => (k ? ctx.lineTo(...toPx(x, z)) : ctx.moveTo(...toPx(x, z))));
+    ctx.lineWidth = width;
+    ctx.strokeStyle = colour;
+    ctx.stroke();
+  };
+  for (const [colour, width] of [["rgba(60, 60, 60, 0.8)", 3.6], ["#f1ead8", 2]]) {
+    for (const l of world.lanes ?? []) thin(l.line.map((p) => [p.x, p.z]), colour, width);
+    for (const a of world.alleys ?? []) thin([[a.x, a.z0], [a.x, a.z1]], colour, width * 0.8);
+  }
   // Roads: dark edge, light middle.
   const drawRoad = (road, width, colour) => {
     ctx.beginPath();

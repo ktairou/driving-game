@@ -247,7 +247,7 @@ function hedgeShapes(hedges) {
   const PROFILE = [[1, -0.12, 1, 0], [1.12, 0.45, 1, 0.2], [0.85, 0.9, 0.7, 0.8], [0, 1.02, 0, 1], [-0.85, 0.9, -0.7, 0.8], [-1.12, 0.45, -1, 0.2], [-1, -0.12, -1, 0]];
   for (const run of hedges) {
     const ring = (r, end) => {
-      const h = (1.5 + lump(r.x / 9, r.z / 9) * 0.28) * end;
+      const h = (1.5 + lump(r.x / 9, r.z / 9) * 0.28) * (r.tall ?? 1) * end;
       const w = (0.62 + lump(r.x / 5 + 40, r.z / 5) * 0.14) * (0.6 + 0.4 * end);
       const [nx, nz] = [r.tz, -r.tx];
       return { h, w, pts: PROFILE.map(([o, u]) => [r.x + nx * o * w, r.y + u * h, r.z + nz * o * w]), ns: PROFILE.map(([, , o, u]) => { const l = Math.hypot(o, u); return [(nx * o) / l, u / l, (nz * o) / l]; }) };
@@ -282,7 +282,7 @@ function hedgeShapes(hedges) {
         const n = [r.tx * s, 0, r.tz * s];
         const c = g.addVertex([r.x, r.y + now.h * 0.4, r.z], n, [0.5, 0.5]);
         const ids = now.pts.map((p, k) => g.addVertex(p, n, [(k % 4) * 0.3, p[1] - r.y]));
-        for (let k = 0; k + 1 < ids.length; k++) g.addTriangle(c, ids[k], ids[k + 1], n);
+        for (let k = 0; k < ids.length; k++) g.addTriangle(c, ids[k], ids[(k + 1) % ids.length], n);
       }
       last = { ...now, r };
     });
