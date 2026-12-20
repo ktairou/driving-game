@@ -41,6 +41,8 @@ import { buildShops } from "./world/shops.js";
 import { buildBigShops, planBigShops, planMoreBigShops } from "./world/bigShops.js";
 import { buildZoos, planZoos } from "./world/zoos.js";
 import { ZooLife } from "./world/zooLife.js";
+import { buildEventGrounds, planEvents } from "./world/eventGrounds.js";
+import { Events } from "./world/eventLife.js";
 import { buildGroundCover } from "./world/groundCover.js";
 import { updateWind } from "./world/wind.js";
 import { buildParks } from "./world/parks.js";
@@ -74,7 +76,7 @@ import { Traffic, TRAFFIC_MIX } from "./traffic.js";
 import { TrafficRotation } from "./trafficRotation.js";
 import { People } from "./people.js";
 import { Navigator, AutoDriver } from "./navigation.js";
-import { renderMapImage, MiniMap, BigMap, PLACES, setBigShops, setFuelStations, setZoos } from "./map.js";
+import { renderMapImage, MiniMap, BigMap, PLACES, setBigShops, setEvents, setFuelStations, setZoos } from "./map.js";
 import { GARAGE, GOLD, REAL, applyPaint, figures } from "./garage.js";
 import { DayNight, TIME_PRESETS } from "./daynight.js";
 import { NightLights } from "./nightlights.js";
@@ -217,6 +219,8 @@ async function start() {
   const zoos = planZoos(world);
   // ...and the rest of the big shops, in every country.
   bigShops.push(...planMoreBigShops(world, bigShops));
+  // ...and a funfair and a car show in each (last, so nothing else has to move for them).
+  const eventGrounds = planEvents(world);
   setProgress(0.22, "Laying the land and sea…");
   await nextFrame();
   buildTerrain(scene, world);
@@ -234,6 +238,7 @@ async function start() {
   const motorwayKit = buildMotorwayKit(scene, world, colliders, services, carParkParts.mats, settings.units);
   const bigShopParts = buildBigShops(scene, world, colliders, bigShops, carParkParts.mats);
   const zooParts = buildZoos(scene, world, colliders, zoos, carParkParts.mats);
+  const eventParts = buildEventGrounds(scene, world, colliders, eventGrounds, carParkParts.mats.yard);
   const trackParts = buildRunningTracks(scene, world, colliders, runningTracks);
   const planes = new Planes(scene);
   const airportParts = buildAirports(scene, world, colliders, planes);
@@ -245,6 +250,7 @@ async function start() {
     ...carParks.map((p) => ({ name: "Car park", kind: "parking", x: p.ox, z: p.oz })),
     ...bigShops.map((s) => ({ name: s.name, kind: "trolley", x: s.ox, z: s.oz })),
     ...zoos.map((z) => ({ name: z.name, kind: "paw", x: z.ox, z: z.oz })),
+    ...eventGrounds.map((g) => ({ name: g.kind === "fair" ? "Funfair" : "Car show", kind: "fair", x: g.ox, z: g.oz })),
     ...runningTracks.map((t) => ({ name: "Running track", kind: "track", x: t.ox, z: t.oz })),
     ...stations.map((s) => ({ name: "Fuel", kind: "pump", x: s.x, z: s.z })),
   ]));
@@ -258,7 +264,7 @@ async function start() {
   const landmarkModels = new LandmarkModels(scene, world, colliders);
   const londonEye = new LondonEye(scene, world, colliders);
   const parks = buildParks(scene, world, colliders, town.parks, preset, town.lampGlow);
-  town.lampSpots.push(...stationParts.lampSpots, ...carParkParts.lampSpots, ...bigShopParts.lampSpots, ...zooParts.lampSpots, ...motorwayKit.lampSpots, ...airportParts.lampSpots, ...trackParts.lampSpots, ...parks.lampSpots, ...dragParts.lampSpots);
+  town.lampSpots.push(...stationParts.lampSpots, ...carParkParts.lampSpots, ...bigShopParts.lampSpots, ...zooParts.lampSpots, ...eventParts.lampSpots, ...motorwayKit.lampSpots, ...airportParts.lampSpots, ...trackParts.lampSpots, ...parks.lampSpots, ...dragParts.lampSpots);
   const flags = buildFlags(scene, world, colliders, { roofs: town.roofs, parks: town.parks, stations, strips, roadSigns: roadSigns.signs });
   airportParts.walkSpots.forEach((sp, i) => town.pavementSpots.splice(Math.min(town.pavementSpots.length, i * 5 + 2), 0, sp));
   // (Mixed in near the front, so some people stroll in the parks even when there are few people.)
@@ -756,6 +762,17 @@ async function start() {
       },
       car: () => car,
     },
+  });
+  // Funfairs, car shows, balloons, fireworks and parades.
+  const events = new Events(scene, world, eventGrounds, traffic, people, {
+    caster: (m) => csm.addShadowCaster(m, false),
+    note: (type, f, v, len) => audio.note(type, f, v, len),
+    drum: (v, high) => audio.drum(v, high),
+    bang: (v, crackle) => audio.bang(v, crackle),
+    toast,
+    busy: () => lessons.active || race.state !== "idle" || street.state !== "idle" || rescue.state !== "idle" || volcanoRescue.active || finishShow.filming || swapping,
+    wide: () => engine.getAspectRatio(chase.camera),
+    showable: (id) => id === "gt" || REAL.some((g) => g.model === id),
   });
   // How well you drove, from leaving home to parking there again.
   const driveScore = new DriveScore({
@@ -1368,6 +1385,9 @@ async function start() {
   for (const s of bigShops) PLACES.push({ name: s.name, country: s.island.name, x: s.ox, z: s.oz, shop: s });
   setZoos(zoos);
   for (const z of zoos) PLACES.push({ name: z.name, country: z.island.name, x: z.ox, z: z.oz, zoo: z });
+  // The funfairs and car shows: a list of their own, and stars on the maps.
+  setEvents(eventGrounds);
+  for (const g of eventGrounds) PLACES.push({ name: g.name, country: g.island.name, x: g.ox, z: g.oz, event: g });
   // Running tracks: listed with the towns too.
   for (const t of runningTracks) PLACES.push({ name: t.name, country: t.island.name, x: t.ox, z: t.oz, track: t });
   // The forest tracks: to the way in at one end.
@@ -1399,11 +1419,12 @@ async function start() {
     ["fuel", "Fuel"],
     ["shop", "Shops"],
     ["zoo", "Zoos"],
+    ["event", "Events"],
     ["race", "Races"],
     ["airport", "Airports"],
     ["narrow", "Narrow roads"],
   ];
-  const kindOf = (p) => (p.strip || p.street || p.trap ? "race" : p.station ? "fuel" : p.shop ? "shop" : p.zoo ? "zoo" : p.airport ? "airport" : p.narrow ? "narrow" : p.landmark || p.volcano || p.forest ? "landmark" : "town");
+  const kindOf = (p) => (p.strip || p.street || p.trap ? "race" : p.station ? "fuel" : p.shop ? "shop" : p.zoo ? "zoo" : p.event ? "event" : p.airport ? "airport" : p.narrow ? "narrow" : p.landmark || p.volcano || p.forest ? "landmark" : "town");
   let placeCountry = COUNTRIES[0];
   let placeKind = "landmark";
   const button = (parent, html, onClick, on = false) => {
@@ -2071,6 +2092,15 @@ async function start() {
     updateWind(dt);
     farmLife.update(dt, me, vehicle);
     zooLife.update(dt, me);
+    events.update(dt, {
+      me,
+      vehicle: mode === "drive" ? vehicle : null,
+      cam: chase.camera.globalPosition,
+      night: daynight.night,
+      dry: weather.target.rain === 0 && weather.target.id !== "fog",
+      out: !weather.indoors && !shops.on,
+      flying: mode === "fly",
+    });
     fields.update(chase.camera.position, vehicle, { halfWidth: car.geometry.halfWidth, length: vehicle.length });
     if (mode === "drive" && lights.ranRed(vehicle.x, vehicle.z, vehicle.vx, vehicle.vz)) {
       if (lessons.active) lessons.ranRed();
@@ -2462,7 +2492,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { driveScore, shops, __enter: enterShop, __leave: leaveShop, services, motorwayKit, zoos, zooLife, engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, wild, input, step, placeOn, traffic, people, weather, seasons, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { events, driveScore, shops, __enter: enterShop, __leave: leaveShop, services, motorwayKit, zoos, zooLife, engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, wild, input, step, placeOn, traffic, people, weather, seasons, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

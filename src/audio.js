@@ -671,6 +671,25 @@ export class GameAudio {
     for (let k = 0; k < 6; k++) this._note("sawtooth", 430 - k * 14, 380 - k * 14, 0.07 * volume, 0.11, k * 0.1);
   }
 
+  // The fair's organ and the parade's band, a note and a drum at a time, and
+  // fireworks (eventLife.js).
+  note(type, freq, volume, len) {
+    if (this.ctx) this._note(type, freq, freq, volume, len);
+  }
+
+  drum(volume, high) {
+    if (!this.ctx) return;
+    if (high) this._burst("highpass", 2600, 0.22 * volume, 0.07);
+    else this._note("sine", 120, 52, 0.7 * volume, 0.16);
+  }
+
+  bang(volume, crackle) {
+    if (!this.ctx) return;
+    this._burst("lowpass", 210, 1.5 * volume, 0.9, this.brown);
+    this._burst("lowpass", 900, 0.3 * volume, 0.22);
+    if (crackle) for (let i = 0; i < 14; i++) this._burst("bandpass", 2800 + Math.random() * 2600, 0.09 * volume, 0.04, this.white, 0.45 + Math.random() * 1.1);
+  }
+
   // The zoo's animals (zooLife.js).
   zoo(kind, volume) {
     if (!this.ctx) return;

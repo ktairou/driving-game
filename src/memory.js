@@ -100,7 +100,7 @@ export function releaseShapes(scene) {
 }
 
 // Pictures drawn in code once and never again: the drawing's copy goes.
-const DRAWN_ONCE = /^(facade_|bigShopFronts|glass_|handSkin|welcome_|mwSign_|worksSigns|roadSigns|airportSigns|hollywoodLetters|(asphalt|gravel|ringKerb|pavers|kerb|carParkTarmac|carParkKerb|trackKerb|trackDrive|airportRunway|airportApron|airportTaxi|airportPavers|homeDrive)Tex$)/;
+const DRAWN_ONCE = /^(facade_|bigShopFronts|glass_|handSkin|welcome_|mwSign_|worksSigns|roadSigns|eventSigns|airportSigns|hollywoodLetters|(asphalt|gravel|ringKerb|pavers|kerb|carParkTarmac|carParkKerb|trackKerb|trackDrive|airportRunway|airportApron|airportTaxi|airportPavers|homeDrive)Tex$)/;
 export function letGo(...pictures) {
   for (const t of pictures) {
     const c = t.getContext().canvas;

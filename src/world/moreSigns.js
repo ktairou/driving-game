@@ -13,7 +13,7 @@ import { halfWidthAt } from "./motorway.js";
 //   - the streets' names on their corners.
 
 // What a place is, by its picture: its board's colour.
-const KINDS = { tree: "brown", track: "brown", paw: "brown", parking: "blue", pump: "blue", trolley: "navy" };
+const KINDS = { tree: "brown", track: "brown", paw: "brown", fair: "brown", parking: "blue", pump: "blue", trolley: "navy" };
 const metres = (m) => (m >= 950 ? `${(m / 1000).toFixed(m % 1000 > 49 && m % 1000 < 951 ? 1 : 0)} km` : `${Math.round(m / 50) * 50} m`);
 
 const WELCOME = {

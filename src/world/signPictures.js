@@ -182,6 +182,31 @@ const PICTURES_OF = {
       c.fill();
     }
   },
+  // (A big wheel, for the funfairs and shows.)
+  fair(c) {
+    c.strokeStyle = c.fillStyle = "#fff";
+    c.lineWidth = 8;
+    c.beginPath();
+    c.arc(64, 54, 38, 0, 7);
+    c.stroke();
+    c.lineWidth = 5;
+    for (let i = 0; i < 8; i++) {
+      const [x, y] = [64 + Math.cos((i / 8) * Math.PI * 2) * 38, 54 + Math.sin((i / 8) * Math.PI * 2) * 38];
+      c.beginPath();
+      c.moveTo(64, 54);
+      c.lineTo(x, y);
+      c.stroke();
+      c.beginPath();
+      c.arc(x, y, 9, 0, 7);
+      c.fill();
+    }
+    c.lineWidth = 8;
+    c.beginPath();
+    c.moveTo(34, 122);
+    c.lineTo(64, 54);
+    c.lineTo(94, 122);
+    c.stroke();
+  },
   parking(c) {
     c.fillStyle = "#fff";
     c.font = `800 128px ${FONT}`;
@@ -234,7 +259,7 @@ const PICTURES_OF = {
   },
 };
 
-const WHITE = new Set(["arrow", "chevronWhite", "motorway", "plane", "tree", "paw", "parking", "pump", "trolley", "track"]);
+const WHITE = new Set(["arrow", "chevronWhite", "motorway", "plane", "tree", "paw", "fair", "parking", "pump", "trolley", "track"]);
 
 function poly(c, points) {
   c.beginPath();

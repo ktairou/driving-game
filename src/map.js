@@ -65,6 +65,31 @@ function drawZooBadge(c, x, y, r) {
   }
 }
 
+// The funfairs and car shows (eventGrounds.js): a star each.
+let EVENTS = [];
+export function setEvents(list) {
+  EVENTS = list;
+}
+
+function drawEventBadge(c, x, y, r) {
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  c.fillStyle = "#7a35b8";
+  c.fill();
+  c.lineWidth = r * 0.22;
+  c.strokeStyle = "#ffffff";
+  c.stroke();
+  c.fillStyle = "#ffd84a";
+  c.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+    const q = r * (i % 2 ? 0.3 : 0.7);
+    c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
+  }
+  c.closePath();
+  c.fill();
+}
+
 function drawShopBadge(c, x, y, r) {
   c.beginPath();
   c.arc(x, y, r, 0, Math.PI * 2);
@@ -422,6 +447,7 @@ export class MiniMap {
     for (const s of FUEL) drawFuelBadge(c, ...toPx(s.x, s.z), 4.5);
     for (const s of SHOPS) drawShopBadge(c, ...toPx(s.x, s.z), 5);
     for (const s of ZOOS) drawZooBadge(c, ...toPx(s.x, s.z), 5);
+    for (const s of EVENTS) drawEventBadge(c, ...toPx(s.x, s.z), 5);
     for (const s of RACES) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
     for (const s of STREET) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
     for (const t of TRAPS) drawTrapBadge(c, ...toPx(t.mapX, t.mapZ), t.town ? 3 : 4);
@@ -471,6 +497,7 @@ export function drawNavMap(c, map, { cx, cy, zoom, northUp = false, route = "#2f
   for (const s of FUEL) drawFuelBadge(c, ...toPx(s.x, s.z), 4.5);
   for (const s of SHOPS) drawShopBadge(c, ...toPx(s.x, s.z), 5);
   for (const s of ZOOS) drawZooBadge(c, ...toPx(s.x, s.z), 5);
+  for (const s of EVENTS) drawEventBadge(c, ...toPx(s.x, s.z), 5);
   for (const s of RACES) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
   for (const s of STREET) drawRaceBadge(c, ...toPx(s.mapX, s.mapZ), 4.5);
   if (st.destination) {
@@ -594,9 +621,9 @@ export class BigMap {
       c.fillStyle = "#fff";
       c.fillText(s.name, sx, sy - 15);
     }
-    for (const s of ZOOS) {
+    for (const s of [...ZOOS, ...EVENTS]) {
       const [sx, sy] = screen(s.x, s.z);
-      drawZooBadge(c, sx, sy, 10);
+      (s.kind ? drawEventBadge : drawZooBadge)(c, sx, sy, 10);
       c.lineWidth = 4;
       c.strokeStyle = "rgba(0,0,0,0.55)";
       c.strokeText(s.name, sx, sy - 15);

@@ -251,7 +251,7 @@ export class Plates {
     // The nearest cars, in range.
     const near = [];
     for (const car of this.traffic.cars) {
-      if (car.unseen) continue;
+      if (car.unseen || car.type.plain) continue; // (`plain`: it has none)
       const d = Math.abs(car.x - cx) + Math.abs(car.z - cz);
       if (d < RANGE * 1.4 && Math.hypot(car.x - cx, car.z - cz) < RANGE) near.push([d, car]);
     }
