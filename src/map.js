@@ -418,6 +418,9 @@ export class MiniMap {
     canvas.height = this.size * dpr;
     this.ctx.scale(dpr, dpr);
     this.timer = 0;
+    // Hide and seek (hideSeek.js) zooms it out and adds its own marks:
+    // { zoom, marks: [{ x, z, colour, r (metres: a shaded circle) or dot: true }] }.
+    this.extra = null;
   }
 
   draw(dt, x, z, heading, route, progress, destination) {
@@ -438,7 +441,8 @@ export class MiniMap {
     const [px, py] = toPx(x, z);
     c.translate(s / 2, s / 2);
     c.rotate(-heading);
-    c.scale(1.7, 1.7);
+    const zoom = this.extra?.zoom ?? 1.7;
+    c.scale(zoom, zoom);
     c.translate(-px, -py);
     c.drawImage(this.image, 0, 0);
     drawCountryNames(c, -heading);
@@ -458,7 +462,46 @@ export class MiniMap {
       c.fillStyle = "#e2574c";
       c.fill();
     }
+    // (Shaded circles: somewhere about there.)
+    for (const m of this.extra?.marks ?? []) {
+      if (!m.r) continue;
+      const [mx, my] = toPx(m.x, m.z);
+      c.beginPath();
+      c.arc(mx, my, m.r / MPP, 0, Math.PI * 2);
+      c.fillStyle = m.colour;
+      c.globalAlpha = 0.35;
+      c.fill();
+      c.globalAlpha = 1;
+      c.lineWidth = 1.5 / zoom;
+      c.strokeStyle = m.colour;
+      c.stroke();
+    }
     c.restore();
+    // Dots: right where they are, or at the edge on the way to them (and
+    // the same at the edge for a circle that's off the map).
+    for (const m of this.extra?.marks ?? []) {
+      const dx = ((m.x - x) / MPP) * zoom;
+      const dy = (-(m.z - z) / MPP) * zoom;
+      const cos = Math.cos(-heading);
+      const sin = Math.sin(-heading);
+      let sx = dx * cos - dy * sin;
+      let sy = dx * sin + dy * cos;
+      const d = Math.hypot(sx, sy);
+      const edge = s / 2 - 9;
+      const out = d > edge;
+      if (!m.dot && !out) continue;
+      if (out) {
+        sx *= edge / d;
+        sy *= edge / d;
+      }
+      c.beginPath();
+      c.arc(s / 2 + sx, s / 2 + sy, out ? 3.5 : 5, 0, Math.PI * 2);
+      c.fillStyle = m.colour;
+      c.fill();
+      c.lineWidth = 1.5;
+      c.strokeStyle = "#fff";
+      c.stroke();
+    }
     drawArrow(c, s / 2, s / 2, 0, 9);
     c.beginPath();
     c.arc(s / 2, s / 2, s / 2 - 1.5, 0, Math.PI * 2);

@@ -41,6 +41,48 @@ const STILL = { steerAngle: 0, throttle: 0, brake: 1, handbrake: true };
 
 const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
 
+// A computer-driven car's own sums (street races, hide and seek): engine (as
+// vehicle.js at that throttle, `k` times as strong), air and rolling
+// resistance, brakes; steering toward the wheel angle asked for, no faster
+// than a real rack, and no more than the tyres allow at speed. `body` is what
+// its self-driver (navigation.js) steers, `spec` its car's (garage.js).
+export function moveBody(body, spec, k, ctl, dt, grip) {
+  const b = body;
+  const s = spec;
+  const mass = s.mass ?? 1350;
+  const v = b.speed;
+  let a = -((s.drag ?? 0.42) * v * v + ROLLING * v) / mass;
+  if (ctl.throttle > 0) a += (ctl.throttle * k * Math.min(s.maxDrive ?? 10500, (s.power ?? 300000) / Math.max(v, 1))) / mass;
+  if (ctl.brake > 0 || ctl.handbrake) a -= (ctl.brake + (ctl.handbrake ? 0.4 : 0)) * BRAKE * grip;
+  b.speed = Math.max(0, v + a * dt);
+  const maxSteer = clamp((12.5 * b.L) / Math.max(b.speed * b.speed, 1), 0.04, 0.6);
+  const target = clamp(ctl.steerAngle ?? 0, -maxSteer, maxSteer);
+  const rack = lerp(2.4, 0.6, clamp(b.speed / 35, 0, 1));
+  b.steer += clamp(target - b.steer, -rack * dt, rack * dt);
+  b.heading += ((b.speed * Math.tan(b.steer)) / b.L) * dt;
+  b.vx = Math.sin(b.heading) * b.speed;
+  b.vz = Math.cos(b.heading) * b.speed;
+  b.x += b.vx * dt;
+  b.z += b.vz * dt;
+  b.forwardSpeed = b.speed;
+}
+
+// Where the traffic draws such a car (`car`, one of traffic.cars): on the
+// ground at its body, tilted with the road.
+export function poseCar(world, body, car) {
+  const b = body;
+  const fx = Math.sin(b.heading) * b.length * 0.35;
+  const fz = Math.cos(b.heading) * b.length * 0.35;
+  const front = world.getHeight(b.x + fx, b.z + fz);
+  const back = world.getHeight(b.x - fx, b.z - fz);
+  car.x = b.x;
+  car.z = b.z;
+  car.y = (front + back) / 2 + 0.04;
+  car.yaw = b.heading;
+  car.pitch = -Math.atan2(front - back, b.length * 0.7);
+  car.speed = b.speed;
+}
+
 export class StreetRace {
   // hooks: { entry() -> your garage entry, place(x, z, heading), toast(text),
   //   ready() -> may a race be offered now, onStart(), guide(route, name) (null
@@ -502,28 +544,9 @@ export class StreetRace {
     this._moveCar(ai);
   }
 
-  // The car's own sums: engine (as vehicle.js at that throttle), air and
-  // rolling resistance, brakes; steering toward the wheel angle asked for, no
-  // faster than a real rack, and no more than the tyres allow at speed.
+  // The car's own sums (moveBody, above).
   _move(ai, ctl, dt) {
-    const b = ai.body;
-    const s = ai.spec;
-    const mass = s.mass ?? 1350;
-    const v = b.speed;
-    let a = -((s.drag ?? 0.42) * v * v + ROLLING * v) / mass;
-    if (ctl.throttle > 0) a += (ctl.throttle * ai.k * Math.min(s.maxDrive ?? 10500, (s.power ?? 300000) / Math.max(v, 1))) / mass;
-    if (ctl.brake > 0 || ctl.handbrake) a -= (ctl.brake + (ctl.handbrake ? 0.4 : 0)) * BRAKE * this.vehicle.gripScale;
-    b.speed = Math.max(0, v + a * dt);
-    const maxSteer = clamp((12.5 * b.L) / Math.max(b.speed * b.speed, 1), 0.04, 0.6);
-    const target = clamp(ctl.steerAngle ?? 0, -maxSteer, maxSteer);
-    const rack = lerp(2.4, 0.6, clamp(b.speed / 35, 0, 1));
-    b.steer += clamp(target - b.steer, -rack * dt, rack * dt);
-    b.heading += ((b.speed * Math.tan(b.steer)) / b.L) * dt;
-    b.vx = Math.sin(b.heading) * b.speed;
-    b.vz = Math.cos(b.heading) * b.speed;
-    b.x += b.vx * dt;
-    b.z += b.vz * dt;
-    b.forwardSpeed = b.speed;
+    moveBody(ai.body, ai.spec, ai.k, ctl, dt, this.vehicle.gripScale);
   }
 
   // Back on the route `ahead` points on from where its driver had got to.
@@ -542,18 +565,7 @@ export class StreetRace {
 
   // Where the traffic draws it: on the ground, tilted with the road.
   _moveCar(ai) {
-    const b = ai.body;
-    const c = ai.car;
-    const fx = Math.sin(b.heading) * b.length * 0.35;
-    const fz = Math.cos(b.heading) * b.length * 0.35;
-    const front = this.world.getHeight(b.x + fx, b.z + fz);
-    const back = this.world.getHeight(b.x - fx, b.z - fz);
-    c.x = b.x;
-    c.z = b.z;
-    c.y = (front + back) / 2 + 0.04;
-    c.yaw = b.heading;
-    c.pitch = -Math.atan2(front - back, b.length * 0.7);
-    c.speed = b.speed;
+    poseCar(this.world, ai.body, ai.car);
   }
 
   _hud(t) {

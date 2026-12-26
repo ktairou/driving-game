@@ -85,6 +85,7 @@ import { DragRace } from "./race.js";
 import { setDragStrips, setSpeedTraps, setStreetRaces } from "./map.js";
 import { planStreetRaces, buildStreetRaces } from "./world/streetRaces.js";
 import { StreetRace } from "./streetRace.js";
+import { HideSeek } from "./hideSeek.js";
 import { Lessons } from "./lessons.js";
 import { DriveScore } from "./driveScore.js";
 import { NavGuide } from "./navGuide.js";
@@ -593,7 +594,7 @@ async function start() {
       const t = traffic.type(id);
       if (t && !traffic.cars.some((c) => c.type === t)) dropKind(t);
     },
-    busy: () => lessons.active || race.state !== "idle" || street.state !== "idle" || rescue.state !== "idle" || volcanoRescue.active,
+    busy: () => lessons.active || race.state !== "idle" || street.state !== "idle" || hideSeek.active || rescue.state !== "idle" || volcanoRescue.active,
   });
 
   // ---------- Drag races ----------
@@ -693,7 +694,7 @@ async function start() {
         chase._first = true;
       },
       toast,
-      ready: () => mode === "drive" && !autodriver.active && !race.active && !lessons.active,
+      ready: () => mode === "drive" && !autodriver.active && !race.active && !lessons.active && !hideSeek.active,
       onStart: () => {
         autodriver.stop();
         $("auto-chip").hidden = true;
@@ -708,6 +709,59 @@ async function start() {
       },
       kinds: { load: trafficKind, release: releaseKinds },
       show: finishShow,
+    },
+  });
+  // ---------- Hide and seek ----------
+  // Your car see-through, and through the other cars (the hider's Shake off).
+  // (The car's materials are set to draw solid whatever the mesh's
+  // visibility, as the model file says: blended for the moment instead.)
+  let ghosted = false;
+  const ghostMats = new Map();
+  const setGhost = (on) => {
+    if (on === ghosted) return;
+    ghosted = on;
+    for (const m of car.root.getChildMeshes(false)) {
+      m.visibility = on ? 0.4 : 1;
+      for (const mat of m.material?.subMaterials ?? [m.material]) {
+        if (!mat || !("transparencyMode" in mat)) continue;
+        if (on) {
+          if (!ghostMats.has(mat)) ghostMats.set(mat, mat.transparencyMode);
+          mat.transparencyMode = 2; // (Material.MATERIAL_ALPHABLEND)
+        } else if (ghostMats.has(mat)) mat.transparencyMode = ghostMats.get(mat);
+      }
+    }
+    if (!on) ghostMats.clear();
+  };
+  const hideSeek = new HideSeek({
+    scene,
+    world,
+    navigator,
+    vehicle,
+    traffic,
+    audio,
+    fuel,
+    settings,
+    save: saveSettings,
+    minimap,
+    hooks: {
+      entry: () => carEntry,
+      toast,
+      ready: () => mode === "drive" && !fuel.empty && !swapping && !fading,
+      onStart: () => {
+        endRaces(true);
+        autodriver.stop();
+        $("auto-chip").hidden = true;
+        guide = null; // (a way you'd picked: the little map shows the players instead)
+      },
+      // The way to the finish zone (when you hide), on the sat nav like a route you picked.
+      guide: (route, name) => {
+        if (route) {
+          const end = route.points[route.points.length - 1];
+          guide = { route, name, progress: 0, x: end.x, z: end.z, hideSeek: true };
+        } else if (guide?.hideSeek) guide = null;
+      },
+      ghost: setGhost,
+      kinds: { load: trafficKind, release: releaseKinds },
     },
   });
   // Blue lights and sirens, on any emergency vehicle that's on its way somewhere.
@@ -754,7 +808,7 @@ async function start() {
         chase._first = true;
       },
       toast,
-      ready: () => mode === "drive" && !fuel.empty && !swapping,
+      ready: () => mode === "drive" && !fuel.empty && !swapping && !hideSeek.active,
       onStart: () => {
         endRaces();
         autodriver.stop();
@@ -777,7 +831,7 @@ async function start() {
     drum: (v, high) => audio.drum(v, high),
     bang: (v, crackle) => audio.bang(v, crackle),
     toast,
-    busy: () => lessons.active || race.state !== "idle" || street.state !== "idle" || rescue.state !== "idle" || volcanoRescue.active || finishShow.filming || swapping,
+    busy: () => lessons.active || race.state !== "idle" || street.state !== "idle" || hideSeek.active || rescue.state !== "idle" || volcanoRescue.active || finishShow.filming || swapping,
     wide: () => engine.getAspectRatio(chase.camera),
     showable: (id) => id === "gt" || REAL.some((g) => g.model === id),
   });
@@ -788,17 +842,19 @@ async function start() {
     home,
     settings,
     save: saveSettings,
-    busy: () => lessons.active || race.state !== "idle" || street.state !== "idle" || rescue.state !== "idle" || volcanoRescue.active || finishShow.filming,
+    busy: () => lessons.active || race.state !== "idle" || street.state !== "idle" || hideSeek.active || rescue.state !== "idle" || volcanoRescue.active || finishShow.filming,
     self: () => autodriver.active,
     panelOpen: () => anyPanelOpen() || swapping,
     toast,
   });
   // Opening the map or garage, getting out, being put back on the road...
-  // ends whichever race is on.
-  const endRaces = () => {
+  // ends whichever race is on. (Hide and seek carries on through a look at
+  // the map or being put back on the road: `keepHideSeek`.)
+  const endRaces = (keepHideSeek = false) => {
     race.end();
     street.end();
     lessons.end();
+    if (!keepHideSeek) hideSeek.end();
   };
 
   // ---------- Who is where ----------
@@ -844,7 +900,7 @@ async function start() {
   // one either way along the road where the car isn't touching a wall or a
   // barrier (a road can end at one, like a drag strip's tyre wall).
   const resetCar = () => {
-    endRaces();
+    endRaces(true);
     volcanoRescue.cancel();
     const { road: r, index } = world.network.nearest(vehicle.x, vehicle.z, vehicle.y);
     const spot = (i) => {
@@ -1143,7 +1199,7 @@ async function start() {
   let wasEmpty = fuel.empty;
   $("btn-fuel").addEventListener("click", () => {
     const at = pumpSpotAt(stations, vehicle);
-    if (!at || mode !== "drive" || race.active || street.active) return;
+    if (!at || mode !== "drive" || race.active || street.active || hideSeek.active) return;
     if (fuel.level > 0.99) {
       toast(fuel.electric ? "Already fully charged" : "Your tank is already full");
       return;
@@ -1499,7 +1555,7 @@ async function start() {
   };
   renderPlaces();
   $("minimap").addEventListener("click", () => {
-    endRaces();
+    endRaces(true);
     mapPanel.hidden = false;
     // Start on the country you're in (on a bridge, keep the last one).
     const here = playerPos();
@@ -1526,6 +1582,10 @@ async function start() {
   });
   $("btn-drive-there").addEventListener("click", () => {
     if (!picked || mode !== "drive") return;
+    if (hideSeek.active) {
+      toast("No self-driving in hide and seek: you drive!");
+      return;
+    }
     if (fuel.empty) {
       toast(fuel.electric ? "Out of charge. Call for help first" : "Out of fuel. Call for help first");
       return;
@@ -1701,6 +1761,10 @@ async function start() {
   $("btn-garage-close").addEventListener("click", () => (garagePanel.hidden = true));
   // At home, stopped on the drive: the garage opens from there too.
   $("btn-home").addEventListener("click", () => $("btn-garage").click());
+  $("btn-hide").addEventListener("click", () => {
+    if (!hideSeek.active) endRaces();
+    hideSeek.open();
+  });
   $("btn-lessons").addEventListener("click", () => {
     endRaces();
     lessons.open();
@@ -1978,11 +2042,11 @@ async function start() {
     audio.setHorn(hooting);
     chase.lookBack = mode === "drive" && input.lookBack;
     const dynamicCars = traffic.colliders();
-    vehicle.traffic = traffic.cars; // (bumped into as boxes, where they are now: car/boxes.js)
+    vehicle.traffic = hideSeek.ghost ? [] : traffic.cars; // (bumped into as boxes, where they are now: car/boxes.js)
     let controls = IDLE;
     if (mode === "drive") {
       controls = input;
-      const racing = race.active ? race : street.active ? street : null;
+      const racing = race.active ? race : street.active ? street : hideSeek.active ? hideSeek : null;
       if (racing) controls = racing.controls(input);
       else if (autodriver.active) {
         controls = autodriver.drive(vehicle, traffic, dt);
@@ -1993,7 +2057,7 @@ async function start() {
         }
       }
       if (volcanoRescue.holding) controls = IDLE;
-      vehicle.dynamic = [...dynamicCars, ...people.colliders(), ...farmLife.colliders()];
+      vehicle.dynamic = hideSeek.ghost ? [...people.colliders(), ...farmLife.colliders()] : [...dynamicCars, ...people.colliders(), ...farmLife.colliders()];
       vehicle.speedCap = racing ? Infinity : speedCapAt();
       vehicle.update(dt, controls);
     } else if (mode === "fly") {
@@ -2045,6 +2109,7 @@ async function start() {
     const me = playerPos();
     race.update(dt);
     street.update(dt);
+    hideSeek.update(dt);
     lessons.update(dt);
     driveScore.update(dt, mode === "drive");
     // (After the races, which move their cars, and before the traffic draws them.)
@@ -2064,7 +2129,7 @@ async function start() {
     // (A car that has just driven into you backs off to where it was: it never pushes you along.)
     if (mode !== "foot" && mode !== "fly") traffic.keepOff(vehicle);
     flights.traffic(dt, me.x, me.z);
-    volcanoes.update(dt, me.x, me.z, me.y, mode === "fly" || fading || race.state !== "idle" || street.state !== "idle" || homeParts.inside.on || !!shops.on || volcanoRescue.active);
+    volcanoes.update(dt, me.x, me.z, me.y, mode === "fly" || fading || race.state !== "idle" || street.state !== "idle" || hideSeek.active || homeParts.inside.on || !!shops.on || volcanoRescue.active);
     chase.shake = Math.max(chase.shake, volcanoes.shake * 0.75);
     audio.setRumble(volcanoes.noise);
     rotation.update(dt, chase.camera.globalPosition.x, chase.camera.globalPosition.z);
@@ -2403,9 +2468,9 @@ async function start() {
     const me = playerPos();
     const heading = mode === "drive" || mode === "fly" ? vehicle.heading : chase.yaw;
     minimap.draw(dt, me.x, me.z, heading, guide?.route ?? null, guide?.progress ?? 0, guide);
-    // (In a street race the little map is enough.)
+    // (In a street race or hide and seek the little map is enough.)
     const nav = navGuide.update(guide, vehicle.speed, mode === "drive" && !paused && !guide?.race && !autodriver.active);
-    navPanel.update(dt, street.active || mode === "fly" ? null : nav, { at: { x: me.x, z: me.z, heading }, guide, night: daynight.night, speed: vehicle.speed });
+    navPanel.update(dt, street.active || hideSeek.active || mode === "fly" ? null : nav, { at: { x: me.x, z: me.z, heading }, guide, night: daynight.night, speed: vehicle.speed });
 
     const speed = Math.round(Math.abs(vehicle.forwardSpeed) * (settings.units === "mph" ? 2.23694 : 3.6));
     if (speed !== shownSpeed) {
@@ -2441,7 +2506,7 @@ async function start() {
     }
     if (mode === "fuel") $("fuel-text").textContent = refuel.status;
     const fuelBtn = $("btn-fuel");
-    fuelBtn.hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && !lessons.active && pumpSpotAt(stations, vehicle));
+    fuelBtn.hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && !hideSeek.active && !lessons.active && pumpSpotAt(stations, vehicle));
     if (!fuelBtn.hidden) fuelBtn.textContent = fuel.electric ? "Charge" : "Fill up";
     // Out of fuel: the Call for help card (not at a pump, where Fill up shows instead).
     volcanoRescue.hud();
@@ -2455,9 +2520,9 @@ async function start() {
     if (houseBtn.textContent !== houseLabel) houseBtn.textContent = houseLabel;
     houseHud();
     // At home on the drive, stopped: Open garage.
-    $("btn-home").hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && !lessons.active && atHome(home, vehicle.x, vehicle.z));
+    $("btn-home").hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && !hideSeek.active && !lessons.active && atHome(home, vehicle.x, vehicle.z));
     // Stopped at an airport: Fly somewhere.
-    $("btn-fly").hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && !lessons.active && !fading && flights.at(vehicle.x, vehicle.z));
+    $("btn-fly").hidden = !(mode === "drive" && vehicle.speed < 0.8 && !autodriver.active && !race.active && !street.active && !hideSeek.active && !lessons.active && !fading && flights.at(vehicle.x, vehicle.z));
     // The London Eye: Ride (on foot by its platform) / Get off (aboard).
     const rideBtn = $("btn-ride");
     const canRide = mode === "foot" && (!!londonEye.ride || londonEye.canBoard(people.player.x, people.player.z));
@@ -2505,7 +2570,7 @@ async function start() {
       vehicle.place(x, z, Math.atan2(tx, tz));
       chase._first = true;
     };
-    window.__game = { voiceMisses, voiceState, speak, events, driveScore, shops, __enter: enterShop, __leave: leaveShop, services, motorwayKit, zoos, zooLife, engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, wild, input, step, placeOn, traffic, people, weather, seasons, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
+    window.__game = { hideSeek, minimap, voiceMisses, voiceState, speak, events, driveScore, shops, __enter: enterShop, __leave: leaveShop, services, motorwayKit, zoos, zooLife, engine, picture, beacons, volcanoRescue, bigShops, trafficKind, dropKind, scene, world, colliders, carParks, runningTracks, airports, volcanoes, planes, flights, flyTo, land, speedSigns, roadSigns, plates, vehicle, chase, sky, csm, pipeline, nature, fields, farmLife, cover, wild, input, step, placeOn, traffic, people, weather, seasons, rainbow, audio, navigator, autodriver, daynight, nightLights, damage, lights, stations, fuel, refuel, landmarkModels, londonEye, parking, flags, setMode, get mode() { return mode; }, pickDestination, race, strips, dragParts, traps, townCameras, speedTraps, trapParts, rescue, photos, album, street, streetRaces, lessons, navGuide, navView, navPanel, get guide() { return guide; }, set guide(v) { guide = v; }, show: finishShow, gateParts, settings, GARAGE, swapCar, cabin, indicators, routeArrows, photo, get car() { return car; }, carFx, tyres, roadworks, rotation, home, xmas, candyCanes, elf, shops, enterShop, leaveShop, houseAct, replay, driveLog, get edgeBlur() { return edgeBlur; } };
   }
 }
 

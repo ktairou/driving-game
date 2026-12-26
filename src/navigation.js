@@ -111,8 +111,10 @@ export class Navigator {
   route(fx, fz, tx, tz, fy, ty) {
     const start = this._node(fx, fz, fy);
     const goal = this._node(tx, tz, ty);
-    const dist = new Float64Array(this.total).fill(Infinity);
-    const prev = new Int32Array(this.total).fill(-1);
+    // (The same two lists every time, not new ones: hide and seek asks for
+    // a lot of routes, and every new pair would be rubbish to clear up.)
+    const dist = (this._dist ??= new Float64Array(this.total)).fill(Infinity);
+    const prev = (this._prev ??= new Int32Array(this.total)).fill(-1);
     const heap = new MinHeap();
     dist[start] = 0;
     heap.push(start, 0);
