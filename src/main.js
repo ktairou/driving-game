@@ -165,11 +165,15 @@ async function start() {
   // (Not until the iPad has really given the game something to draw on: memory.js.)
   const { canvas, engine } = await liveSurface(
     $("game"),
-    (c) =>
+    // (Asked two ways in turn, try after try: an iPad that has just taken the
+    // drawing away has gone on refusing the first, over and over. As usual,
+    // and without asking for the fast chip. The older WebGL 1 is no use: the
+    // cars' pictures don't load in it.)
+    (c, n = 0) =>
       new Engine(c, false, {
         stencil: true,
         antialias: false,
-        powerPreference: "high-performance",
+        ...(n % 2 === 0 ? { powerPreference: "high-performance" } : {}),
         adaptToDeviceRatio: false,
         preserveDrawingBuffer: false,
         doNotHandleContextLost: true, // (the game starts again instead: memory.js)

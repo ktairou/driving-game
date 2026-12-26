@@ -180,7 +180,7 @@ export async function liveSurface(canvas, make) {
     };
     canvas.addEventListener("webglcontextlost", onLost);
     try {
-      engine = make(canvas);
+      engine = make(canvas, n);
     } catch (err) {
       why = `it couldn't be made (${String(err?.message ?? err).slice(0, 80)})`;
     }
@@ -188,7 +188,7 @@ export async function liveSurface(canvas, make) {
     for (let i = 0; engine && i < 5 && !dead(); i++) await sleep(100);
     if (engine && !dead()) {
       canvas.removeEventListener("webglcontextlost", onLost);
-      if (n) report.add("info", `The drawing came alive on try ${n + 1}`);
+      if (n) report.add("info", `The drawing came alive on try ${n + 1} (asked way ${(n % 2) + 1})`);
       opened();
       return { canvas, engine };
     }
@@ -228,6 +228,7 @@ export function drawingLost() {
   // And as the page opens, nothing much is in memory yet.)
   const soon = early();
   if (!document.hidden && !soon) startFailed();
+  if (!soon) report.pin();
   const again = () => {
     const before = recent(LOST).length;
     const wait = WAITS[before];

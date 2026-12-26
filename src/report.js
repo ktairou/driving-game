@@ -255,8 +255,27 @@ function carCheck({ scene, car, damage, chase, mode, settings }) {
 const ending = (s) => (s.closed ? "closed normally" : s.hidden ? "while in the background" : "WHILE ON SCREEN (Safari restarted it?)");
 const line = (e, start = startedAt) => `${clock(e.t)} +${since(e.t, start)}  ${e.kind === "info" ? "" : `${e.kind.toUpperCase()} `}${e.msg}${e.n > 1 ? `  (x${e.n}, last ${clock(e.last)})` : ""}`;
 
+// The picture was lost while the game was running: kept apart, so the tries
+// to start again afterwards (each a session of its own) don't push it out.
+const CRASH = "drivingGameReport.crash";
+function pin() {
+  try {
+    const lines = [`ran for ${since(Date.now())}`, ...checks().slice(0, 6), ...[...entries].reverse().slice(0, 14).map((e) => line(e))];
+    localStorage.setItem(CRASH, JSON.stringify({ t: Date.now(), lines }));
+  } catch {}
+}
+function pinned() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CRASH) ?? "null");
+    return c?.lines ? ["", `The last time the picture was lost while playing (${new Date(c.t).toString().slice(0, 21)}):`, ...c.lines.map((l) => `  ${l}`)] : [];
+  } catch {
+    return [];
+  }
+}
+
 export const report = {
   add,
+  pin,
   watchCanvas,
   // The game's parts, for the live checks.
   provide(fn) {
@@ -267,7 +286,7 @@ export const report = {
     if (isBlank(canvas)) add("error", `${name} came out blank (Safari may be out of picture memory)`);
   },
   text() {
-    const out = [`Problem report · ${new Date().toString().slice(0, 21)} · running ${since(Date.now())}`, ...checks(), "", "What happened, newest first:"];
+    const out = [`Problem report · ${new Date().toString().slice(0, 21)} · running ${since(Date.now())}`, ...checks(), ...pinned(), "", "What happened, newest first:"];
     if (!entries.length) out.push("  nothing yet");
     for (const e of [...entries].reverse()) out.push(`  ${line(e)}`);
     if (previous?.entries) {
