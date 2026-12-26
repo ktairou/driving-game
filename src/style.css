@@ -1362,3 +1362,30 @@ button {
     height: 46px;
   }
 }
+
+/* The problem report on the loading screen, when the game is stuck there (memory.js). */
+.loading-report {
+  margin-top: 16px;
+  padding: 10px 18px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.loading-report-text {
+  position: relative;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 12px 0 0;
+  width: min(560px, 90vw);
+  max-height: 55vh;
+  overflow: auto;
+  text-align: left;
+  white-space: pre-wrap;
+  font-size: 11px;
+  line-height: 1.35;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.35);
+  -webkit-user-select: text;
+  user-select: text;
+}

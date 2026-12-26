@@ -8,6 +8,11 @@
 // a number in it round the number (voiceCut.js), and the clips are played one
 // after another. Nothing is sent anywhere.
 //
+// Only the list of clips (34 KB) is fetched up front. Each clip is fetched
+// from the file when it's needed, just its own few kilobytes (a "range"
+// request): the whole file is 12 MB, and an iPad with a lot in memory
+// already has lost its drawing round the time that came in.
+//
 // Until the clips have arrived, or for anything there is no clip of, it falls
 // back on the voice that's on the iPad itself (the robot-sounding one). With
 // no voice at all, the words are on the screen anyway.
@@ -21,26 +26,41 @@ const JOIN = 0.02; // and where a sentence was cut round a number
 const LOUD = 1.15; // (louder, and it comes out harsh: the clips are loud already)
 
 let audio = null; // the game's sound (audio.js): its clock, and where to play
-let pack = null; // every clip, one after another
+const FILE = `assets/voice/${NAME}.bin${STAMP}`; // every clip, one after another
 let index = null; // { name: [where it starts, how long] }
 let out = null; // the volume knob the clips play through
 let turn = 0; // (goes up each time something new is said, or it is hushed)
 let playing = [];
 const decoded = new Map(); // the last few clips, ready to play
 
-// Fetches the clips (12 MB, once the game is running: they aren't needed to start).
+// Fetches the list of clips (once the game is running: not needed to start).
 export async function loadVoice(gameAudio) {
   audio = gameAudio;
   try {
-    const [list, clips] = await Promise.all([fetch(`assets/voice/${NAME}.json${STAMP}`), fetch(`assets/voice/${NAME}.bin${STAMP}`)]);
-    if (!list.ok || !clips.ok) throw new Error(`${list.status} ${clips.status}`);
-    const names = await list.json();
-    pack = await clips.arrayBuffer();
-    index = names;
+    const list = await fetch(`assets/voice/${NAME}.json${STAMP}`);
+    if (!list.ok) throw new Error(`${list.status}`);
+    index = await list.json();
     report.add("info", `Voice clips ready (${Object.keys(index).length})`);
   } catch (err) {
     report.add("error", `The voice clips couldn't be fetched: ${err?.message ?? err}`);
   }
+}
+
+// One clip's bytes, from the file. (A server that won't send just part of a
+// file would send all 12 MB: that's stopped, and the clips aren't used again.)
+async function fetchClip([from, length]) {
+  const res = await fetch(FILE, { headers: { Range: `bytes=${from}-${from + length - 1}` } });
+  if (res.status !== 206) {
+    try {
+      await res.body?.cancel();
+    } catch {}
+    if (index) report.add("error", `Voice clips off: the server sent ${res.status}, not part of the file`);
+    index = null;
+    throw new Error(`status ${res.status}`);
+  }
+  const bytes = await res.arrayBuffer();
+  if (bytes.byteLength !== length) throw new Error(`${bytes.byteLength} bytes, not ${length}`);
+  return bytes;
 }
 
 // The clips for this, or null if any is missing: [{ at: [start, length], gap }].
@@ -67,12 +87,14 @@ function missed(text, piece) {
   return null;
 }
 
-function decode(ctx, [from, length]) {
-  if (decoded.has(from)) return Promise.resolve(decoded.get(from));
+async function decode(ctx, at) {
+  const from = at[0];
+  if (decoded.has(from)) return decoded.get(from);
+  const bytes = await fetchClip(at);
   return new Promise((done, fail) => {
-    // (Its own copy: decoding takes the bytes away. The older way of asking, which every iPad has.)
+    // (The older way of asking, which every iPad has.)
     ctx.decodeAudioData(
-      pack.slice(from, from + length),
+      bytes,
       (buffer) => {
         decoded.set(from, buffer);
         if (decoded.size > 12) decoded.delete(decoded.keys().next().value);

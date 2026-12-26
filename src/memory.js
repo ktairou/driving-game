@@ -134,9 +134,28 @@ const stamp = (key) => {
     sessionStorage.setItem(key, JSON.stringify([...recent(key), Date.now()]));
   } catch {}
 };
-const tell = (text) => {
+// `stuck`: words that stay (not a moment's wait), with a button under them
+// for the problem report, as Settings can't be reached from here.
+const tell = (text, stuck = false) => {
   document.getElementById("loading").hidden = false;
   document.getElementById("loading-text").textContent = text;
+  let btn = document.getElementById("loading-report");
+  if (!btn && stuck) {
+    btn = document.createElement("button");
+    btn.id = "loading-report";
+    btn.className = "secondary loading-report";
+    btn.textContent = "Problem report";
+    const box = document.createElement("pre");
+    box.className = "loading-report-text";
+    box.hidden = true;
+    btn.addEventListener("click", () => {
+      box.hidden = !box.hidden;
+      btn.textContent = box.hidden ? "Problem report" : "Hide the report";
+      if (!box.hidden) box.textContent = report.text();
+    });
+    document.getElementById("loading-text").after(btn, box);
+  }
+  if (btn) btn.hidden = !stuck;
 };
 
 // A drawing surface that is alive. An iPad has handed the game one and taken it
@@ -184,7 +203,7 @@ export async function liveSurface(canvas, make) {
       location.reload();
       return new Promise(() => {});
     }
-    tell(n < TRIES.length - 1 ? "Waking up the graphics…" : "The iPad isn't letting the game draw yet. Still trying… If this stays, close the game and open it again.");
+    tell(n < TRIES.length - 1 ? "Waking up the graphics…" : "The iPad isn't letting the game draw yet. Still trying… If this stays, close the game and open it again.", n >= TRIES.length - 1);
     await sleep(TRIES[Math.min(n, TRIES.length - 1)]);
     const next = canvas.cloneNode(false);
     canvas.replaceWith(next);
@@ -214,7 +233,7 @@ export function drawingLost() {
     const wait = WAITS[before];
     if (wait === undefined) {
       report.add("error", "Stopped starting again: the drawing keeps being taken away");
-      tell(soon ? "The iPad keeps taking the picture away. Close the game, wait a moment, then open it again." : "The iPad ran out of memory. Close the game and any other apps, then open it again.");
+      tell(soon ? "The iPad keeps taking the picture away. Close the game, wait a moment, then open it again." : "The iPad ran out of memory. Close the game and any other apps, then open it again.", true);
       return;
     }
     stamp(LOST);
