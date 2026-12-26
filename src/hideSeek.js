@@ -4,6 +4,7 @@ import { CAR_COLOURS } from "./traffic.js";
 import { AutoDriver, raceProfile } from "./navigation.js";
 import { clamp } from "./noise.js";
 import { moveBody, poseCar } from "./streetRace.js";
+import { OffRoad } from "./offRoad.js";
 import { el, resultCard, LEVEL_NAMES } from "./raceUi.js";
 import "./hideSeek.css";
 
@@ -27,8 +28,10 @@ import "./hideSeek.css";
 // (as cars with `racing: true`, which it leaves alone) and moved here as
 // simple bodies that follow the roads (streetRace.js moveBody), each steered
 // by its own self-driver (navigation.js) along a route worked out now and
-// then to where it wants to go. So they never leave the roads: a field or a
-// forest track is a good place to hide, as long as it isn't too near a road.
+// then to where it wants to go. A seeker after a hider who's off the road
+// gets as near as the roads go, then drives on across country (offRoad.js),
+// and goes back to the roads when the hider does. (The computer's hider stays
+// on the roads.)
 // One game at a time: idle -> loading (the other cars) -> countdown ->
 // playing -> over, then Play again or Leave.
 
@@ -63,6 +66,10 @@ const LEVELS = {
     fillYouSeek: 16,
   },
 };
+// Off the road: metres from the road's middle that count as off it, and how
+// fast the seekers go there (m/s).
+const OFF = 14;
+const FIELD_TOP = { easy: 11, medium: 15, hard: 19 };
 const TEAM = LEVELS.medium.seek; // your team-mates, when you seek
 const CRUISE = { lat: 3.5, brake: 4.5, town: 13, top: 24 }; // the hider blending in
 const RUN = { lat: 6.6, brake: 6.8 }; // the hider getting away (and its level's speeds and engine)
@@ -100,8 +107,9 @@ export class HideSeek {
   //   zone on the sat nav), ghost(on) (your car see-through, through other
   //   cars), kinds: { load(id), release(ids) } }
   // minimap: the little map (map.js), which shows the players.
-  constructor({ scene, world, navigator, vehicle, traffic, audio, fuel, settings, save, minimap, hooks }) {
+  constructor({ scene, world, colliders, navigator, vehicle, traffic, audio, fuel, settings, save, minimap, hooks }) {
     Object.assign(this, { scene, world, navigator, vehicle, traffic, audio, fuel, settings, save, minimap, hooks });
+    this.offRoad = new OffRoad({ world, colliders, traffic });
     this.state = "idle";
     this.ais = [];
     this.loaded = new Set();
@@ -297,7 +305,7 @@ export class HideSeek {
       this._place(ai, s ?? { x: v.x + 60, z: v.z + 60 }, towards);
       const level = ai.role === "hider" ? { power: this.lv.hide.power } : this.you === "hider" ? this.lv.seek : TEAM;
       ai.k = clamp(pw / (ai.spec.power / ai.spec.mass), 0.6, 1.8) * level.power * (1 + (Math.random() - 0.5) * 0.04);
-      Object.assign(ai, { goal: null, routeEnd: null, routeAge: 0, radarTimer: Math.random() * 2, stun: 0, slow: 0, sees: false, queued: false, score: 0, mode: "cruise", calm: 0, profileKind: null });
+      Object.assign(ai, { goal: null, routeEnd: null, routeAge: 0, radarTimer: Math.random() * 2, stun: 0, slow: 0, sees: false, queued: false, score: 0, mode: "cruise", calm: 0, profileKind: null, field: null, back: null, noField: 0, measured: null });
       ai.driver.stop();
       if (!this.traffic.cars.includes(ai.car)) this.traffic.cars.push(ai.car);
       poseCar(this.world, ai.body, ai.car);
@@ -542,9 +550,80 @@ export class HideSeek {
       }
     }
     const g = ai.goal;
+    if (this._crossCountry(ai, g, d, dt)) return;
     const off = ai.routeEnd ? Math.hypot(ai.routeEnd.x - g.x, ai.routeEnd.z - g.z) : Infinity;
     const want = !ai.driver.active ? ai.routeAge > 0.5 : g.exact ? off > Math.max(25, d * 0.3) && ai.routeAge > 1.5 : off > 80 && ai.routeAge > 4;
     if (want) this._want(ai, g, "seek");
+  }
+
+  // Should this seeker be off the road? (True while it is.) It leaves the road
+  // when where it's going is off it, and either the roads take it no nearer or
+  // straight across is as good; it heads for the nearest road again when where
+  // it's going is on one, some way off, or when it can't get there.
+  _crossCountry(ai, g, d, dt) {
+    const b = ai.body;
+    ai.noField = Math.max(0, ai.noField - dt);
+    const dg = Math.hypot(g.x - b.x, g.z - b.z);
+    const goalOff = this._offRoadBy(ai, g, dt);
+    if (!ai.field) {
+      if (ai.noField > 0 || goalOff < OFF || dg < 12) return false;
+      const arrived = ai.routeEnd && !ai.driver.active && !ai.queued && ai.routeAge > 0.5;
+      if (!(arrived ? dg < 1200 : dg < goalOff * 1.5 + 20 || (g.exact && dg < 100))) return false;
+      ai.driver.stop();
+      ai.back = null;
+      this.offRoad.start(ai);
+      return true;
+    }
+    const here = this.world.getRoadDistance(b.x, b.z);
+    if (ai.back) {
+      // On its way back to the road: there, or the hider's off it again.
+      if (here < 6 || Math.hypot(ai.back.x - b.x, ai.back.z - b.z) < 8 || (ai.field.gaveUp && here < 40)) return this._toRoad(ai);
+      if (ai.noField <= 0 && goalOff >= OFF && dg < 400) {
+        ai.back = null;
+        this.offRoad.start(ai);
+      } else if (ai.field.gaveUp) this.offRoad.start(ai);
+      return true;
+    }
+    if (ai.field.gaveUp) ai.noField = 20;
+    if (ai.field.gaveUp || (goalOff < OFF && dg > 90) || dg > 1300) {
+      if (here < 6) return this._toRoad(ai);
+      const { road, index } = this.world.network.nearest(b.x, b.z);
+      ai.back = { x: road.points[index][0], z: road.points[index][1] };
+      this.offRoad.start(ai);
+      return true;
+    }
+    // Got to where the radar said and nothing: a fresh guess.
+    if (!g.exact && dg < 14) {
+      if (this.radarOff <= 0) ai.radarTimer = 0;
+      else {
+        const a = Math.random() * Math.PI * 2;
+        ai.goal = { x: b.x + Math.cos(a) * 80, z: b.z + Math.sin(a) * 80, exact: false };
+      }
+    }
+    return true;
+  }
+
+  // How far where it's going is from a road. (The world only knows that close
+  // to the roads, and says "very far" beyond: then it's measured, which takes
+  // a while, so now and then. A goal out in the sea counts as on the road:
+  // no use driving off after it.)
+  _offRoadBy(ai, g, dt) {
+    if (this.world.getHeight(g.x, g.z) < 0.3) return 0;
+    const d = this.world.getRoadDistance(g.x, g.z);
+    if (d < 1000) return d;
+    const m = ai.measured;
+    if (m) m.age += dt;
+    if (!m || m.age > 1 || Math.hypot(m.x - g.x, m.z - g.z) > 40) ai.measured = { x: g.x, z: g.z, age: Math.random() * 0.3, d: this.world.network.nearest(g.x, g.z).dist };
+    return ai.measured.d;
+  }
+
+  // Back on the road: a route from here.
+  _toRoad(ai) {
+    ai.field = null;
+    ai.back = null;
+    ai.routeEnd = null;
+    ai.routeAge = 1;
+    return false;
   }
 
   // The hider: blends in with the traffic, driving about at the traffic's
@@ -612,7 +691,7 @@ export class HideSeek {
 
   _route(ai) {
     ai.queued = false;
-    if (!this.ais.includes(ai) || !ai.next) return;
+    if (!this.ais.includes(ai) || !ai.next || ai.field) return;
     const b = ai.body;
     const { x, z, kind } = ai.next;
     const r = this.navigator.route(b.x, b.z, x, z);
@@ -647,6 +726,7 @@ export class HideSeek {
       ai.stun -= dt;
       return this._drive(ai, STILL, dt);
     }
+    if (ai.field) return this._driveField(ai, dt);
     const ctl = ai.driver.active ? ai.driver.drive(b, this.traffic, dt) : STILL;
     this._drive(ai, ctl, dt);
     // Somehow well off its route, or stuck a long while: a new way from here.
@@ -655,6 +735,20 @@ export class HideSeek {
       ai.slow = 0;
       this._want(ai, ai.next, ai.next.kind);
     }
+  }
+
+  // Across country. (Up to the hider's car but not into it.)
+  _driveField(ai, dt) {
+    const b = ai.body;
+    const goal = ai.back ?? ai.goal;
+    const top = FIELD_TOP[this.you === "hider" ? this.level : "medium"];
+    const hider = this.ais.find((a) => a.role === "hider");
+    const ctl = this.offRoad.drive(ai, goal, { top, stop: !ai.back && goal.exact ? 9 : 0, skip: hider?.car ?? null }, dt);
+    const was = { x: b.x, z: b.z };
+    if (ctl.back) this.offRoad.backUp(ai, ctl, dt);
+    else moveBody(b, ai.spec, ai.k, ctl, dt, this.vehicle.gripScale * 0.8);
+    this.offRoad.bump(ai, was);
+    poseCar(this.world, b, ai.car);
   }
 
   _drive(ai, ctl, dt) {

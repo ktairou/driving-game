@@ -739,6 +739,7 @@ async function start() {
   const hideSeek = new HideSeek({
     scene,
     world,
+    colliders,
     navigator,
     vehicle,
     traffic,
